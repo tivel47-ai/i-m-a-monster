@@ -1,6 +1,8 @@
 class_name BuildingInterior
 extends Node2D
 
+signal roof_alpha_changed(alpha: float)
+
 const ACCESS_LAYER := 16
 const WALL_WIDTH := 5.0
 const DOOR_HALF_DEPTH := WALL_WIDTH / 2.0
@@ -301,6 +303,11 @@ func set_roof_alpha(alpha: float) -> void:
 			door_visual.modulate.a = _interior_art.modulate.a
 	if _airborne_effects != null:
 		_airborne_effects.modulate.a = 1.0 - alpha
+	roof_alpha_changed.emit(alpha)
+
+
+func roof_alpha() -> float:
+	return _roof_alpha
 
 
 func airborne_effect_layer() -> Node2D:

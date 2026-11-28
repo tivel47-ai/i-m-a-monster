@@ -619,6 +619,9 @@ func choose_fortified_target(post: Vector2) -> Node2D:
 	var support: float = actor.guard_support_priority()
 	for enemy in enemies:
 		if not fortified_target_in_range(enemy, post) or blocked_targets.has(enemy.get_instance_id()) or failed_point(enemy.global_position): continue
+		if actor.has_civilian_ranged_weapon():
+			var cover: Array[RID] = formation.service.last_stand.cover_for_shot(actor.global_position, enemy.global_position)
+			if not actor.civilian_attack_line_clear(enemy, cover): continue
 		var score: float = actor.global_position.distance_to(enemy.global_position)
 		if support > 0.0:
 			var companion: Node2D = enemy.aggro_target
@@ -629,6 +632,27 @@ func choose_fortified_target(post: Vector2) -> Node2D:
 		nearest = enemy
 		best = score
 	return nearest
+
+func defend_civilian_ranged_post(post: Vector2, delta: float) -> bool:
+	var enemy := target
+	var cover: Array[RID] = formation.service.last_stand.cover_for_shot(actor.global_position, enemy.global_position)
+	if not actor.civilian_attack_line_clear(enemy, cover):
+		return false
+	if cover.is_empty():
+		var gap: float = actor.global_position.distance_to(enemy.global_position)
+		if gap < actor.defense_weapon_range * actor.escort.catalog.retreat_fraction:
+			var allowed := crossbow_in_sector.bind(post)
+			if not actor.escort.support_ranged(enemy, delta, allowed):
+				return false
+			mode = "combat"
+			return true
+		if not actor.escort.can_resist(enemy):
+			return false
+	halt()
+	if not actor.try_fire_defense_bolt(enemy, cover):
+		return false
+	mode = "combat"
+	return true
 
 func update_fortified(delta: float) -> bool:
 	var decision := now() >= next_decision
@@ -676,11 +700,15 @@ func update_fortified(delta: float) -> bool:
 	if actor.priest_routine == null and post.is_finite():
 		if actor.guard_ai != null and actor.guard_ai.crossbow != null:
 			if transfer_sector < 0 and defend_crossbow_post(post, delta, decision): return true
+		elif actor.has_civilian_ranged_weapon():
+			if transfer_sector < 0:
+				# Retain the current firing lane across reloads and small changes in enemy positions.
+				if decision and not fortified_target_in_range(target, post):
+					target = choose_fortified_target(post)
+				if fortified_target_in_range(target, post) and defend_civilian_ranged_post(post, delta):
+					return true
 		else:
 			if decision: target = choose_fortified_target(post)
-			if actor.has_civilian_ranged_weapon() and transfer_sector < 0 and (
-				not is_instance_valid(target) or actor.global_position.distance_to(target.global_position) > formation.intercept_distance):
-				if formation.service.last_stand.update_work(self, delta): return true
 			if fortified_target_in_range(target, post) and engage(target, delta): return true
 		target = null
 		if decision and transfer_sector < 0 and formation._reinforcement_flank >= 0 and actor.global_position.distance_to(post) <= actor.arrival_tolerance:

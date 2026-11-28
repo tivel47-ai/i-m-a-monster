@@ -10,14 +10,14 @@ const SOURCES := {
 }
 
 @export var weapons: Dictionary = {
-	&"pitchfork": {"label": "Вилы", "marker": "Вилы", "weights": [25, 5], "melee": Vector3(0.90, 1.00, 1.30)},
-	&"axe": {"label": "Топор", "marker": "Топор", "weights": [20, 20], "melee": Vector3(1.20, 1.20, 1.00)},
-	&"torch": {"label": "Факел", "marker": "Факел", "weights": [15, 10], "melee": Vector3.ONE},
-	&"hammer": {"label": "Молот", "marker": "Молот", "weights": [0, 25], "melee": Vector3(1.25, 1.30, 0.90)},
-	&"club": {"label": "Дубина", "marker": "Дубина", "weights": [10, 10], "melee": Vector3(0.85, 0.85, 1.00)},
-	&"sling": {"label": "Праща", "marker": "Праща", "weights": [15, 15], "ranged": true,
+	&"pitchfork": {"label": "Вилы", "weights": [25, 5], "melee": Vector3(0.90, 1.00, 1.30)},
+	&"axe": {"label": "Топор", "weights": [20, 20], "melee": Vector3(1.20, 1.20, 1.00)},
+	&"torch": {"label": "Факел", "weights": [15, 10], "melee": Vector3.ONE},
+	&"hammer": {"label": "Молот", "weights": [0, 25], "melee": Vector3(1.25, 1.30, 0.90)},
+	&"club": {"label": "Дубина", "weights": [10, 10], "melee": Vector3(0.85, 0.85, 1.00)},
+	&"sling": {"label": "Праща", "weights": [15, 15], "ranged": true,
 		"damage": 8.0, "interval": 1.8, "reach": 130.0, "error": 0.30, "speed": 210.0, "deviation": 15.0},
-	&"hunting_bow": {"label": "Охотничий лук", "marker": "Лук", "weights": [15, 15], "ranged": true,
+	&"hunting_bow": {"label": "Охотничий лук", "weights": [15, 15], "ranged": true,
 		"damage": 12.0, "interval": 2.2, "reach": 150.0, "error": 0.15, "speed": 260.0, "deviation": 12.0},
 }
 @export_range(0.0, 1.0) var preferred_fraction := 0.70
@@ -42,8 +42,7 @@ func validation_error() -> String:
 		if not ranged is bool or ranged != (id in [&"sling", &"hunting_bow"]):
 			return "Неверная категория %s." % id
 		var weights: Variant = entry.get("weights", [])
-		if (not weights is Array or weights.size() != 2 or not entry.get("label", "") is String or entry.label.is_empty()
-			or not entry.get("marker", "") is String):
+		if not weights is Array or weights.size() != 2 or not entry.get("label", "") is String or entry.label.is_empty():
 			return "Не задано название или веса %s." % id
 		for weight in weights:
 			if not (weight is int or weight is float) or not is_finite(weight) or weight < 0:

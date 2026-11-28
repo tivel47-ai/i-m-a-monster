@@ -86,9 +86,11 @@ func run() -> void:
 	config()
 	await acquisition()
 	await melee()
+	await continued_encounter()
 	await shooting()
 	await incidental_and_obstructed_shots()
 	await tactics()
+	await protected_fire()
 	await rear_priority()
 	mission.queue_free()
 	await frames(2)
@@ -297,6 +299,35 @@ func melee() -> void:
 	await frames(2)
 
 
+func continued_encounter() -> void:
+	var enemy := monster(ARENA)
+	var first := resident("peasant", ARENA + Vector2(16, 0))
+	var second := resident("artisan", ARENA + Vector2(0, 20))
+	choose_weapon(second, &"hammer")
+	second.escort.arm_from(WEAPONS.Source.RECRUITMENT)
+	var timer: Timer = enemy.get_node("EncounterAttackTimer")
+	check(enemy.engage_defender(first) and enemy.engage_defender(second)
+		and first.is_encounter_owner(enemy) and not second.is_encounter_owner(enemy),
+		"An additional defender can join without taking over the zombie's attack")
+	first._die(enemy)
+	check(enemy.aggro_target == null and timer.is_stopped(), "The old contact ends with the primary defender's death")
+	enemy.aggro_candidates.append(second)
+	enemy.unit_vision.face_at_rest(Vector2.DOWN)
+	enemy.set_physics_process(true)
+	await frames(3)
+	check(enemy.aggro_target == second and second.is_encounter_owner(enemy) and not timer.is_stopped(),
+		"The zombie takes over the nearby contact and restarts the timer without a player order")
+	timer.stop()
+	await frames(2)
+	check(not timer.is_stopped(), "Maintained physical contact recovers a stopped attack clock")
+	var health: float = second.current_health
+	await frames(105)
+	check(second.current_health < health, "The resumed encounter applies real damage")
+	second.queue_free()
+	enemy.queue_free()
+	await frames(2)
+
+
 func shooting() -> void:
 	for id in [&"sling", &"hunting_bow"]:
 		var unit := resident("peasant")
@@ -419,6 +450,73 @@ func tactics() -> void:
 		"Closing danger triggers a reachable retreat inside the permitted area")
 	for unit in [ranged, leader, ally, target]:
 		unit.queue_free()
+	await frames(2)
+
+
+func protected_fire() -> void:
+	var last: Node = mission.get_node("LastStand")
+	var alert: Node = last.defense.alert
+	alert.set_debug_level(alert.Level.ORGANIZED_DEFENSE)
+	var formation: Node = last.formation
+	var west: StaticBody2D = last.get_node("Barricades/West")
+	var post := west.to_global(Vector2(0, 24))
+	var enemy_position := west.to_global(Vector2(0, -16))
+	var archer := resident("peasant", post)
+	choose_weapon(archer, &"hunting_bow")
+	archer.escort.arm_from(WEAPONS.Source.CHURCH)
+	var foe := monster(enemy_position)
+	foe.attack_damage = 150.0
+	archer.threat_detection.detection_enabled = true
+	archer.unit_vision.face_at_rest(post.direction_to(enemy_position))
+	formation.check_arrival(archer)
+	formation.set_physics_process(false)
+	var behavior: RefCounted = formation.controller(archer)
+	formation.places[archer.get_instance_id()] = post
+	var shots: Array[Node2D] = []
+	archer.civilian_projectile_released.connect(func(shot: Node2D):
+		shots.append(shot)
+		aim(archer, false))
+	aim(archer, false)
+	west.build(35.0)
+	await frames(3)
+	var cover: Array[RID] = last.cover_for_shot(post, enemy_position)
+	check(formation.arrived(archer) and cover.has(west.get_rid())
+		and last.cover_for_shot(enemy_position, post).is_empty(),
+		"The real West section can be cleared by a shot only from the protected side")
+	check(not archer.civilian_attack_line_clear(foe) and not archer.try_fire_defense_bolt(foe)
+		and archer.civilian_attack_line_clear(foe, cover),
+		"The same section still blocks melee and shots without a protected firing lane")
+	var health: float = foe.current_health
+	behavior.activate()
+	behavior.next_decision = 0.0
+	archer.autonomous_movement_enabled = true
+	var stayed := true
+	for i in range(160):
+		await frames(1)
+		stayed = stayed and archer.global_position.is_equal_approx(post) and not archer.has_destination
+	check(stayed and behavior.mode == "combat", "The archer holds the assigned post throughout reloads")
+	check(shots.size() >= 2 and foe.current_health <= health - 24.0,
+		"A protected archer fires and hits twice through the intact West section")
+	archer.autonomous_movement_enabled = false
+	var wall := StaticBody2D.new()
+	wall.collision_layer = 1
+	wall.position = post.lerp(enemy_position, 0.25)
+	wall.global_rotation = west.global_rotation
+	var collision := CollisionShape2D.new()
+	var shape := RectangleShape2D.new()
+	shape.size = Vector2(25, 4)
+	collision.shape = shape
+	wall.add_child(collision)
+	mission.add_child(wall)
+	await frames(3)
+	check(not archer.civilian_attack_line_clear(foe, cover)
+		and not archer.try_fire_defense_bolt(foe, cover), "An ordinary solid wall still blocks protected fire")
+	west.take_damage(west.hp)
+	check(last.cover_for_shot(post, enemy_position).is_empty(), "A destroyed section no longer supplies cover")
+	formation.set_physics_process(true)
+	for unit in [archer, foe, wall]:
+		unit.queue_free()
+	alert.set_debug_level(alert.Level.NORMAL)
 	await frames(2)
 
 

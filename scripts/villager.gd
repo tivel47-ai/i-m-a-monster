@@ -13,7 +13,6 @@ const INFECTION_MARK_VISUAL = preload("res://scripts/infection_mark_visual.gd")
 const MISSION_BALANCE = preload("res://scripts/mission_one_unit_balance.gd")
 const UNIT_VISION = preload("res://scripts/unit_vision.gd")
 const ZOMBIE = preload("res://scripts/zombie.gd")
-const UI_FONT = preload("res://assets/ui/fonts/game_ui_font.tres")
 var melee_route: LOCAL_MELEE_ROUTE
 var unit_vision: UNIT_VISION
 var _body_sprite: Sprite2D
@@ -39,6 +38,8 @@ signal encounter_started(zombie: Node2D)
 signal civilian_weapon_changed(weapon: StringName)
 signal civilian_melee_executed(target: Node2D)
 signal civilian_projectile_released(projectile: Node2D)
+signal civilian_weapon_pose_started(weapon: StringName, phase: StringName)
+signal civilian_torch_visibility_changed(active: bool)
 
 enum InfectionState {
 	AVAILABLE,
@@ -72,8 +73,7 @@ enum InfectionSource { NONE, ZOMBIE_COMBAT, PLAYER_ABILITY }
 @export var defense_weapon_range: float = 150.0
 @export var defense_projectile_speed: float = 280.0
 var ranged_ready_at: float = 0.0
-var _civilian_weapon_marker: Label
-var _civilian_melee_only: Array[Node2D] = []
+var _one_way_contacts: Array[Node2D] = []
 
 @export_group("Peaceful activities")
 @export_enum("Villager", "Peasant", "Craftsman") var civilian_profile: String = "Villager"
@@ -138,6 +138,8 @@ var building_task: Node
 var interior_building: Node:
 	set(value):
 		interior_building = value
+		if _civilian_visual != null:
+			_civilian_visual.set_equipment_room(value.layout if is_instance_valid(value) else null)
 		if is_instance_valid(_infection_mark):
 			_infection_mark.visible = not is_instance_valid(value)
 		elif has_player_infection():
@@ -238,11 +240,11 @@ func try_melee_contact(enemy: Node2D) -> bool:
 	return begin_encounter(Color.WHITE, enemy, true)
 
 
-func civilian_attack_line_clear(enemy: Node2D) -> bool:
+func civilian_attack_line_clear(enemy: Node2D, low_cover: Array[RID] = []) -> bool:
 	if interior_building != enemy.interior_building:
 		return false
 	var ray := PhysicsRayQueryParameters2D.create(global_position, enemy.global_position,
-		DEFENDER_PROJECTILE.CIVILIAN_BLOCKERS)
+		DEFENDER_PROJECTILE.CIVILIAN_BLOCKERS, low_cover)
 	return get_world_2d().direct_space_state.intersect_ray(ray).is_empty()
 
 
@@ -288,19 +290,6 @@ func apply_civilian_weapon(profile: Dictionary) -> void:
 		attack_interval = _balance_profile.armed_interval * modifiers.y
 		# Updating wait_time only changes the following cycle, not the active one.
 		encounter_attack_timer.wait_time = attack_interval
-	_civilian_weapon_marker = Label.new()
-	_civilian_weapon_marker.name = "CivilianWeaponMarker"
-	_civilian_weapon_marker.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_civilian_weapon_marker.text = profile.get("marker", profile.label)
-	_civilian_weapon_marker.add_theme_font_override("font", UI_FONT)
-	_civilian_weapon_marker.add_theme_font_size_override("font_size", 9)
-	_civilian_weapon_marker.add_theme_constant_override("outline_size", 3)
-	_civilian_weapon_marker.add_theme_color_override("font_color",
-		Color("b9deeb") if has_civilian_ranged_weapon() else Color("eecf85"))
-	add_child(_civilian_weapon_marker)
-	_civilian_weapon_marker.position = Vector2(
-		-_civilian_weapon_marker.get_minimum_size().x * 0.5,
-		HEALTH_BAR_Y + visual_ui_offset_y - 12.0)
 	civilian_weapon_changed.emit(escort.weapon)
 
 
@@ -309,14 +298,19 @@ func clear_civilian_weapon() -> void:
 	attack_damage = _balance_profile.damage
 	attack_interval = _balance_profile.interval
 	encounter_attack_timer.wait_time = attack_interval
-	if is_instance_valid(_civilian_weapon_marker):
-		_civilian_weapon_marker.hide()
-		_civilian_weapon_marker.queue_free()
-		_civilian_weapon_marker = null
 	civilian_weapon_changed.emit(&"")
 
 
-func try_fire_defense_bolt(enemy: Node2D) -> bool:
+func note_barricade_work_visual() -> void:
+	if _civilian_visual != null:
+		_civilian_visual.note_barricade_work()
+
+
+func civilian_torch_world_point() -> Vector2:
+	return _civilian_visual.torch_world_point() if _civilian_visual != null else global_position
+
+
+func try_fire_defense_bolt(enemy: Node2D, low_cover: Array[RID] = []) -> bool:
 	if not defense_ranged_weapon or not is_instance_valid(defense) or not can_process():
 		return false
 	if not is_available_for_infection() or is_in_collision() or has_destination or not velocity.is_zero_approx():
@@ -327,12 +321,14 @@ func try_fire_defense_bolt(enemy: Node2D) -> bool:
 	if offset.length_squared() > defense_weapon_range * defense_weapon_range or offset.is_zero_approx():
 		return false
 	var civilian_shot := has_civilian_ranged_weapon()
-	if civilian_shot and not civilian_attack_line_clear(enemy):
+	if civilian_shot and not civilian_attack_line_clear(enemy, low_cover):
 		return false
 	if unit_vision != null:
 		unit_vision.face_at_rest(offset)
 	if _crossbow_visual != null:
 		_crossbow_visual.hold_aim()
+	elif civilian_shot and _civilian_visual != null:
+		_civilian_visual.hold_civilian_aim(offset)
 	if defense.elapsed < ranged_ready_at:
 		return true
 	var interval := defense_ranged_interval if defense_ranged_interval >= 0.0 else attack_interval
@@ -351,7 +347,18 @@ func try_fire_defense_bolt(enemy: Node2D) -> bool:
 		var shape := enemy.get_node("CollisionShape2D") as CollisionShape2D
 		var radius := shape.shape.get_rect().size.length() * 0.5 * maxf(absf(shape.global_scale.x), absf(shape.global_scale.y))
 		bolt.weapon = escort.weapon
+		bolt.low_cover = low_cover
 		bolt.direction = escort.catalog.shot_direction(offset, radius, escort.weapon_profile, escort.weapon_rng)
+		if _civilian_visual != null:
+			var launch := _civilian_visual.play_civilian_shot(offset, interval)
+			bolt.display_origin_offset = launch.origin - global_position
+			bolt.display_convergence_distance = minf(16.0, offset.length() * 0.30)
+			if bolt.weapon == &"hunting_bow":
+				bolt.bow_launch_angle = launch.get_rotation()
+				bolt.bow_launch_size = launch.get_scale()
+				# Give the launch height room to converge without pulling the arrow backwards.
+				bolt.display_convergence_distance = maxf(minf(48.0, offset.length()),
+					2.0 * bolt.display_origin_offset.dot(bolt.direction))
 	if _crossbow_visual != null:
 		_crossbow_visual.play_shot(offset, defense.elapsed)
 		bolt.display_origin_offset = _crossbow_visual.bolt_display_offset()
@@ -437,6 +444,9 @@ func _setup_civilian_sprite(visual_name: String, atlas: Texture2D = null) -> voi
 	_civilian_visual.texture = atlas
 	_body_sprite = _civilian_visual
 	visual_ui_offset_y = PEASANT_VISUAL.COMBAT_HEALTH_BAR_Y - HEALTH_BAR_Y
+	civilian_weapon_changed.connect(_civilian_visual.set_equipment)
+	_civilian_visual.equipment_phase_started.connect(civilian_weapon_pose_started.emit)
+	_civilian_visual.torch_visibility_changed.connect(civilian_torch_visibility_changed.emit)
 
 
 func _sprite_map(flag: StringName) -> Node:
@@ -499,11 +509,11 @@ func clear_bell_pose() -> void:
 
 
 func _physics_process(delta: float) -> void:
-	if has_civilian_melee_weapon():
+	if has_civilian_melee_weapon() or has_civilian_ranged_weapon():
 		for enemy in encounter_participants.duplicate():
 			if (not is_instance_valid(enemy) or not enemy.is_alive()
 				or global_position.distance_to(enemy.global_position) > maxf(
-					melee_reach(), 0.0 if _civilian_melee_only.has(enemy) else ZOMBIE.INFECTION_DISTANCE)
+					melee_reach(), 0.0 if _one_way_contacts.has(enemy) else ZOMBIE.INFECTION_DISTANCE)
 				or not civilian_attack_line_clear(enemy)):
 				leave_encounter(enemy)
 	if is_instance_valid(building_task):
@@ -1093,6 +1103,8 @@ func _start_transformation(zombie: Node2D = null, splash := false) -> void:
 		return
 
 	infection_state = InfectionState.TRANSFORMING
+	if _civilian_visual != null:
+		_civilian_visual.suppress_equipment()
 	if _audio != null and _audio.owns(self):
 		_audio.stop_source_event(&"human.civilian.fear", get_instance_id())
 	infection_source = InfectionSource.ZOMBIE_COMBAT
@@ -1152,7 +1164,7 @@ func _die(attacker: Node = null) -> void:
 	died.emit(self)
 
 
-func begin_encounter(result_color: Color, zombie: Node2D, civilian_only := false) -> bool:
+func begin_encounter(result_color: Color, zombie: Node2D, one_way := false) -> bool:
 	if (
 		not is_alive()
 		or current_health <= 0.0
@@ -1179,21 +1191,22 @@ func begin_encounter(result_color: Color, zombie: Node2D, civilian_only := false
 		threat_detection.reset_awareness()
 		_begin_wait()
 		converted_color = result_color
-	if not encounter_participants.has(zombie):
+	var new_contact := not encounter_participants.has(zombie)
+	if new_contact:
 		encounter_participants.append(zombie)
-		if civilian_only:
-			_civilian_melee_only.append(zombie)
-		if _can_counterattack() and encounter_attack_timer.is_stopped():
-			encounter_attack_timer.start()
-	if not civilian_only:
-		_civilian_melee_only.erase(zombie)
+		if one_way:
+			_one_way_contacts.append(zombie)
+	if not one_way:
+		_one_way_contacts.erase(zombie)
+	if (new_contact or has_civilian_ranged_weapon()) and _can_counterattack() and encounter_attack_timer.is_stopped():
+		encounter_attack_timer.start()
 	if starting_encounter:
 		encounter_started.emit(zombie)
 	return true
 
 
 func is_encounter_owner(zombie: Node2D) -> bool:
-	return encounter_participants.has(zombie) and not _civilian_melee_only.has(zombie)
+	return encounter_participants.has(zombie) and not _one_way_contacts.has(zombie)
 
 
 func cancel_encounter() -> void:
@@ -1205,14 +1218,14 @@ func leave_encounter(zombie: Variant) -> void:
 	if is_instance_valid(zombie):
 		if not encounter_participants.has(zombie): return
 		encounter_participants.erase(zombie)
-		var civilian_only := _civilian_melee_only.has(zombie)
-		_civilian_melee_only.erase(zombie)
-		if not civilian_only and zombie.has_method("on_encounter_ended"): zombie.call("on_encounter_ended", self)
+		var one_way := _one_way_contacts.has(zombie)
+		_one_way_contacts.erase(zombie)
+		if not one_way and zombie.has_method("on_encounter_ended"): zombie.call("on_encounter_ended", self)
 	else:
 		# A despawned opponent cannot be passed to a typed Array.has/erase.
 		for index in range(encounter_participants.size() - 1, -1, -1):
 			if not is_instance_valid(encounter_participants[index]): encounter_participants.remove_at(index)
-		_civilian_melee_only = _civilian_melee_only.filter(func(enemy): return is_instance_valid(enemy))
+		_one_way_contacts = _one_way_contacts.filter(func(enemy): return is_instance_valid(enemy))
 	if encounter_participants.is_empty():
 		encounter_attack_timer.stop()
 	if encounter_participants.is_empty() and infection_state == InfectionState.IN_COLLISION:
@@ -1232,7 +1245,7 @@ func _end_encounter() -> void:
 func _on_encounter_attack_timer_timeout() -> void:
 	var participant := _encounter_attack_target()
 	if participant == null:
-		if not has_civilian_melee_weapon() or encounter_participants.is_empty():
+		if encounter_participants.is_empty() or not (has_civilian_melee_weapon() or has_civilian_ranged_weapon()):
 			encounter_attack_timer.stop()
 		return
 	if has_civilian_ranged_weapon() and defense.elapsed < ranged_ready_at:

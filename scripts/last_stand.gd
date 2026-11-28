@@ -117,6 +117,25 @@ func inside_defenses(point: Vector2, margin := 0.0) -> bool:
 	return true
 
 
+func cover_for_shot(origin: Vector2, target: Vector2) -> Array[RID]:
+	var cover: Array[RID] = []
+	if not inside_defenses(origin):
+		return cover
+	for section in sections:
+		if section.state != SECTION.State.EXISTING:
+			continue
+		var from: Vector2 = section.to_local(origin)
+		var to: Vector2 = section.to_local(target)
+		var inward := 1.0 if section.defender_side == 0 else -1.0
+		var half_depth: float = section.thickness * 0.5
+		if from.y * inward <= half_depth or to.y * inward >= -half_depth:
+			continue
+		var edge: Vector2 = Vector2.RIGHT * section.footprint.size.x * 0.5
+		if Geometry2D.segment_intersects_segment(from, to, -edge, edge) != null:
+			cover.append(section.get_rid())
+	return cover
+
+
 func defense_side(point: Vector2) -> int:
 	var index := defense_section(point)
 	return sections[index].side if index >= 0 else SECTION.Side.LOWER
@@ -375,6 +394,7 @@ func update_work(behavior: RefCounted, delta: float) -> bool:
 		section.occupants.erase(index)
 		return true
 	section.occupants[index] = actor
+	actor.note_barricade_work_visual()
 	section.build(worker_hp_per_second * delta)
 	return true
 

@@ -745,6 +745,7 @@ func _update_residents(delta: float) -> void:
 		var goal := layout.to_global(layout.repair_points[i])
 		if _walk(actor, goal, actor.move_speed, delta, true):
 			at_work += 1
+			actor.note_barricade_work_visual()
 		elif _stalled(actor):
 			workers[i] = null
 			_worker_retry[actor] = _elapsed + 2.0

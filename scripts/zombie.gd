@@ -576,9 +576,9 @@ func engage_defender(defender: Node2D) -> bool:
 	):
 		return false
 	if is_instance_valid(aggro_target) and aggro_target != defender:
-		# Additional nearby defenders use their own existing attack timers; the
-		# zombie retains its current opponent rather than receiving a global order.
-		return defender.begin_encounter(zombie_visual.color, self)
+		# Additional defenders can strike, but only the pursued defender owns
+		# this zombie's attack. The local combat map tracks the two separately.
+		return defender.begin_encounter(zombie_visual.color, self, melee_route != null)
 	if not defender.begin_encounter(zombie_visual.color, self): return false
 	aggro_target = defender
 	_start_encounter_attack_timer()
@@ -729,6 +729,8 @@ func _pursue_aggro_target(delta: float, ordered := false) -> bool:
 			can_stay = distance <= INFECTION_DISTANCE and _has_line_of_sight(target, true)
 		if can_stay:
 			has_target = false
+			if melee_route != null and $EncounterAttackTimer.is_stopped():
+				_start_encounter_attack_timer()
 			return false
 		target.leave_encounter(self)
 		aggro_target = target
