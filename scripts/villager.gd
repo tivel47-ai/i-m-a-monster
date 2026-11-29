@@ -39,6 +39,7 @@ signal civilian_weapon_changed(weapon: StringName)
 signal civilian_melee_executed(target: Node2D)
 signal civilian_projectile_released(projectile: Node2D)
 signal civilian_weapon_pose_started(weapon: StringName, phase: StringName)
+signal civilian_weapon_pose_ended(weapon: StringName, phase: StringName)
 signal civilian_torch_visibility_changed(active: bool)
 
 enum InfectionState {
@@ -446,6 +447,7 @@ func _setup_civilian_sprite(visual_name: String, atlas: Texture2D = null) -> voi
 	visual_ui_offset_y = PEASANT_VISUAL.COMBAT_HEALTH_BAR_Y - HEALTH_BAR_Y
 	civilian_weapon_changed.connect(_civilian_visual.set_equipment)
 	_civilian_visual.equipment_phase_started.connect(civilian_weapon_pose_started.emit)
+	_civilian_visual.equipment_phase_ended.connect(civilian_weapon_pose_ended.emit)
 	_civilian_visual.torch_visibility_changed.connect(civilian_torch_visibility_changed.emit)
 
 
@@ -1267,8 +1269,15 @@ func _on_encounter_attack_timer_timeout() -> void:
 		_civilian_visual.play_impact(participant.global_position - global_position, encounter_attack_timer.wait_time)
 	elif unit_vision != null:
 		unit_vision.face(participant.global_position - global_position)
-	participant.call("take_damage", attack_damage, participant.global_position - global_position, true)
-	if has_civilian_melee_weapon() or has_civilian_ranged_weapon():
+	var heading := participant.global_position - global_position
+	var armed_melee := has_civilian_melee_weapon()
+	if armed_melee and participant is ZOMBIE and _audio != null and _audio.owns(self):
+		var profile: Dictionary = AUDIO.REGISTRY.CIVILIAN_WEAPONS.get(escort.weapon, {})
+		var impact: StringName = profile.get("impact", AUDIO.REGISTRY.FLESH)
+		participant.take_damage(attack_damage, heading, true, impact)
+	else:
+		participant.call("take_damage", attack_damage, heading, true)
+	if armed_melee or has_civilian_ranged_weapon():
 		civilian_melee_executed.emit(participant)
 
 

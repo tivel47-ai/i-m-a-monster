@@ -67,7 +67,7 @@ func add_mission() -> void:
 
 
 func check_registry() -> int:
-	check(REGISTRY.EVENTS.size() == 15, "15 semantic categories exist")
+	var events := 0
 	var expected := 0
 	var available := 0
 	var unchanged := true
@@ -75,6 +75,9 @@ func check_registry() -> int:
 	var paths := {}
 	for event in REGISTRY.EVENTS:
 		var definition: Dictionary = REGISTRY.EVENTS[event]
+		if String(definition.file).begins_with(REGISTRY.CIVILIAN_DIR):
+			continue
+		events += 1
 		expected += int(definition.count)
 		for variant in int(definition.count):
 			paths[REGISTRY.path_for(definition, variant)] = true
@@ -86,8 +89,13 @@ func check_registry() -> int:
 				and stream.mix_rate == 48000 and stream.stereo == (definition.bus == &"Ambience" and event != &"ambience.river.flow"))
 			if definition.get("loop", false):
 				loops += int(stream.loop_mode == AudioStreamWAV.LOOP_FORWARD and absf(stream.get_length() - 30.0) < 0.001)
-	check(expected == 46 and paths.size() == expected, "46 unique canonical paths")
-	check(available + _audio.diagnostics().missing.size() == expected, "Loaded and missing variations are accounted for")
+	check(events == 15, "15 Living Village semantic categories exist")
+	check(expected == 46 and paths.size() == expected, "46 unique canonical Living Village paths")
+	var missing: PackedStringArray = _audio.diagnostics().missing
+	var missing_count := 0
+	for path in missing:
+		missing_count += int(paths.has(path))
+	check(available + missing_count == expected, "Loaded and missing Living Village variations are accounted for")
 	if "--require-pack" in OS.get_cmdline_user_args():
 		check(available == 46, "Every supplied recording imports")
 	if "--require-no-pack" in OS.get_cmdline_user_args():
@@ -126,7 +134,9 @@ func check_settings() -> void:
 	root.add_child(app)
 	app._open_settings(app.Screen.MAIN)
 	app._select_settings_section(2)
-	check(app.settings_audio_sliders.size() == 8, "Sound has eight visible settings controls")
+	check(app.settings_audio_sliders.size() == app.settings.audio_levels.size()
+		and app.settings_audio_sliders.has(&"Combat") and app.settings_audio_sliders.has(&"Environment"),
+		"Sound shows every configured channel, including Combat and Environment")
 	var old: float = app.settings.audio_levels[&"Master"]
 	app.settings_audio_sliders[&"Master"].value = 0.0
 	check(AudioServer.is_bus_mute(master), "A slider change previews immediately")

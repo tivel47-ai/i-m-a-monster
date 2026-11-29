@@ -2,6 +2,7 @@ extends Sprite2D
 
 signal death_finished
 signal equipment_phase_started(weapon: StringName, phase: StringName)
+signal equipment_phase_ended(weapon: StringName, phase: StringName)
 signal torch_visibility_changed(active: bool)
 
 const ATLAS = preload("res://assets/sprites/characters/peasant/frames.png")
@@ -182,7 +183,7 @@ func set_equipment(weapon: StringName) -> void:
 	if _equipment == null:
 		return
 	if _equipment.weapon != weapon:
-		_equipment_phase = &""
+		_set_equipment_phase(&"")
 		_equipment.equip(weapon)
 		_update_equipment_room()
 		# A newly armed resident shows the weapon on its current body cel.
@@ -216,6 +217,7 @@ func _on_equipment_roof_alpha(alpha: float) -> void:
 
 
 func suppress_equipment() -> void:
+	_set_equipment_phase(&"")
 	_equipment_suppressed = true
 	if _equipment != null:
 		_equipment.hide()
@@ -224,6 +226,7 @@ func suppress_equipment() -> void:
 
 func note_barricade_work() -> void:
 	_work_tick = Engine.get_physics_frames()
+	_set_equipment_phase(&"")
 	if _equipment != null:
 		_equipment.hide()
 
@@ -296,6 +299,9 @@ func _start_clip(clip: Clip, row: int, first: int, frames: int, duration: float)
 	_idle_time = 0.0
 	_show_pose(first, _clip_row, _clip_mirrored, 1.0, _clip_equipment_pose())
 	if clip == Clip.ATTACK and _has_equipment():
+		# A contact can begin before a visible preparation frame has appeared.
+		if _equipment_phase != &"melee_prepare":
+			_set_equipment_phase(&"melee_swing")
 		_set_equipment_phase(&"melee_contact")
 	elif clip == Clip.SHOT:
 		_set_equipment_phase(&"release")
@@ -344,7 +350,7 @@ func _shot_row() -> int:
 func _show_strike(frame: int) -> void:
 	_equipment_variant = _next_attack
 	_show_pose(frame, _action_view_row() + _strike_row(), _direction > 8, 1.0, _strike_equipment_pose())
-	if _has_equipment():
+	if _has_equipment() and not _is_working():
 		_set_equipment_phase(&"melee_prepare")
 
 
@@ -385,9 +391,13 @@ func _ranged_windup_progress() -> float:
 func _set_equipment_phase(phase: StringName) -> void:
 	if _equipment_phase == phase:
 		return
+	var previous := _equipment_phase
 	_equipment_phase = phase
-	if _has_equipment() and not phase.is_empty():
-		equipment_phase_started.emit(_equipment.weapon, phase)
+	if _has_equipment():
+		if not previous.is_empty():
+			equipment_phase_ended.emit(_equipment.weapon, previous)
+		if not phase.is_empty():
+			equipment_phase_started.emit(_equipment.weapon, phase)
 
 
 func _publish_torch_visibility() -> void:

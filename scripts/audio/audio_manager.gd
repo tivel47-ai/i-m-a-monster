@@ -8,6 +8,7 @@ const FADING_VOICES := 2
 const LOOP_LIMIT := 8
 const IMPORTANT_PRIORITY := 50
 const BUS_LIMITS := {&"Environment": 5, &"HumanVoices": 5, &"MonsterVoices": 6}
+const BUDGET_LIMITS := {REGISTRY.CIVILIAN_BUDGET: 7}
 
 
 class Voice:
@@ -296,6 +297,8 @@ func _reserve_voice(event: StringName, definition: Dictionary, priority: int,
 	var active := 0
 	var bus_count := 0
 	var event_count := 0
+	var budget: StringName = definition.get("budget", &"")
+	var budget_count := 0
 	var fading := 0
 	var idle: Voice
 	for voice in _voices:
@@ -311,18 +314,24 @@ func _reserve_voice(event: StringName, definition: Dictionary, priority: int,
 			bus_count += 1
 		if voice.event == event:
 			event_count += 1
+		if not budget.is_empty() and REGISTRY.EVENTS[voice.event].get("budget", &"") == budget:
+			budget_count += 1
 	var event_full := event_count >= int(definition.limit)
 	var bus_full := bus_count >= int(BUS_LIMITS.get(definition.bus, ONE_SHOTS))
+	var budget_full := budget_count >= int(BUDGET_LIMITS.get(budget, ONE_SHOTS))
 	var global_full := active >= ONE_SHOTS
-	if priority < IMPORTANT_PRIORITY and active >= ONE_SHOTS - RESERVED_IMPORTANT and not event_full and not bus_full:
+	if priority < IMPORTANT_PRIORITY and active >= ONE_SHOTS - RESERVED_IMPORTANT and not event_full and not bus_full and not budget_full:
 		return null
-	if event_full or bus_full or global_full:
+	if event_full or bus_full or budget_full or global_full:
 		if fading >= FADING_VOICES:
 			return null
 		var weakest: Voice
 		var weakest_score := priority + 24.0 * score
 		for voice in _voices:
-			if not voice.active or voice.retiring or (event_full and voice.event != event) 				or (bus_full and voice.player.bus != definition.bus):
+			if not voice.active or voice.retiring or (event_full and voice.event != event) \
+				or (bus_full and voice.player.bus != definition.bus):
+				continue
+			if budget_full and REGISTRY.EVENTS[voice.event].get("budget", &"") != budget:
 				continue
 			var rank := voice.priority + 24.0 * _audibility(REGISTRY.EVENTS[voice.event], voice.position) - minf(voice.age, 3.0)
 			if rank < weakest_score:
@@ -366,7 +375,8 @@ func _start_voice(voice: Voice, event: StringName, variant: int, position: Vecto
 	if not definition.get("loop", false):
 		var pitch: Vector2 = definition.get("pitch", Vector2(0.96, 1.04))
 		voice.player.pitch_scale = _rng.randf_range(pitch.x, pitch.y)
-		voice.base_db += _rng.randf_range(-1.5, 1.5)
+		var db_jitter := float(definition.get("db_jitter", 1.5))
+		voice.base_db += _rng.randf_range(-db_jitter, db_jitter)
 	if voice.player is AudioStreamPlayer2D:
 		voice.player.global_position = position
 		voice.player.max_distance = float(definition.get("distance", 800.0))

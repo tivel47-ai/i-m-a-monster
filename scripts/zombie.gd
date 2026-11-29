@@ -346,7 +346,8 @@ func _draw() -> void:
 		)
 
 
-func take_damage(amount: float, direction := Vector2.ZERO, organic_melee := false) -> void:
+func take_damage(amount: float, direction := Vector2.ZERO, organic_melee := false,
+		impact_event := AUDIO.REGISTRY.FLESH) -> void:
 	if is_dead or amount <= 0.0:
 		return
 
@@ -355,7 +356,8 @@ func take_damage(amount: float, direction := Vector2.ZERO, organic_melee := fals
 	queue_redraw()
 	if current_health < previous_health:
 		if organic_melee and _audio != null and _audio.owns(self):
-			_audio.play_at(&"combat.impact.flesh", global_position, get_instance_id(), interior_building)
+			var event := impact_event if _audio.has_recordings(impact_event) else AUDIO.REGISTRY.FLESH
+			_audio.play_at(event, global_position, get_instance_id(), interior_building)
 		_show_slime_hit(direction, current_health == 0.0)
 	if current_health == 0.0:
 		_die()

@@ -4,6 +4,7 @@ extends Node2D
 const AUDIO = preload("res://scripts/audio/audio_manager.gd")
 
 const REGISTRY = preload("res://scripts/audio/audio_registry.gd")
+const WEAPON_AUDIO = preload("res://scripts/audio/civilian_weapon_audio.gd")
 const WIND := &"ambience.wind.base"
 const VILLAGE := &"ambience.village.distant"
 const RIVER := &"ambience.river.flow"
@@ -41,6 +42,7 @@ var _draw_sources := false
 var _river_source := Vector2.INF
 var _forest_source := Vector2.INF
 var _combat: Array[Vector2] = []
+var _weapon_audio: WEAPON_AUDIO
 
 
 func _ready() -> void:
@@ -57,6 +59,9 @@ func initialize(mission: Node2D) -> void:
 	if is_instance_valid(_alert.bell_audio):
 		_alert.bell_audio.bus = &"Alerts"
 	_audio.begin_mission(mission, camera)
+	_weapon_audio = WEAPON_AUDIO.new()
+	add_child(_weapon_audio)
+	_weapon_audio.initialize(_audio, mission.villagers)
 	_river = mission.get_node("Ground").audio_river_geometry()
 	_collect_groves(mission.get_node("NavigationRegion2D/Trees"))
 	var points := mission.get_node("VillagePointsOfInterest")
@@ -92,6 +97,8 @@ func shutdown() -> void:
 	_conversations.clear()
 	_beacon = null
 	_audio.stop_mission_audio()
+	_weapon_audio.queue_free()
+	_weapon_audio = null
 	set_process(false)
 
 
@@ -142,6 +149,7 @@ func _process(delta: float) -> void:
 	_sample_in -= delta
 	if not get_tree().paused:
 		_game_clock += delta
+		_weapon_audio.follow_torch(_audio.listener_position())
 	if _sample_in <= 0.0:
 		_sample_in = SAMPLE_SECONDS
 		_sample()
@@ -189,6 +197,7 @@ func _sample() -> void:
 	_audio.set_loop_target(&"forest", forest * (0.7 if is_paused else 1.0))
 
 	if not is_paused:
+		_weapon_audio.sample_torches(listener)
 		_update_environment()
 		_update_conversations(social)
 		_update_zombies(listener)

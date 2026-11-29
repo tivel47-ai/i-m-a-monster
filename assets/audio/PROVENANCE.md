@@ -111,6 +111,61 @@ SHA‑256 относится к локальному скачанному исх
 | [`combat_flesh_impact_05.wav`](local/combat/impacts/combat_flesh_impact_05.wav) | O05, `hit20.mp3.flac` + O06, `wet_towel_on_body-08.flac` | Декодирование, моносведение, фильтрация и сведение основного удара с приглушённым влажным слоем. Начала ударов согласованы по времени. | `7d5041f238f2210deb4dc3a9fc7d23160b794c585745c45f611983bcd6a478fe` |
 | [`combat_flesh_impact_06.wav`](local/combat/impacts/combat_flesh_impact_06.wav) | O05, `hit31.mp3.flac` + O06, `wet_towel_on_body-16.flac` | Декодирование, моносведение, фильтрация и сведение основного удара с приглушённым влажным слоем. Начала ударов согласованы по времени. | `05a2f1434d838b81d85ac79e04f9556fbf71a4ac118c1ae7bc5c5d64be55ed93` |
 
+## Вооружение гражданских
+
+Набор собран локально на Python и NumPy через [build_civilian_weapon_audio.py](../../tools/build_civilian_weapon_audio.py). Варианты используют отдельные фиксированные начальные значения генератора. Шумы и резонансы создаются математически. Аудиогенеративный сервис, предобученная модель, набор обучающих данных и сторонние входы помимо указанных записей не применялись.
+
+- В `*_impact_01.wav` и `*_impact_02.wav` для монстров добавлены короткие телесные слои из `combat_flesh_impact_01.wav` и `combat_flesh_impact_03.wav` соответственно. Игровые исходники остались неизменны. Оба используют записи **37 hits/punches** (Independent.nu, архив на OpenGameArt загрузил qubodup) и **40 wet towel club/pound/hit/attack sounds** (Iwan Gabovitch, qubodup), O05 и O06 выше. Выделен участок 119 мс около раннего транзиента, применены фильтр 170–2740 Гц, огибающая, нормализация исходного слоя и тихое смешивание с синтезом. Удары безоружного бойца используют исходное событие Living Village напрямую. [37 hits/punches](https://lpc.opengameart.org/content/37-hitspunches) · [Wet towel sounds](https://opengameart.org/content/40-wet-towel-clubpoundhitattack-sounds).
+- В двух `torch_swing` и одной `torch_loop` использован существующий `env_fire_loop_01.wav` из **Fireplace #3** Joseph Sardin, источник B16. Применён фильтр 380–4800 Гц. Короткие фрагменты добавлены под огибающую взмаха. Для петли использован отрезок игрового источника с 9,2 с, перекрытие 0,65 с с косинусной кривой и мягкое сжатие одиночных громких щелчков. Исходный WAV для маяка остался прежним. [Карточка записи CC0](https://bigsoundbank.com/fireplace-3-s2855.html).
+- Остальные слои и файлы полностью процедурные. Взмахи используют фильтрованные шумы с движущейся огибающей. Контакты сочетают импульсы и затухающие моды материала. Фазы лука и пращи используют огибающие трения, колебания струн, шорох и короткие импульсы. Для разовых клипов применены плавные края и нормализация по пику. Итог записан в моно PCM16, 48 кГц. [Список результатов с длительностью](../../docs/audio_asset_manifest.md#вооружение-гражданских).
+
+Права на использованные исходники покрывает CC0 1.0. Для чистого процедурного материала нет условий стороннего аудио или лицензии аудиомодели. См. [условия распространения и атрибуции](THIRD_PARTY_NOTICES.md#вооружение-гражданских).
+
+<details>
+<summary>SHA‑256 готовых WAV в local/combat/civilians</summary>
+
+```text
+9d5b8e73684fa2f0d97193b9c78b7112856216a6f390e90c8950ac1588c082b6  axe_impact_01.wav
+ea27ce082d019cde867cf6eb884ff087b80683f2bd6a29ef0dee95ac404270e0  axe_impact_02.wav
+73b4479ee9e114bd27c9fc5639b9099261b2df36c3b42807449d8c6446c606dd  axe_swing_01.wav
+c785a935ffd3e51355592c717f7dd1cb27c4cfa6226cdac3912947962f6f4824  axe_swing_02.wav
+41fe0cec8e6fe5e2aa08715375ecc72d42a8d323104d902ce9c17f5d0f240dcf  bow_draw_01.wav
+17f6f30c74edca181a28dab3798ac879de28d3a32a0b6788e005767f49ea949a  bow_draw_02.wav
+84d512b5df26f4f5bd1a07c7fb24856963cf965ca74efe90f483f528ac3e1db6  bow_impact_01.wav
+f2ba7d3b73e0748cdf4bd20783ff6be7ad1825125819d9e6b1d6dfb5377b3f5d  bow_impact_02.wav
+d236cd449561fc6a82ec212f21f141c87f2c69276b6382469756ed5b58794967  bow_obstacle_01.wav
+0627a134ee2d45d94008a060ba47ae32c871d758cf3bdf2b197b50720b8b346b  bow_obstacle_02.wav
+bb64d67a7b9a9228bda883c39c91b3c8473aa8d44ea2c38edbdba62c8cf1fb37  bow_release_01.wav
+196a99213e6c3b15d3434a61f1fdb14e64bc98de5d3a08065a1ccc0c1ba64313  bow_release_02.wav
+6fe801e073bca2f5159bd9974dbd3e7e7cb736e4bef495ba0de29a84d69dc916  club_impact_01.wav
+702d54196a95f912414e45ff9b9a1651aaafdd9e4725f7edb1f4b3f392a332a9  club_impact_02.wav
+0d80557f26c86e7ef43d82d880e57895e843f03f63c541d998bad720a6265a2a  club_swing_01.wav
+63105184ec448890238875e4b853429112523002d7c8a8b3b08dbd36974e8d4c  club_swing_02.wav
+bf4431abb5966a45b90e5a8c0b24dda03ed9a6c8777653aaf7d5acd088c60cd9  hammer_impact_01.wav
+36b3223c125099641eb46064701fad45b42fd6382e345089f4edc798f9bf6c0a  hammer_impact_02.wav
+4ebead01b0471ce87300c3e45d22f9970d5155a73d2177d4dea5b825d93968f7  hammer_swing_01.wav
+359e13fce6a5b0540eb1ba94e4554c3d3394aa5fe5386000d14e1bc19f99fbdb  hammer_swing_02.wav
+902af2327b248909ebfc08091928c122cd93bd38c830489f8470c198e9a0f50c  pitchfork_impact_01.wav
+9c133e751962e15e8ab19f90a44d963d7ead63e6e2f4ba7cb71d8d7e6add70ba  pitchfork_impact_02.wav
+c09935125c78e48b2c8c12ffd46d91b77154b5dcac0562e994d42c2fac665da9  pitchfork_swing_01.wav
+a842e9baad15f37acbc042369698aff84985b2055a166933052652a73a496d24  pitchfork_swing_02.wav
+193b394c1bc2448e439f619f3c18b2cceb137b87dce834a425c348e46227754c  sling_impact_01.wav
+2b4bd8a5119934519eb16b730f40b5a1fec741eaecaa9b2a7fbe95c4e7e12979  sling_impact_02.wav
+c4bf672c616118cc0d364761d106662aea46dbfc4c96a6af953302cb9d2506ef  sling_obstacle_01.wav
+fb406c04a4843185429c40e4e3d267b117054ade971bc65295440a550c80f4c8  sling_obstacle_02.wav
+6aae71349610d9c7f85d2ae3e7c73b4b982f08706fa42551b4f81134ba84938c  sling_release_01.wav
+da8dd2582b7694f53ba66d1f184edf247e7fb9d862ffbd20b1bd73facf13d12a  sling_release_02.wav
+159637d56335bccbc6cfcce0be8c015ef740d3ec0efb59a425b8e8f02274c712  sling_wind_01.wav
+30b80c8da54d3c06c5fb2033030b551685b3406790ba3bcbf364aab8504f4781  sling_wind_02.wav
+7f4e0906d627959725e32bddc1286fdd3a054f7a38c09ffca813da58b3e7e24d  torch_impact_01.wav
+59bf53e0f768ad24dc13cbb424932c4c3c303c0e6818f364bb1d97d7ff11c5e2  torch_impact_02.wav
+97b69390475d9daf41f4245f8095c56c96995125082b34f367944f3ca4921eb2  torch_loop_01.wav
+4fab0a06766ff99cc9b577221e2e9734587504e79b80fff703a8c4b8be79984b  torch_swing_01.wav
+938d61eaec48985a3e0fd9baf1bc984e9611f18e71d5fb053d23df9eb67bdd04  torch_swing_02.wav
+```
+
+</details>
+
 ## Существующий колокол
 
 | Игровой файл | Что установлено | Автор, исходник, лицензия и уведомления | Статус распространения |

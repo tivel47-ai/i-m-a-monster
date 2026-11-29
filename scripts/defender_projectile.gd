@@ -7,6 +7,7 @@ const ARROW_FLIGHT_SIZE := Vector2(15.5, 3.0) * ART.BOW_ARROW_SCALE
 const BOLT_SIZE := Vector2(9.0, 2.0)
 
 signal impacted(weapon: StringName, world_point: Vector2, monster: Node2D)
+signal obstacle_impacted(world_point: Vector2)
 
 var weapon: StringName
 var direction: Vector2
@@ -61,6 +62,8 @@ func _physics_process(delta: float) -> void:
 		if body.is_in_group("player_units") and body.interior_building == interior_building and body.is_alive():
 			monster = body
 			body.take_damage(damage, direction)
+		elif not body.is_in_group("player_units"):
+			obstacle_impacted.emit(hit.position)
 		impacted.emit(weapon, hit.position, monster)
 		queue_free()
 		return
