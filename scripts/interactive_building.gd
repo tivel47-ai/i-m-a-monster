@@ -430,6 +430,8 @@ func _end_crossing() -> void:
 func _advance_crossing(delta: float) -> void:
 	var actor := _crossing
 	var zombie := actor.is_in_group("player_units")
+	if not zombie and actor.threat_reaction.is_exposure_frozen():
+		return
 	if zombie and not _crossing_out and _blocked():
 		_end_crossing()
 		return
@@ -754,7 +756,7 @@ func _update_residents(delta: float) -> void:
 			workers[i] = null
 			_worker_retry[actor] = _elapsed + 2.0
 	for resident in residents:
-		if resident == _crossing or not resident.is_available_for_infection():
+		if resident == _crossing or not resident.is_available_for_infection() or resident.threat_reaction.is_exposure_frozen():
 			continue
 		if not workers.has(resident):
 			if recovery_remaining <= 0.0 and resident.current_health < resident.max_health:
@@ -793,14 +795,14 @@ func _update_residents(delta: float) -> void:
 func _assign_workers(working: bool) -> void:
 	for i in workers.size():
 		var current := workers[i]
-		if not working or not is_instance_valid(current) or not current.is_available_for_infection() or departing.has(current):
+		if not working or not is_instance_valid(current) or not current.is_available_for_infection() or departing.has(current) or current.threat_reaction.is_exposure_frozen():
 			workers[i] = null
 		if not working or workers[i] != null:
 			continue
 		var best := INF
 		var goal := layout.to_global(layout.repair_points[i])
 		for resident in residents:
-			if workers.has(resident) or departing.has(resident) or not resident.is_available_for_infection() or _elapsed < float(_worker_retry.get(resident, 0.0)):
+			if workers.has(resident) or departing.has(resident) or not resident.is_available_for_infection() or resident.threat_reaction.is_exposure_frozen() or _elapsed < float(_worker_retry.get(resident, 0.0)):
 				continue
 			var distance: float = resident.global_position.distance_squared_to(goal)
 			if distance < best and not _path(resident.global_position, goal, layout.map, 4.0).is_empty():
@@ -841,6 +843,8 @@ func _update_battle(delta: float) -> void:
 		elif not _advance_to_melee(zombie, target, delta) and layout.depth(zombie) > -34.0:
 			_idle_inside(zombie, delta)
 	for resident in residents:
+		if resident.threat_reaction.is_exposure_frozen():
+			continue
 		if not resident.is_available_for_infection() or resident.priest_routine != null:
 			_melee_positions.erase(resident)
 			resident.close_civilian_melee_gap(delta)

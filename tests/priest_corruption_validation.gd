@@ -154,8 +154,12 @@ func detection_and_knowledge() -> void:
 	check(eye.frame == 9 and eye.visible, "Completing the visual hold reveals the live progress of the remaining target")
 	ai.update_corruption(0.25)
 	check(detected.size() == 2 and a.has_exposed_infection() and b.has_exposed_infection() and not c.has_exposed_infection(), "Two uninterrupted observations commit once each")
-	check(a.is_available_for_infection() and not a.threat_reaction.episode_active and a.player_infection_timer.time_left == timer_left
-		and mission.infected_residents == 0 and mission.killed_residents == 0, "Exposure preserves the carrier routine, incubation and population credit")
+	check(a.is_available_for_infection() and a.threat_reaction.is_exposure_frozen() and b.threat_reaction.is_exposure_frozen()
+		and a.player_infection_timer.time_left == timer_left and mission.infected_residents == 0 and mission.killed_residents == 0,
+		"Every discovered carrier freezes without changing incubation or population credit")
+	b._physics_process(b.threat_reaction.action_remaining)
+	check(b.threat_reaction.reaction_state == b.threat_reaction.Reaction.FLEEING and not b.threat_reaction.has_attacker(),
+		"An exposed carrier outside starts fleeing even if no guard has struck")
 	check(ai.detection_progress.is_empty() and ai._corruption_visual._completion > 0.0, "The success flash survives removal from progress tracking")
 	eye._physics_process(eye.DETECTION_HOLD)
 	check(not eye.visible, "The eye hides after the final success hold expires")
@@ -170,8 +174,8 @@ func detection_and_knowledge() -> void:
 	escorts[0].priest_guard.update_ai(1.0 / 60.0)
 	check(escorts[0].encounter_participants.has(a) and ai.maledictum_target == null, "Personal guard enters melee independently of Maledictum")
 	escorts[0]._on_encounter_attack_timer_timeout()
-	check(a.current_health < a.max_health and a.threat_reaction.has_attacker() and a.threat_reaction.episode_active,
-		"An actual guard hit starts the carrier's civilian escape response")
+	check(a.current_health < a.max_health and a.threat_reaction.has_attacker() and a.threat_reaction.is_exposure_frozen(),
+		"A guard hit registers the pursuer without interrupting the exposure freeze")
 	a.global_position = ORIGIN + Vector2(290, 0)
 	check(guard.threat_detection.knows_exposure(a) and not guard.threat_detection._is_visible_target(a), "Permanent identity knowledge does not expose the carrier's current position")
 	check(exposure_mark.visible and exposure_mark.global_position == a.global_position + a.exposure_mark_position(),
@@ -447,7 +451,63 @@ func interior_integration() -> void:
 	room._update_residents(0.0)
 	check(protector.encounter_participants.has(carrier), "An informed personal guard uses existing interior combat on the visible carrier")
 	protector._on_encounter_attack_timer_timeout()
-	check(room.departing.has(carrier), "An attacked carrier uses normal exit from a safe interior")
+	check(carrier.threat_reaction.is_exposure_frozen() and not room.departing.has(carrier),
+		"An attacked carrier freezes before starting an interior escape")
+	carrier._physics_process(carrier.threat_reaction.action_remaining)
+	check(room.departing.has(carrier), "After freezing, the attacked carrier uses normal exit from a safe interior")
+	await dispose()
+
+func escape_to_assigned_home() -> void:
+	await fixture()
+	var carrier: Node2D
+	for actor in mission.villagers:
+		if actor.get_meta("village_role") == "artisan":
+			carrier = actor
+			break
+	var response: Node = carrier.threat_reaction
+	response.frozen_duration = Vector2.ONE
+	response.hesitation_probability = 0.0
+	var home: InteractiveBuilding = mission.shelter_buildings[carrier.private_shelter_marker(true)]
+	var workshop: InteractiveBuilding = mission.shelter_buildings[carrier.private_shelter_marker()]
+	carrier.global_position = Vector2(1410, 1760)
+	priest.global_position = Vector2(1540, 1815)
+	await sync_space()
+	check(carrier.apply_player_infection(10.0), "Artisan starts with a normal hidden infection")
+	ai.update_corruption(0.0)
+	ai.update_corruption(ai.zombie_detection_seconds)
+	check(response.is_exposure_frozen() and response.action_remaining == 1.0,
+		"Exposure forces the existing stun even when normal hesitation probability is zero")
+	if not response.is_exposure_frozen():
+		await dispose()
+		return
+	check(carrier.sanctify_infection(), "Maledictum allows observing the complete shelter and barricade sequence")
+	var origin := carrier.global_position
+	var protector := escorts[0]
+	protector.global_position = origin + Vector2(10, 0)
+	carrier._physics_process(0.4)
+	carrier.take_damage(5.0, protector)
+	check(carrier.global_position == origin and response.is_exposure_frozen()
+		and not response.has_route and is_equal_approx(response.action_remaining, 0.6),
+		"The carrier stays still and an intervening hit neither skips nor restarts the stun")
+	carrier._physics_process(0.6)
+	check(response.reaction_state == response.Reaction.FLEEING and response.has_route,
+		"The carrier starts an escape route after the full stun")
+	protector.global_position = Vector2(1540, 1815)
+	carrier.set_physics_process(true)
+	var ran := false
+	var returned_home := false
+	for frame in 900:
+		await physics_frame
+		if response.reaction_state == response.Reaction.FLEEING and carrier.global_position.distance_to(origin) > 24.0:
+			ran = true
+		if response.reaction_state == response.Reaction.SEEKING_SHELTER and not response.has_attacker():
+			returned_home = returned_home or response.home_destination.is_equal_approx(home.shelter_approach())
+		if carrier.interior_building == home and home.reinforcement_hp > 0.0:
+			break
+	check(ran and returned_home, "After breaking contact the carrier keeps running to the assigned home entrance")
+	check(carrier.interior_building == home and carrier.interior_building != workshop
+		and home.door_closed and home.reinforcement_hp > 0.0,
+		"The artisan enters the residence, closes the door and starts reinforcing it")
 	await dispose()
 
 func moving_carrier_melee() -> void:
@@ -542,6 +602,7 @@ func run() -> void:
 	await terminal_outcomes_and_economy()
 	await defender_weapon_integration()
 	await interior_integration()
+	await escape_to_assigned_home()
 	await moving_carrier_melee()
 	await effect_cleanup()
 	await restart_state()

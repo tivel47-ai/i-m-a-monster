@@ -183,8 +183,8 @@ var _balance_profile: Dictionary = {}
 @onready var priest_routine = get_node_or_null("PriestRoutine")
 
 
-func private_shelter_marker() -> Node2D:
-	if str(get_meta("village_role", "")) == "artisan":
+func private_shelter_marker(residential := false) -> Node2D:
+	if not residential and str(get_meta("village_role", "")) == "artisan":
 		return get_node_or_null(work_point_path) as Node2D if not work_point_path.is_empty() else null
 	return get_node_or_null(home_point_path) as Node2D if not home_point_path.is_empty() else null
 
@@ -545,6 +545,9 @@ func _physics_process(delta: float) -> void:
 			or global_position.distance_to(enemy.global_position) > reach
 			or not civilian_attack_line_clear(enemy)):
 			leave_encounter(enemy)
+	if threat_reaction.is_exposure_frozen():
+		threat_reaction.update_exposure_freeze(delta)
+		return
 	if is_instance_valid(building_task):
 		if has_corruption_abilities:
 			if building_task != interior_building or not building_task.resident_at_rest(self):
@@ -564,7 +567,7 @@ func _physics_process(delta: float) -> void:
 		if is_instance_valid(priest_ai): priest_ai.interrupt_maledictum(&"holy_beacon")
 		_stop_movement()
 		return
-	if has_exposed_infection() and threat_reaction.has_attacker() and is_available_for_infection():
+	if threat_reaction.exposure_retreat and is_available_for_infection():
 		if threat_reaction.update_response(delta): return
 	if has_corruption_abilities and _update_priest_actions(delta): return
 	if has_civilian_melee_weapon():
@@ -578,7 +581,8 @@ func _physics_process(delta: float) -> void:
 	if escort != null and autonomous_movement_enabled and infection_state == InfectionState.IN_COLLISION:
 		escort.update_combat()
 	if not autonomous_movement_enabled or infection_state != InfectionState.AVAILABLE:
-		threat_reaction.cancel_response()
+		if not threat_reaction.exposure_retreat:
+			threat_reaction.cancel_response()
 		_stop_movement()
 		return
 	var navigation_map := navigation_agent.get_navigation_map()
@@ -1306,7 +1310,8 @@ func begin_encounter(result_color: Color, zombie: Node2D, one_way := false) -> b
 			threat_reaction.threat_position = zombie.global_position
 			local_warning._remember_observation(zombie)
 		infection_state = InfectionState.IN_COLLISION
-		threat_reaction.cancel_response()
+		if not threat_reaction.exposure_retreat:
+			threat_reaction.cancel_response()
 		threat_detection.reset_awareness()
 		_begin_wait()
 		converted_color = result_color
@@ -1362,6 +1367,8 @@ func _end_encounter() -> void:
 
 
 func _on_encounter_attack_timer_timeout() -> void:
+	if threat_reaction.is_exposure_frozen():
+		return
 	var participant := _encounter_attack_target()
 	if participant == null:
 		if encounter_participants.is_empty() or not (has_civilian_melee_weapon() or has_civilian_ranged_weapon()):

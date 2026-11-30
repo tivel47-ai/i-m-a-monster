@@ -99,6 +99,7 @@ func update_corruption(delta: float) -> void:
 			var observed := 0.0
 			if detection_progress.has(id): observed = detection_progress[id] + delta
 			if observed + 0.000001 >= zombie_detection_seconds and target.expose_infection():
+				target.threat_reaction.react_to_exposure(actor)
 				actor.threat_detection.learn_exposure(target)
 				service.report_exposure(actor, target)
 				corruption_detected.emit(target)

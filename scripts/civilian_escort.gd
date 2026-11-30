@@ -85,7 +85,7 @@ func role() -> String:
 	return str(actor.get_meta("village_role", ordinary_profiles.get(actor.civilian_profile, "")))
 
 func can_recruit() -> bool:
-	return role() in ["peasant", "artisan"] and actor.is_available_for_infection()
+	return role() in ["peasant", "artisan"] and actor.is_available_for_infection() and not actor.threat_reaction.exposure_retreat
 
 func arm(at_church: bool = false) -> void:
 	if catalog != null:

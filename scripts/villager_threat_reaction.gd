@@ -37,6 +37,7 @@ var route_destination: Vector2
 var episode_active: bool = false
 var threat_target: Node2D
 var _attacker_id := 0
+var exposure_retreat := false
 var threat_position: Vector2
 var route_threat_position: Vector2
 var threat_id: int = 0
@@ -108,19 +109,62 @@ func has_attacker() -> bool:
 	return _attacker_id != 0
 
 
+func react_to_exposure(observer: Node2D) -> void:
+	if not reactions_enabled or not villager.autonomous_movement_enabled:
+		return
+	cancel_response()
+	_begin_threat_episode(observer)
+	exposure_retreat = true
+	seeking_home = true
+	warning_sent = true
+	_enter_reaction(Reaction.FROZEN)
+
+
+func is_exposure_frozen() -> bool:
+	return exposure_retreat and reaction_state == Reaction.FROZEN
+
+
+func update_exposure_freeze(delta: float) -> void:
+	if not _freeze_finished(delta):
+		return
+	if is_instance_valid(villager.interior_building):
+		if has_attacker():
+			villager.interior_building.request_resident_exit(villager)
+			reaction_state = Reaction.FLEEING
+			refresh_remaining = 0.0
+		else:
+			cancel_response()
+			seeking_home = false
+	else:
+		_enter_reaction(Reaction.FLEEING)
+
+
 func flee_attacker(attacker: Node2D) -> void:
 	if not reactions_enabled or not villager.autonomous_movement_enabled or not attacker.is_alive(): return
 	if not villager.is_available_for_infection(): return
-	if is_instance_valid(villager.interior_building):
-		villager.interior_building.request_resident_exit(villager)
-		return
-	if not has_attacker() or report_based:
+	var inside := is_instance_valid(villager.interior_building)
+	if not exposure_retreat or not episode_active:
 		cancel_response()
-		_attacker_id = attacker.get_instance_id()
 		_begin_threat_episode(attacker)
+		exposure_retreat = true
 		seeking_home = true
 		warning_sent = true
-		after_flight = Reaction.SEEKING_SHELTER
+	var attacker_id := attacker.get_instance_id()
+	if _attacker_id != attacker_id:
+		_attacker_id = attacker_id
+		threat_target = attacker
+		threat_id = attacker_id
+		threat_position = attacker.global_position
+		episode_targets[attacker_id] = true
+		refresh_remaining = 0.0
+	safe_elapsed = 0.0
+	if is_exposure_frozen():
+		return
+	if inside:
+		villager.interior_building.request_resident_exit(villager)
+		reaction_state = Reaction.FLEEING
+		refresh_remaining = 0.0
+	elif reaction_state != Reaction.FLEEING:
 		_enter_reaction(Reaction.FLEEING)
 
 
@@ -197,7 +241,7 @@ func finish_guard_run(retry_after_flight: bool = false) -> void:
 
 
 func respond_to_report(point: Vector2) -> void:
-	if _guard_controls_reaction() or not reactions_enabled or not villager.autonomous_movement_enabled or not villager.is_available_for_infection():
+	if exposure_retreat or _guard_controls_reaction() or not reactions_enabled or not villager.autonomous_movement_enabled or not villager.is_available_for_infection():
 		return
 	seeking_home = true
 	var direct: Node2D = villager.get_recognized_threat()
@@ -236,7 +280,7 @@ func finish_heard_report() -> void:
 
 
 func _guard_controls_reaction() -> bool:
-	return villager.has_tactical_controller() and not has_attacker()
+	return villager.has_tactical_controller() and not exposure_retreat
 
 
 func update_response(delta: float) -> bool:
@@ -306,8 +350,7 @@ func update_response(delta: float) -> bool:
 				_plan_route()
 		refresh_remaining = maxf(reassess_interval, 0.1)
 	if reaction_state == Reaction.FROZEN:
-		action_remaining = maxf(0, action_remaining - delta)
-		if action_remaining == 0:
+		if _freeze_finished(delta):
 			_enter_reaction(Reaction.FLEEING)
 	elif has_route:
 		var result: int = villager._advance_navigation(route_destination, fleeing_speed, delta)
@@ -324,6 +367,11 @@ func update_response(delta: float) -> bool:
 				_plan_route()
 	queue_redraw()
 	return true
+
+
+func _freeze_finished(delta: float) -> bool:
+	action_remaining = maxf(0, action_remaining - delta)
+	return action_remaining == 0.0
 
 
 func _visible_threats() -> Array[Node2D]:
@@ -472,18 +520,20 @@ func _stop_velocity() -> void:
 func _finish_episode() -> void:
 	if villager.escort != null:
 		villager.escort.bell_targets.clear()
-	if villager.escort != null and villager.escort.rare_bell_pending:
+	if not exposure_retreat and villager.escort != null and villager.escort.rare_bell_pending:
 		cancel_response()
 		villager.escort.rare_bell_ready = true
 		return
 	var warn_guard := false
-	if reaction_state == Reaction.FLEEING and after_flight != Reaction.SEEKING_SHELTER:
+	if not exposure_retreat and reaction_state == Reaction.FLEEING and after_flight != Reaction.SEEKING_SHELTER:
 		var observation: Dictionary = villager.local_warning.firsthand_report
 		if _can_report(int(observation.get("incident", 0))):
 			var weight := maxf(flee_weight, 0) * clampf(reporting_share_of_escape, 0, 1)
 			warn_guard = after_flight == Reaction.REPORTING or reaction_random.randf() * (weight + maxf(shelter_weight, 0)) < weight
 	var completed_targets := episode_targets.duplicate()
+	var retreat_home := exposure_retreat
 	cancel_response()
+	exposure_retreat = retreat_home
 	if safe_elapsed < maxf(safety_timeout, 0.1):
 		handled_targets.merge(completed_targets)
 	else:
@@ -503,6 +553,11 @@ func _update_home(delta: float) -> bool:
 	var report: Dictionary = villager.local_warning.firsthand_report
 	var remember_last = villager.local_warning.has_report() or (not report.is_empty() and villager.defense != null
 		and villager.defense.elapsed - float(report.observed_at) <= villager.local_warning.report_duration)
+	var home: Node2D = villager.private_shelter_marker(exposure_retreat)
+	if exposure_retreat and home == null:
+		cancel_response()
+		seeking_home = false
+		return false
 	var reassess_home := home_retry_remaining == 0.0
 	if reassess_home and home_destination.is_finite():
 		home_retry_remaining = maxf(reassess_interval, 0.1)
@@ -521,10 +576,14 @@ func _update_home(delta: float) -> bool:
 			return true
 		if home_retry_remaining > 0: return true
 		home_retry_remaining = maxf(reassess_interval, 0.1)
-		var home = villager.private_shelter_marker()
-		if not home is Node2D: return true
+		if home == null: return true
 		var point: Vector2 = home.global_position
-		if villager.defense != null:
+		var building: InteractiveBuilding = villager.defense.get_parent().shelter_buildings.get(home) if exposure_retreat and villager.defense != null else null
+		if building != null:
+			point = building.shelter_approach()
+			if _safe_route_length(point, remember_last, true) == INF:
+				point = Vector2.INF
+		elif villager.defense != null:
 			var safe := func(candidate: Vector2) -> bool: return _safe_route_length(candidate, remember_last, true) < INF
 			point = villager.defense.reserve_safety(villager, home, reaction_random, false, 40.0, maxf(home_approach_radius, 0.0), safe)
 		elif _safe_route_length(point, remember_last, true) == INF:
@@ -555,7 +614,7 @@ func _try_enter_shelter(point: Vector2, assigned_home := false, remember_last :=
 	if villager.defense == null:
 		return
 	var mission = villager.defense.get_parent()
-	var marker: Node2D = villager.private_shelter_marker()
+	var marker: Node2D = villager.private_shelter_marker(exposure_retreat)
 	if not assigned_home and (marker == null or not marker.global_position.is_equal_approx(point)):
 		marker = null
 		for candidate in mission.shelter_buildings:
@@ -569,6 +628,7 @@ func _try_enter_shelter(point: Vector2, assigned_home := false, remember_last :=
 
 func cancel_response() -> void:
 	_attacker_id = 0
+	exposure_retreat = false
 	if reaction_state == Reaction.REPORTING and villager.escort != null:
 		villager.escort.reporter.cancel()
 	if villager.defense != null and seeking_home: villager.defense.release_safety(villager)
@@ -601,7 +661,7 @@ func request_reassessment() -> void:
 		villager.wait_remaining = 0
 
 func complete_investigation(incident: int, resolved: Array = []) -> bool:
-	if not villager.is_available_for_infection() or villager.get_recognized_threat() != null: return false
+	if exposure_retreat or not villager.is_available_for_infection() or villager.get_recognized_threat() != null: return false
 	var known = resolved.duplicate()
 	if not known.has(incident): known.append(incident)
 	if villager.escort != null and not villager.escort.reported_danger.is_empty() and not known.has(int(villager.escort.reported_danger.incident)): return false

@@ -43,7 +43,7 @@ func now() -> float:
 	return formation.service.elapsed
 
 func activate() -> void:
-	if started or not formation.eligible(actor): return
+	if started or not formation.eligible(actor) or actor.threat_reaction.exposure_retreat: return
 	started = true
 	if is_instance_valid(formation.service.last_stand):
 		next_decision = now() + formation.decision_interval * float(actor.get_instance_id() % 23) / 23.0
