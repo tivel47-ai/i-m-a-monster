@@ -9,6 +9,7 @@ enum State { PATROL, JOINING, ESCORT, CHURCH_DEFENSE }
 @export var church_position: Vector2 = Vector2(1420,557)
 @export var slot: int = 0
 @export var tactical_speed: float = 65.0
+@export var exposure_pursuit_speed: float = 105.0
 @export var protection_radius: float = 75.0
 @export var priest_threat_radius: float = 110.0
 @export var joining_distance: float = 55.0
@@ -18,11 +19,13 @@ var joined: bool = false
 var patrol_index: int = 0
 var movement_goal: Vector2 = Vector2.INF
 var recognized: Array[Node2D] = []
+var _exposure_sightings: Dictionary[int, Dictionary] = {}
 var escort_heading: Vector2 = Vector2.UP
 @onready var actor = get_parent()
 @onready var priest = get_node_or_null(priest_path)
 
 func _ready() -> void:
+	add_to_group(&"priest_personal_guards")
 	tactical_speed = actor.tactical_move_speed(tactical_speed)
 	if patrol_points.is_empty():
 		var map := get_node_or_null("../../..") as Node2D
@@ -38,6 +41,14 @@ func observe(enemy: Node2D) -> void:
 
 func observe_corpse() -> void:
 	permanent = true
+
+func receive_exposure(carrier: Node2D) -> void:
+	if not actor.is_alive() or not actor.threat_detection.learn_exposure(carrier): return
+	_remember_exposure_sighting(carrier)
+
+func _remember_exposure_sighting(carrier: Node2D) -> void:
+	_exposure_sightings[carrier.get_instance_id()] = {"point": carrier.global_position,
+		"expires": actor.defense.elapsed + actor.local_warning.report_duration}
 
 func priest_alive() -> bool:
 	return is_instance_valid(priest) and priest.is_alive()
@@ -90,6 +101,7 @@ func update_ai(delta: float) -> bool:
 	var guarding_door: bool = is_instance_valid(last_stand) and last_stand.church_posts_active
 	var alive := priest_alive()
 	var outside := alive and not is_instance_valid(priest.interior_building)
+	var exposure_radius: float = priest.unit_vision.radius if outside and not guarding_door and priest.unit_vision != null else 0.0
 	var anchor: Vector2 = priest.global_position if outside else church_position
 	if guarding_door:
 		anchor = last_stand.church.layout.exterior()
@@ -114,36 +126,53 @@ func update_ai(delta: float) -> bool:
 					patrol_index = i
 	# Retain only live, personally recognized targets still in sight.
 	recognized = recognized.filter(func(enemy): return is_instance_valid(enemy) and actor.threat_detection._is_visible_target(enemy))
+	for carrier in actor.threat_detection.known_exposed_threats():
+		if not actor.threat_detection.detection_enabled or not actor.threat_detection._is_visible_target(carrier): continue
+		if not recognized.has(carrier): recognized.append(carrier)
+		_remember_exposure_sighting(carrier)
 	for enemy in actor.encounter_participants.duplicate():
-		if not is_instance_valid(enemy) or not enemy.is_alive() or actor.global_position.distance_to(enemy.global_position) > enemy.INFECTION_DISTANCE + actor.arrival_tolerance:
+		if not is_instance_valid(enemy) or not enemy.is_alive() or actor.global_position.distance_to(enemy.global_position) > actor.MONSTER_CONTACT_DISTANCE + actor.arrival_tolerance:
 			actor.leave_encounter(enemy)
 	if actor.is_in_collision():
 		if defending: organized.controller(actor).immediate_until = actor.defense.elapsed + organized.decision_interval * 2.0
-		# Fight while physically engaged; never cancel melee to evade incoming damage.
-		halt()
+		_maintain_melee(anchor, exposure_radius, delta)
 		return true
 	var target: Node2D = null
 	for enemy in recognized:
-		if actor.global_position.distance_to(enemy.global_position) <= enemy.INFECTION_DISTANCE:
-			enemy.engage_defender(actor)
+		if actor.global_position.distance_to(enemy.global_position) <= actor.melee_reach():
+			actor.try_melee_contact(enemy)
 			if actor.is_in_collision():
-				halt()
+				_maintain_melee(anchor, exposure_radius, delta)
 				return true
-		if (joined or state == State.CHURCH_DEFENSE) and actor.global_position.distance_to(anchor) <= priest_threat_radius + actor.arrival_tolerance and enemy.global_position.distance_to(anchor) <= priest_threat_radius:
+		var pursuit_radius: float = priest_threat_radius
+		var pursuing_exposure: bool = exposure_radius > 0.0 and actor.threat_detection.knows_exposure(enemy)
+		if pursuing_exposure: pursuit_radius = exposure_radius
+		if (joined or state == State.CHURCH_DEFENSE or pursuing_exposure) and enemy.global_position.distance_to(anchor) <= pursuit_radius \
+			and (pursuing_exposure or actor.global_position.distance_to(anchor) <= pursuit_radius + actor.arrival_tolerance):
 			if target == null or enemy.global_position.distance_to(anchor) < target.global_position.distance_to(anchor): target = enemy
 	if target != null:
 		if defending:
 			var behavior = organized.controller(actor)
 			behavior.target = target
 			if behavior.shoot(target): return true
-		if actor._uses_local_melee_route(target):
-			if not actor._advance_melee_route(target, tactical_speed, delta, anchor, priest_threat_radius):
+		var pursuing_exposure: bool = exposure_radius > 0.0 and actor.threat_detection.knows_exposure(target)
+		var local_route: bool = actor._uses_local_melee_route(target)
+		var speed := tactical_speed
+		if pursuing_exposure and target.velocity.length_squared() > 4.0:
+			speed = maxf(tactical_speed, exposure_pursuit_speed)
+			if local_route and _step_toward_carrier(target, delta): return true
+		if local_route:
+			var leash := exposure_radius if pursuing_exposure else priest_threat_radius
+			if not actor._advance_melee_route(target, speed, delta, anchor, leash):
 				halt()
 			return true
 		var approach: Vector2 = actor.defense.combat_approach(actor, target)
 		if approach.is_finite():
-			move_to(approach, tactical_speed, delta)
+			move_to(approach, speed, delta)
 			return true
+	var last_seen := _last_exposure_sighting(anchor, priest.unit_vision.radius if outside and priest.unit_vision != null else priest_threat_radius)
+	if not guarding_door and last_seen.is_finite():
+		if move_to(last_seen, tactical_speed, delta) == actor.NavigationResult.MOVING: return true
 	if state == State.PATROL:
 		if patrol_points.is_empty():
 			halt()
@@ -175,3 +204,37 @@ func update_ai(delta: float) -> bool:
 	else:
 		move_to(goal, tactical_speed, delta)
 	return true
+
+func _maintain_melee(anchor: Vector2, exposure_radius: float, delta: float) -> void:
+	# Keep the existing attack timer running while closing space on a fleeing carrier.
+	if exposure_radius > 0.0 and actor.encounter_participants.size() == 1:
+		var carrier: Node2D = actor.encounter_participants[0]
+		if actor.threat_detection.knows_exposure(carrier) and carrier.velocity.length_squared() > 4.0 \
+			and carrier.global_position.distance_to(anchor) <= exposure_radius and _step_toward_carrier(carrier, delta):
+			return
+	halt()
+
+
+func _step_toward_carrier(carrier: Node2D, delta: float) -> bool:
+	if delta <= 0.0 or not actor.civilian_attack_line_clear(carrier): return false
+	var offset: Vector2 = carrier.global_position - actor.global_position
+	var follow_distance: float = actor.melee_reach() - actor.arrival_tolerance
+	var speed: float = maxf(tactical_speed, exposure_pursuit_speed) * actor.barricade_speed_factor()
+	var step := offset.limit_length(clampf(offset.length() - follow_distance, 0.0, speed * delta))
+	if step.is_zero_approx() or actor.test_move(actor.global_transform, step): return false
+	halt()
+	actor.velocity = step / delta
+	actor.move_and_slide()
+	return true
+
+
+func _last_exposure_sighting(anchor: Vector2, leash: float) -> Vector2:
+	var closest := Vector2.INF
+	for id in _exposure_sightings.keys():
+		var report := _exposure_sightings[id]
+		var point: Vector2 = report.point
+		if actor.defense.elapsed >= report.expires or actor.global_position.distance_to(point) <= actor.arrival_tolerance:
+			_exposure_sightings.erase(id)
+		elif point.distance_to(anchor) <= leash and actor.global_position.distance_to(point) < actor.global_position.distance_to(closest):
+			closest = point
+	return closest

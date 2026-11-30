@@ -78,8 +78,12 @@ func sense() -> void:
 	if not actor.threat_detection.detection_enabled: return
 	var present: Dictionary = {}
 	var candidates: Array[Node2D] = formation.service.nearby(actor, actor.threat_detection.detection_radius, 2 | 8)
+	for carrier in actor.threat_detection.known_exposed_threats():
+		if not candidates.has(carrier): candidates.append(carrier)
 	for other in candidates:
-		if other.is_in_group("player_units"):
+		if actor.threat_detection.knows_exposure(other):
+			if actor.threat_detection._is_visible_target(other): enemies.append(other)
+		elif other.is_in_group("player_units"):
 			if not actor.threat_detection._is_visible_target(other): continue
 			var id = other.get_instance_id()
 			present[id] = true
@@ -92,7 +96,7 @@ func sense() -> void:
 			elif formation.arrived(actor) and actor.global_position.distance_to(other.global_position) <= formation.intercept_distance:
 				enemies.append(other)
 	for other in candidates:
-		if formation.eligible(other) and formation.service.visible(actor, other, actor.threat_detection.detection_radius):
+		if not actor.threat_detection.knows_exposure(other) and formation.eligible(other) and formation.service.visible(actor, other, actor.threat_detection.detection_radius):
 			allies.append(other)
 	for id in seen_since.keys():
 		if not present.has(id): seen_since.erase(id)
@@ -297,7 +301,7 @@ func defend_crossbow_post(post: Vector2, delta: float, decision: bool) -> bool:
 
 func approach_point(enemy: Node2D) -> Vector2:
 	var limit := combat_limit()
-	if enemy.is_assaulting_building():
+	if enemy.is_in_group("player_units") and enemy.is_assaulting_building():
 		var approach: Vector2 = formation.service.combat_approach(actor, enemy, goal)
 		if not approach.is_finite() or failed_point(approach) or (formation.arrived(actor) and approach.distance_to(home()) > limit):
 			return Vector2.INF
@@ -320,6 +324,8 @@ func approach_point(enemy: Node2D) -> Vector2:
 	return best
 
 func engage(enemy: Node2D, delta: float) -> bool:
+	if actor.threat_detection.knows_exposure(enemy) and not (ranged() or actor.has_civilian_melee_weapon() or actor.guard_ai != null or actor.priest_guard != null):
+		return false
 	target = enemy
 	mode = "assist" if help_sector >= 0 else "combat"
 	if actor.has_civilian_ranged_weapon() and formation.arrived(actor):
@@ -333,11 +339,11 @@ func engage(enemy: Node2D, delta: float) -> bool:
 		target = null
 		halt() # A moving target cannot pull a ranged defender out of its position.
 		return false
-	var civilian_melee: bool = actor.has_civilian_melee_weapon()
-	var in_contact: bool = (actor.try_melee_contact(enemy) if civilian_melee
-		else actor.global_position.distance_to(enemy.global_position) <= enemy.INFECTION_DISTANCE)
+	var uses_civilian_contact: bool = actor.has_civilian_melee_weapon() or actor.threat_detection.knows_exposure(enemy)
+	var in_contact: bool = (actor.try_melee_contact(enemy) if uses_civilian_contact
+		else actor.global_position.distance_to(enemy.global_position) <= actor.MONSTER_CONTACT_DISTANCE)
 	if in_contact:
-		if not civilian_melee: enemy.engage_defender(actor)
+		if not uses_civilian_contact: enemy.engage_defender(actor)
 		halt()
 	elif actor._uses_local_melee_route(enemy):
 		var defending: bool = formation.arrived(actor)
@@ -385,7 +391,7 @@ func safe_path(point: Vector2) -> bool:
 	for waypoint in path:
 		for enemy in enemies:
 			var closest = Geometry2D.get_closest_point_to_segment(enemy.global_position, previous, waypoint)
-			var clearance = maxf(enemy.INFECTION_DISTANCE + actor.navigation_agent.radius, actor.threat_reaction.threat_clearance)
+			var clearance = maxf(actor.MONSTER_CONTACT_DISTANCE + actor.navigation_agent.radius, actor.threat_reaction.threat_clearance)
 			# A trapped actor may move AWAY from an adjacent threat, never through it.
 			if closest.distance_to(enemy.global_position) < clearance and waypoint.distance_to(enemy.global_position) <= previous.distance_to(enemy.global_position) + 1.0: return false
 		previous = waypoint
@@ -565,7 +571,7 @@ func escort_wait(delta: float) -> bool:
 func rescue_target() -> Node2D:
 	if own_sector_coverage() <= 1: return null
 	for enemy in enemies:
-		if formation.inside(enemy.global_position, enemy.INFECTION_DISTANCE): return null
+		if formation.inside(enemy.global_position, actor.MONSTER_CONTACT_DISTANCE): return null
 	for ally in allies:
 		if not formation.arrived(ally) or formation.inside(ally.global_position) or not ally.is_in_collision(): continue
 		if home().distance_to(ally.global_position) > formation.assistance_distance: continue
@@ -580,6 +586,8 @@ func sample_fortified_threats() -> void:
 	enemies.clear()
 	var present: Dictionary = {}
 	if actor.threat_detection.detection_enabled:
+		for carrier in actor.threat_detection.known_exposed_threats():
+			if actor.threat_detection._is_visible_target(carrier): enemies.append(carrier)
 		for enemy in formation.exterior_monsters():
 			if not actor.threat_detection._is_visible_target(enemy): continue
 			var id: int = enemy.get_instance_id()
@@ -623,7 +631,7 @@ func choose_fortified_target(post: Vector2) -> Node2D:
 			var cover: Array[RID] = formation.service.last_stand.cover_for_shot(actor.global_position, enemy.global_position)
 			if not actor.civilian_attack_line_clear(enemy, cover): continue
 		var score: float = actor.global_position.distance_to(enemy.global_position)
-		if support > 0.0:
+		if support > 0.0 and enemy.is_in_group("player_units"):
 			var companion: Node2D = enemy.aggro_target
 			if (companion != actor and formation.eligible(companion) and companion.is_encounter_owner(enemy)
 				and formation.service.visible(actor, companion, formation.intercept_distance)):
@@ -660,7 +668,7 @@ func update_fortified(delta: float) -> bool:
 		next_decision = now() + formation.decision_interval
 		sample_fortified_threats()
 	for enemy in actor.encounter_participants.duplicate():
-		if not is_instance_valid(enemy) or not enemy.is_alive() or not formation.service.visible(actor, enemy, maxf(enemy.INFECTION_DISTANCE, actor.melee_reach()) + actor.arrival_tolerance):
+		if not is_instance_valid(enemy) or not enemy.is_alive() or not formation.service.visible(actor, enemy, maxf(actor.MONSTER_CONTACT_DISTANCE, actor.melee_reach()) + actor.arrival_tolerance):
 			actor.leave_encounter(enemy)
 	if not actor.is_in_collision() and actor.priest_routine == null and actor.threat_detection.detection_enabled and not actor.has_civilian_ranged_weapon():
 		for enemy in formation.exterior_monsters():
@@ -733,11 +741,11 @@ func update(delta: float) -> bool:
 	enemies = enemies.filter(func(enemy): return is_instance_valid(enemy) and actor.threat_detection._is_visible_target(enemy))
 	allies = allies.filter(func(ally): return formation.eligible(ally) and formation.service.visible(actor, ally, actor.threat_detection.detection_radius))
 	for enemy in actor.encounter_participants.duplicate():
-		if not is_instance_valid(enemy) or not enemy.is_alive() or not formation.service.visible(actor, enemy, maxf(enemy.INFECTION_DISTANCE, actor.melee_reach()) + actor.arrival_tolerance): actor.leave_encounter(enemy)
+		if not is_instance_valid(enemy) or not enemy.is_alive() or not formation.service.visible(actor, enemy, maxf(actor.MONSTER_CONTACT_DISTANCE, actor.melee_reach()) + actor.arrival_tolerance): actor.leave_encounter(enemy)
 	# Contact is immediate evidence even before the recognition delay elapses.
 	if actor.get_tree().get_first_node_in_group("player_units") != null:
 		for enemy in actor.threat_detection.nearby_threats():
-			if actor.global_position.distance_to(enemy.global_position) <= enemy.INFECTION_DISTANCE and actor.threat_detection._is_visible_target(enemy):
+			if actor.global_position.distance_to(enemy.global_position) <= actor.MONSTER_CONTACT_DISTANCE and actor.threat_detection._is_visible_target(enemy):
 				immediate_until = now() + formation.decision_interval * 2.0
 				if actor.priest_routine == null and not actor.has_civilian_ranged_weapon(): actor.try_melee_contact(enemy)
 	if actor.is_in_collision():

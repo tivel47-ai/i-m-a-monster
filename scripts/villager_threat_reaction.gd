@@ -36,6 +36,7 @@ var has_route: bool = false
 var route_destination: Vector2
 var episode_active: bool = false
 var threat_target: Node2D
+var _attacker_id := 0
 var threat_position: Vector2
 var route_threat_position: Vector2
 var threat_id: int = 0
@@ -92,6 +93,38 @@ func recognize_threat(target: Node2D) -> void:
 	# A returning monster is immediate danger even during the old recovery pause.
 	if handled_targets.has(target.get_instance_id()):
 		return
+	_begin_threat_episode(target)
+	if villager.escort != null:
+		villager.escort.consider_rare_bell(target)
+	var selected := choose_reaction()
+	after_flight = Reaction.NONE
+	if selected == Reaction.FLEEING and _try_calm_home(): return
+	_enter_reaction(selected)
+	if _audio != null and _audio.owns(villager) and villager.get_meta("village_role", &"peasant") in [&"peasant", &"artisan"]:
+		_audio.play_attached(&"human.civilian.fear", villager, villager.interior_building)
+
+
+func has_attacker() -> bool:
+	return _attacker_id != 0
+
+
+func flee_attacker(attacker: Node2D) -> void:
+	if not reactions_enabled or not villager.autonomous_movement_enabled or not attacker.is_alive(): return
+	if not villager.is_available_for_infection(): return
+	if is_instance_valid(villager.interior_building):
+		villager.interior_building.request_resident_exit(villager)
+		return
+	if not has_attacker() or report_based:
+		cancel_response()
+		_attacker_id = attacker.get_instance_id()
+		_begin_threat_episode(attacker)
+		seeking_home = true
+		warning_sent = true
+		after_flight = Reaction.SEEKING_SHELTER
+		_enter_reaction(Reaction.FLEEING)
+
+
+func _begin_threat_episode(target: Node2D) -> void:
 	villager._stop_movement()
 	threat_target = target
 	threat_position = target.global_position
@@ -105,14 +138,6 @@ func recognize_threat(target: Node2D) -> void:
 	freeze_used = false
 	warning_sent = false
 	reassessment_remaining = 0
-	if villager.escort != null:
-		villager.escort.consider_rare_bell(target)
-	var selected := choose_reaction()
-	after_flight = Reaction.NONE
-	if selected == Reaction.FLEEING and _try_calm_home(): return
-	_enter_reaction(selected)
-	if _audio != null and _audio.owns(villager) and villager.get_meta("village_role", &"peasant") in [&"peasant", &"artisan"]:
-		_audio.play_attached(&"human.civilian.fear", villager, villager.interior_building)
 
 func _try_calm_home() -> bool:
 	if villager.defense == null: return false
@@ -128,7 +153,7 @@ func _try_calm_home() -> bool:
 
 func _immediate_danger(visible: Array[Node2D]) -> bool:
 	for enemy in visible:
-		if villager.global_position.distance_to(enemy.global_position) <= maxf(threat_clearance, enemy.INFECTION_DISTANCE):
+		if villager.global_position.distance_to(enemy.global_position) <= maxf(threat_clearance, villager.MONSTER_CONTACT_DISTANCE):
 			return true
 	return false
 
@@ -211,7 +236,7 @@ func finish_heard_report() -> void:
 
 
 func _guard_controls_reaction() -> bool:
-	return villager.has_tactical_controller()
+	return villager.has_tactical_controller() and not has_attacker()
 
 
 func update_response(delta: float) -> bool:
@@ -268,7 +293,7 @@ func update_response(delta: float) -> bool:
 		refresh_remaining = 0
 		if reaction_state != Reaction.FLEEING or not has_route:
 			_enter_reaction(Reaction.FLEEING)
-	if not sensor._is_valid_zombie(threat_target):
+	if not sensor._is_valid_threat(threat_target) and not _is_valid_attacker(threat_target):
 		threat_target = null
 	refresh_remaining = maxf(0, refresh_remaining - delta)
 	if refresh_remaining == 0:
@@ -306,17 +331,29 @@ func _visible_threats() -> Array[Node2D]:
 	for candidate in sensor.nearby_threats():
 		if candidate is Node2D and sensor._is_visible_target(candidate):
 			result.append(candidate)
+	if has_attacker():
+		var attacker := instance_from_id(_attacker_id) as Node2D
+		if _is_valid_attacker(attacker) and sensor.can_see(attacker) and not result.has(attacker):
+			result.append(attacker)
 	return result
+
+
+func _is_valid_attacker(target: Node2D) -> bool:
+	return _attacker_id != 0 and is_instance_valid(target) and target.get_instance_id() == _attacker_id and target.is_alive()
+
+
+func _sees_response_threat(target: Node2D) -> bool:
+	return sensor._is_visible_target(target) or (_is_valid_attacker(target) and sensor.can_see(target))
 
 func _consider_visible(visible: Array[Node2D]) -> void:
 	for candidate in visible:
 		_consider_target(candidate)
-	if is_instance_valid(threat_target) and sensor._is_visible_target(threat_target):
+	if _sees_response_threat(threat_target):
 		threat_position = threat_target.global_position
 
 
 func _consider_target(candidate: Node2D) -> void:
-	if not is_instance_valid(threat_target) or not sensor._is_visible_target(threat_target) or (
+	if not _sees_response_threat(threat_target) or (
 		villager.global_position.distance_to(candidate.global_position) + 25 < villager.global_position.distance_to(threat_target.global_position)):
 		threat_target = candidate
 		threat_id = candidate.get_instance_id()
@@ -531,6 +568,7 @@ func _try_enter_shelter(point: Vector2, assigned_home := false, remember_last :=
 
 
 func cancel_response() -> void:
+	_attacker_id = 0
 	if reaction_state == Reaction.REPORTING and villager.escort != null:
 		villager.escort.reporter.cancel()
 	if villager.defense != null and seeking_home: villager.defense.release_safety(villager)

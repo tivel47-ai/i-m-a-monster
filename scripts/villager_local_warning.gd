@@ -37,6 +37,7 @@ func _remember_observation(target: Node2D) -> void:
 	for enemy in sensor.nearby_threats():
 		if sensor._is_visible_target(enemy): count += 1
 	firsthand_report = {"incident": target.get_instance_id(), "point": target.global_position, "count": maxi(count, 1), "source": villager.get_instance_id(), "observed_at": villager.defense.elapsed, "credibility": 0.75, "relay": 0, "help": false}
+	if sensor.knows_exposure(target): firsthand_report.kind = &"exposed_infection"
 	if villager.escort != null and villager.escort.reporter.has_live_report() and villager.escort.reporter.observe(firsthand_report):
 		firsthand_report.witness = true
 
@@ -123,7 +124,7 @@ func _deliver_warning(point: Vector2, guard_report: Dictionary = {}) -> void:
 			continue
 		if candidate.get_world_2d() != villager.get_world_2d():
 			continue
-		if not guard_report.is_empty() and candidate.guard_ai == null: continue
+		if not guard_report.is_empty() and guard_report.get("kind") != &"exposed_infection" and candidate.guard_ai == null: continue
 		var receiver = candidate.get_node_or_null("LocalWarning")
 		var distance: float = candidate.global_position.distance_to(villager.global_position)
 		if receiver == null or distance > receiver.hearing_radius: continue
@@ -144,13 +145,16 @@ func receive_warning(source: Variant, point: Vector2, guard_report: Dictionary =
 		return false
 	if source.is_queued_for_deletion() or not source.is_in_group("civilian_warning_receivers") or not source.is_available_for_infection():
 		return false
-	if source.get_world_2d() != villager.get_world_2d() or source.threat_reaction.report_based:
+	if source.get_world_2d() != villager.get_world_2d():
 		return false
+	var incoming: Dictionary = source.local_warning.firsthand_report if guard_report.is_empty() else guard_report
+	if incoming.get("kind") == &"exposed_infection":
+		return receive_exposure(source, incoming)
+	if source.threat_reaction.report_based: return false
 	if not source.local_warning.sending_escape_warning and (not source.threat_reaction.episode_active or not source.threat_reaction.warning_sent):
 		return false
 	if hearing_radius <= 0 or source.global_position.distance_to(villager.global_position) > hearing_radius or not _valid_position(point):
 		return false
-	var incoming: Dictionary = source.local_warning.firsthand_report if guard_report.is_empty() else guard_report
 	if not incoming.is_empty() and cleared_incidents.has(incoming.incident) and float(incoming.observed_at) <= float(cleared_incidents[incoming.incident]): return false
 	if villager.guard_ai != null and not incoming.is_empty():
 		var accepted: bool = villager.guard_ai.receive_message(incoming, source)
@@ -162,6 +166,33 @@ func receive_warning(source: Variant, point: Vector2, guard_report: Dictionary =
 	if villager.defense != null and not source.local_warning.firsthand_report.is_empty():
 		if villager.escort != null: villager.escort.learn_site_danger(source.local_warning.firsthand_report)
 		villager.defense.alert.report_delivered(source, villager, source.local_warning.firsthand_report)
+	return true
+
+func announce_exposure(target: Node2D) -> void:
+	if not communication_enabled: return
+	var report := {"kind": &"exposed_infection", "incident": target.get_instance_id(),
+		"point": target.global_position, "source": villager.get_instance_id(),
+		"observed_at": villager.defense.elapsed, "count": 1, "credibility": 1.0, "relay": 0, "help": false}
+	_deliver_warning(report.point, report)
+
+
+func receive_exposure(source: Node2D, report: Dictionary) -> bool:
+	if not communication_enabled or not _can_receive() or villager.priest_guard != null:
+		return false
+	if not is_instance_valid(source) or source == villager or source.defense != villager.defense or villager.defense == null:
+		return false
+	if not source.is_available_for_infection() or not source.local_warning.communication_enabled or hearing_radius <= 0.0:
+		return false
+	if villager.interior_building != source.interior_building or source.global_position.distance_to(villager.global_position) > hearing_radius:
+		return false
+	if villager.defense.elapsed - float(report.observed_at) > report_duration: return false
+	var carrier := instance_from_id(int(report.incident)) as Node2D
+	if carrier == villager or not source.threat_detection.knows_exposure(carrier): return false
+	if villager.guard_ai != null:
+		return villager.guard_ai.receive_message(report, source)
+	if not sensor.learn_exposure(carrier): return false
+	if not sensor._is_visible_target(carrier) and villager.priest_routine == null and not (villager.escort != null and villager.escort.armed):
+		_accept_report(report.point, report)
 	return true
 
 

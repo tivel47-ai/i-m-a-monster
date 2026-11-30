@@ -172,6 +172,10 @@ func request_resident_exit(resident: Node2D) -> void:
 	if not battle_active and not restoration_allowed and residents.has(resident) and not departing.has(resident):
 		departing.append(resident)
 
+func resident_at_rest(resident: Node2D) -> bool:
+	return residents.has(resident) and _crossing != resident and not departing.has(resident) \
+		and not workers.has(resident) and not battle_active and monsters.is_empty()
+
 
 func order_assault(zombie: CharacterBody2D) -> void:
 	zombie.building_task = self
@@ -304,7 +308,7 @@ func _prune_encounters() -> void:
 	for resident in residents:
 		for zombie in resident.encounter_participants.duplicate():
 			if not is_instance_valid(zombie) or not zombie.is_alive() or zombie.interior_building != self or (
-				resident.global_position.distance_to(zombie.global_position) > maxf(zombie.INFECTION_DISTANCE, resident.melee_reach())
+				resident.global_position.distance_to(zombie.global_position) > maxf(resident.MONSTER_CONTACT_DISTANCE, resident.melee_reach())
 				or not _line_clear(resident, zombie)):
 				resident.leave_encounter(zombie)
 
@@ -756,6 +760,10 @@ func _update_residents(delta: float) -> void:
 			if recovery_remaining <= 0.0 and resident.current_health < resident.max_health:
 				resident.current_health = minf(resident.current_health + rules.healing_per_second * delta, resident.max_health)
 				resident.queue_redraw()
+			if is_instance_valid(resident.priest_ai) and resident.priest_ai.is_casting_maledictum():
+				continue
+			if not departing.has(resident) and _engage_visible_carrier(resident, delta):
+				continue
 			_idle_inside(resident, delta)
 	if at_work == 0:
 		return
@@ -841,17 +849,33 @@ func _update_battle(delta: float) -> void:
 		if target == null:
 			_melee_positions.erase(resident)
 			continue
-		if resident.defense_ranged_weapon and (resident.guard_ai != null or resident.priest_guard != null or resident.has_civilian_ranged_weapon()) and resident.global_position.distance_to(target.global_position) <= resident.defense_weapon_range and _line_clear(resident, target) and (
-			not resident.has_civilian_ranged_weapon() or resident.global_position.distance_to(target.global_position) > target.INFECTION_DISTANCE):
-			_melee_positions.erase(resident)
-			if resident.has_destination or not resident.velocity.is_zero_approx():
-				resident._stop_movement()
-			else:
-				resident.try_fire_defense_bolt(target)
-		elif not resident.try_melee_contact(target):
-			_advance_to_melee(resident, target, delta)
+		_engage_resident_target(resident, target, delta)
+
+
+func _engage_visible_carrier(resident: Node2D, delta: float) -> bool:
+	if not resident.threat_detection.detection_enabled or not (resident.guard_ai != null or resident.priest_guard != null \
+		or resident.has_civilian_melee_weapon() or resident.has_civilian_ranged_weapon()): return false
+	var visible: Array[Node2D] = resident.threat_detection.known_exposed_threats().filter(resident.threat_detection._is_visible_target)
+	var target := _nearest_reachable(resident, visible)
+	if target == null: return false
+	_engage_resident_target(resident, target, delta)
+	return true
+
+
+func _engage_resident_target(resident: Node2D, target: Node2D, delta: float) -> void:
+	var distance := resident.global_position.distance_to(target.global_position)
+	if resident.defense_ranged_weapon and (resident.guard_ai != null or resident.priest_guard != null or resident.has_civilian_ranged_weapon()) \
+		and distance <= resident.defense_weapon_range and _line_clear(resident, target) \
+		and (not resident.has_civilian_ranged_weapon() or distance > resident.MONSTER_CONTACT_DISTANCE):
+		_melee_positions.erase(resident)
+		if resident.has_destination or not resident.velocity.is_zero_approx():
+			resident._stop_movement()
 		else:
-			_melee_positions.erase(resident)
+			resident.try_fire_defense_bolt(target)
+	elif not resident.try_melee_contact(target):
+		_advance_to_melee(resident, target, delta)
+	else:
+		_melee_positions.erase(resident)
 
 
 func _make_room_for_entry(zombie: CharacterBody2D, delta: float) -> bool:

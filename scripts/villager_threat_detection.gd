@@ -25,6 +25,7 @@ var recognition_elapsed: float = 0.0
 var recognition_required: float = 0.0
 var recognition_random := RandomNumberGenerator.new()
 var fortified_elapsed := 0.0
+var _known_exposures: Dictionary[int, bool] = {}
 const FORTIFIED_SAMPLE_STEPS := 6
 
 @onready var villager = get_parent()
@@ -39,6 +40,7 @@ func _physics_process(delta: float) -> void:
 		fortified_elapsed = 0.0
 		reset_awareness()
 		if not villager.is_alive():
+			_known_exposures.clear()
 			set_physics_process(false)
 		return
 	var fortified: Node
@@ -58,7 +60,7 @@ func _physics_process(delta: float) -> void:
 	if awareness == Awareness.RECOGNIZING and not _is_visible_target(pending_target):
 		reset_awareness()
 	if awareness == Awareness.UNAWARE:
-		pending_target = _nearest_visible_zombie(fortified)
+		pending_target = _nearest_visible_threat(fortified)
 		if pending_target == null:
 			return
 		var minimum := maxf(recognition_delay_min, 0.0)
@@ -66,8 +68,9 @@ func _physics_process(delta: float) -> void:
 		awareness = Awareness.RECOGNIZING
 		queue_redraw()
 		# Start timing at this observation, without crediting the preceding frame.
-		if recognition_required > 0.0:
+		if recognition_required > 0.0 and not knows_exposure(pending_target):
 			return
+		if knows_exposure(pending_target): recognition_required = 0.0
 	else:
 		recognition_elapsed += maxf(delta, 0.0)
 	if recognition_elapsed + 0.000001 >= recognition_required:
@@ -100,7 +103,34 @@ func _is_valid_zombie(target: Variant) -> bool:
 
 
 func _is_visible_target(target: Variant) -> bool:
-	return _is_valid_zombie(target) and can_see(target)
+	return _is_valid_threat(target) and can_see(target)
+
+
+func learn_exposure(target: Node2D) -> bool:
+	if not is_instance_valid(target) or target == villager or not target.has_exposed_infection():
+		return false
+	var id := target.get_instance_id()
+	if _known_exposures.has(id): return false
+	_known_exposures[id] = true
+	return true
+
+
+func knows_exposure(target: Variant) -> bool:
+	return is_instance_valid(target) and _known_exposures.has(target.get_instance_id()) and target.has_exposed_infection()
+
+
+func known_exposed_threats() -> Array[Node2D]:
+	var result: Array[Node2D] = []
+	for id in _known_exposures.keys():
+		var target := instance_from_id(id) as Node2D
+		if knows_exposure(target): result.append(target)
+		else: _known_exposures.erase(id)
+	return result
+
+
+func _is_valid_threat(target: Variant) -> bool:
+	return _is_valid_zombie(target) or (knows_exposure(target) and villager.priest_routine == null \
+		and target.interior_building == villager.interior_building)
 
 
 func can_see(target: Node2D) -> bool:
@@ -123,15 +153,15 @@ func _line_clear(target: Node2D) -> bool:
 
 
 func has_melee_contact(target: Variant) -> bool:
-	return (_is_valid_zombie(target)
-		and global_position.distance_to(target.global_position) <= target.INFECTION_DISTANCE + villager.arrival_tolerance
+	return (_is_valid_threat(target)
+		and global_position.distance_to(target.global_position) <= (target.INFECTION_DISTANCE if _is_valid_zombie(target) else villager.melee_reach()) + villager.arrival_tolerance
 		and (can_see(target) if villager.unit_vision == null else _line_clear(target)))
 
 
-func _nearest_visible_zombie(formation: Node = null) -> Node2D:
+func _nearest_visible_threat(formation: Node = null) -> Node2D:
 	var nearest: Node2D
 	var nearest_distance := INF
-	var candidates: Array[Node2D] = formation.exterior_monsters() if is_instance_valid(formation) else nearby_threats()
+	var candidates: Array[Node2D] = formation.exterior_monsters() + known_exposed_threats() if is_instance_valid(formation) else nearby_threats()
 	for candidate in candidates:
 		if candidate is Node2D and _is_visible_target(candidate):
 			var distance := global_position.distance_squared_to(candidate.global_position)
@@ -152,12 +182,17 @@ func nearby_threats() -> Array[Node2D]:
 	query.collision_mask = 2
 	for hit in get_world_2d().direct_space_state.intersect_shape(query, 64):
 		if hit.collider is Node2D and _is_valid_zombie(hit.collider): result.append(hit.collider)
+	if villager.priest_routine == null:
+		for carrier in known_exposed_threats():
+			if _is_valid_threat(carrier) and global_position.distance_squared_to(carrier.global_position) <= detection_radius * detection_radius:
+				result.append(carrier)
 	return result
 
 
 func get_recognized_target() -> Node2D:
-	if not _is_valid_zombie(recognized_target):
+	if not _is_valid_threat(recognized_target):
 		return null
+	if knows_exposure(recognized_target) and not can_see(recognized_target): return null
 	if villager.unit_vision != null and not villager.unit_vision.contains(recognized_target.global_position):
 		return null
 	return recognized_target

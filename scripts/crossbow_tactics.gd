@@ -90,7 +90,7 @@ func step(now: float, delta: float, enemies: Array[Node2D], allies: Array[Node2D
 		scope = assignment
 	if goal.is_finite():
 		return _advance(now, delta, enemies, allowed, move, stop, decision_interval)
-	if enemies.is_empty():
+	if not enemies.any(func(enemy): return is_instance_valid(enemy) and not actor.threat_detection.knows_exposure(enemy)):
 		return false
 	note_contact(now)
 	if now >= next_observation:
@@ -103,7 +103,8 @@ func step(now: float, delta: float, enemies: Array[Node2D], allies: Array[Node2D
 		return false
 	var danger := false
 	for enemy in enemies:
-		if (is_instance_valid(enemy) and origin.distance_to(enemy.global_position) <= TUNING.disengage_distance
+		if (is_instance_valid(enemy) and not actor.threat_detection.knows_exposure(enemy)
+			and origin.distance_to(enemy.global_position) <= TUNING.disengage_distance
 			and (not trigger_allowed.is_valid() or trigger_allowed.call(enemy.global_position))):
 			danger = true
 			break
@@ -138,7 +139,7 @@ func _observe(now: float, enemies: Array[Node2D]) -> Array[Dictionary]:
 			observations.erase(id)
 	var current: Array[Dictionary] = []
 	for enemy in enemies:
-		if actor.threat_detection._is_visible_target(enemy):
+		if actor.threat_detection._is_visible_target(enemy) and not actor.threat_detection.knows_exposure(enemy):
 			var observation := {
 				"point": enemy.global_position, "reach": enemy.INFECTION_DISTANCE, "time": now}
 			observations[enemy.get_instance_id()] = observation

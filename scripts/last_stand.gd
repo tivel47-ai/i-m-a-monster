@@ -248,6 +248,11 @@ func _can_prepare_church_bell() -> bool:
 func church_bell_ready(actor: Node2D) -> bool:
 	return actor == sheltered_priest and defense.elapsed >= church_bell_ends_at and _can_prepare_church_bell()
 
+func priest_has_church_duty(actor: Node2D) -> bool:
+	if actor == operator and not beacon_lit: return true
+	if actor != sheltered_priest: return false
+	return is_finite(church_bell_ends_at) or (is_instance_valid(_ringing_audio) and _ringing_audio.playing)
+
 
 func church_bell_visual_frame(actor: Node2D, frames: int) -> int:
 	if actor != sheltered_priest or not has_sheltered_priest() or not actor.is_available_for_infection():
@@ -379,7 +384,7 @@ func update_work(behavior: RefCounted, delta: float) -> bool:
 		stop_work(actor)
 		return false
 	for enemy in behavior.enemies:
-		if not is_instance_valid(enemy) or not enemy.is_alive() or formation.sector(enemy.global_position) != section.side: continue
+		if not is_instance_valid(enemy) or not enemy.is_alive() or actor.threat_detection.knows_exposure(enemy) or formation.sector(enemy.global_position) != section.side: continue
 		var approach := Geometry2D.get_closest_point_to_segment(enemy.global_position, actor.global_position, point)
 		if approach.distance_to(enemy.global_position) <= enemy.INFECTION_DISTANCE + actor.navigation_agent.radius:
 			stop_work(actor)

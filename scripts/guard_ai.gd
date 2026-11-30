@@ -200,7 +200,10 @@ func _decision_delay() -> float:
 	return (remaining if remaining > 0 else interval) / float(ticks_per_second) - 0.000001
 
 func _report(id: Variant, point: Vector2, count: int, help: bool = false) -> Dictionary:
-	return {"incident": id, "point": point, "count": count, "help": help, "source": actor.get_instance_id(), "observed_at": now(), "credibility": 1.0, "relay": 0}
+	var report := {"incident": id, "point": point, "count": count, "help": help, "source": actor.get_instance_id(), "observed_at": now(), "credibility": 1.0, "relay": 0}
+	if id is int and id > 0 and actor.threat_detection.knows_exposure(instance_from_id(id)):
+		report.kind = &"exposed_infection"
+	return report
 
 func observe(target: Node2D) -> void:
 	if is_instance_valid(actor.reinforcement_squad): return
@@ -244,11 +247,16 @@ func receive_message(message: Dictionary, sender: Node2D) -> bool:
 		return true
 	if int(message.get("relay", 0)) > 1: return false
 	if not memory.valid_report(message, now()): return false
+	if message.get("kind") == &"exposed_infection":
+		var carrier := instance_from_id(int(message.incident)) as Node2D
+		if carrier == actor or sender.interior_building != actor.interior_building or not sender.threat_detection.knows_exposure(carrier):
+			return false
+		if actor.threat_detection.learn_exposure(carrier): next_decision = 0.0
 	if cleared_incidents.has(message.incident) and float(message.observed_at) <= float(cleared_incidents[message.incident]): return false
 	var relay_level := int(message.get("relay", 0))
 	var new_evidence: bool = memory.accept_delivery(message) and memory.remember(message, now())
 	if new_evidence: acknowledgements.erase(message.incident)
-	var civilian_witness = sender.escort != null and sender.escort.report_to_guard_enabled and sender.escort.can_recruit() and not is_instance_valid(sender.escort.leader) and int(message.get("source", 0)) == sender.get_instance_id()
+	var civilian_witness = message.get("kind") != &"exposed_infection" and sender.escort != null and sender.escort.report_to_guard_enabled and sender.escort.can_recruit() and not is_instance_valid(sender.escort.leader) and int(message.get("source", 0)) == sender.get_instance_id()
 	if (message.get("witness", false) or civilian_witness) and sender.escort != null and actor.defense.alert.level < actor.defense.alert.Level.ALARM:
 		var reporter = sender.escort.reporter
 		var new_meeting := false
@@ -280,6 +288,7 @@ func receive_eyewitness(message: Dictionary, sender: Node2D) -> bool:
 	if not message.has("point") or not message.has("incident") or not message.has("observed_at"): return false
 	if int(message.incident) <= 0 or not sender.local_warning._valid_position(message.point) or float(message.observed_at) > now() + 0.1: return false
 	if not actor.defense.visible(actor, sender, recruitment_radius) or now() - float(message.observed_at) > memory_seconds: return false
+	if message.get("kind") == &"exposed_infection": return receive_message(message, sender)
 	if not investigation.begin(message, sender): return false
 	memory.remember(message, now())
 	actor.defense.alert.report_delivered(sender, actor, message)
@@ -303,9 +312,13 @@ func sense() -> void:
 	local_allies.clear()
 	if not actor.threat_detection.detection_enabled: return
 	var candidates = actor.defense.nearby(actor, actor.threat_detection.detection_radius, 2 | 8)
+	for carrier in actor.threat_detection.known_exposed_threats():
+		if not candidates.has(carrier): candidates.append(carrier)
 	var present: Dictionary = {}
 	for other in candidates:
-		if other.is_in_group("player_units"):
+		if actor.threat_detection.knows_exposure(other):
+			if actor.threat_detection._is_visible_target(other): visible_enemies.append(other)
+		elif other.is_in_group("player_units"):
 			if not actor.threat_detection._is_visible_target(other): continue
 			var id: int = other.get_instance_id()
 			present[id] = true
@@ -339,7 +352,7 @@ func dangerous() -> bool:
 		if visible_enemies.size() > defenders + int(defenders > 1):
 			return true
 		for enemy in visible_enemies:
-			if not is_instance_valid(enemy):
+			if not is_instance_valid(enemy) or actor.threat_detection.knows_exposure(enemy):
 				continue
 			var reach: float = enemy.INFECTION_DISTANCE
 			if (
@@ -348,7 +361,8 @@ func dangerous() -> bool:
 			):
 				incoming += float(enemy.attack_damage)
 		return incoming > 0.0 and actor.current_health <= incoming
-	for enemy in visible_enemies: incoming += float(enemy.attack_damage)
+	for enemy in visible_enemies:
+		if not actor.threat_detection.knows_exposure(enemy): incoming += float(enemy.attack_damage)
 	return visible_enemies.size() > defenders or (incoming > 0 and actor.current_health <= incoming * maxf(actor.attack_interval, 1.0))
 
 func update_confirmed_danger() -> void:
@@ -453,7 +467,7 @@ func _can_pursue(enemy: Node2D) -> bool:
 		and point.distance_to(investigation.origin) <= search_radius * 2.0
 		and now() - investigation.started <= investigation_seconds
 	)
-	var local_assault: bool = enemy.is_assaulting_building() and actor.global_position.distance_to(point) <= search_radius
+	var local_assault: bool = enemy.is_in_group("player_units") and enemy.is_assaulting_building() and actor.global_position.distance_to(point) <= search_radius
 	return (
 		(now() - pursuit_started - pursuit_contact_seconds <= pursuit_seconds or local_inspection or local_assault)
 		and pursuit_origin.distance_to(point) <= actor.guard_pursuit_limit(pursuit_distance)
@@ -503,8 +517,8 @@ func engage_target(enemy: Node2D, delta: float, origin: Vector2, limit: float) -
 			blocked_ranged_approach = id
 			ranged_approach_retry = now() + decision_interval
 			return false
-	if distance <= enemy.INFECTION_DISTANCE:
-		return enemy.engage_defender(actor)
+	if distance <= actor.melee_reach():
+		return actor.try_melee_contact(enemy)
 	if actor._uses_local_melee_route(enemy):
 		if not actor._advance_melee_route(enemy, movement_speed(), delta, origin, limit):
 			halt()
@@ -905,11 +919,13 @@ func update_ai(delta: float) -> bool:
 		visible_enemies = visible_enemies.filter(actor.threat_detection._is_visible_target)
 	else:
 		visible_enemies = visible_enemies.filter(func(enemy):
-			return actor.threat_detection._is_valid_zombie(enemy) and (
+			return actor.threat_detection._is_valid_threat(enemy) and (
 				actor.unit_vision == null or actor.unit_vision.contains(enemy.global_position)))
 	for enemy in visible_enemies:
-		if actor.global_position.distance_to(enemy.global_position) <= enemy.INFECTION_DISTANCE:
-			enemy.engage_defender(actor) # self-defense also applies at pursuit/retreat limits
+		if actor.global_position.distance_to(enemy.global_position) <= actor.melee_reach():
+			# Ranged guards only switch to melee against a monster that can attack back.
+			if not actor.defense_ranged_weapon or actor.threat_detection._is_valid_zombie(enemy):
+				actor.try_melee_contact(enemy)
 	if actor.is_in_collision():
 		if crossbow != null:
 			crossbow.note_contact(now())

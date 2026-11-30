@@ -27,6 +27,8 @@ const ROUTE_YIELD_DELAY := 0.75
 const ROUTE_YIELD_WINDOW := 0.75
 const RESIDENT_BODY_LAYER := 4
 const HEALTH_BAR_Y := -16.25
+const HIDDEN_INFECTION_GROUP := &"hidden_zombie_infections"
+const MONSTER_CONTACT_DISTANCE := ZOMBIE.INFECTION_DISTANCE
 
 var visual_ui_offset_y := 0.0
 
@@ -126,6 +128,8 @@ var _route_yield_velocity := Vector2.ZERO
 
 var infection_state: InfectionState = InfectionState.AVAILABLE
 var infection_source := InfectionSource.NONE
+var _infection_exposed := false
+var _transformation_suppressed := false
 var infected_by_player_zombie := false
 var immediate_combat_conversion := false
 var player_infection_timer: Timer
@@ -144,6 +148,8 @@ var interior_building: Node:
 		if is_instance_valid(_infection_mark):
 			_infection_mark.visible = not is_instance_valid(value)
 		elif has_player_infection():
+			queue_redraw()
+		if _infection_exposed:
 			queue_redraw()
 		for indicator in [threat_detection, threat_reaction, local_warning]:
 			if is_instance_valid(indicator):
@@ -230,6 +236,11 @@ func melee_reach() -> float:
 
 
 func try_melee_contact(enemy: Node2D) -> bool:
+	if threat_detection.knows_exposure(enemy):
+		if not (guard_ai != null or priest_guard != null or has_civilian_melee_weapon() or has_civilian_ranged_weapon()):
+			return false
+		return global_position.distance_to(enemy.global_position) <= melee_reach() \
+			and civilian_attack_line_clear(enemy) and begin_encounter(Color.WHITE, enemy, true)
 	if not has_civilian_melee_weapon():
 		return enemy.engage_defender(self)
 	var separation := global_position.distance_to(enemy.global_position)
@@ -344,6 +355,8 @@ func try_fire_defense_bolt(enemy: Node2D, low_cover: Array[RID] = []) -> bool:
 	bolt.speed = defense_projectile_speed
 	bolt.remaining = defense_weapon_range
 	bolt.interior_building = interior_building
+	if threat_detection.knows_exposure(enemy):
+		bolt.set_carrier_target(self, enemy)
 	if civilian_shot:
 		var shape := enemy.get_node("CollisionShape2D") as CollisionShape2D
 		var radius := shape.shape.get_rect().size.length() * 0.5 * maxf(absf(shape.global_scale.x), absf(shape.global_scale.y))
@@ -511,23 +524,40 @@ func clear_bell_pose() -> void:
 
 
 func _physics_process(delta: float) -> void:
-	if has_civilian_melee_weapon() or has_civilian_ranged_weapon():
-		for enemy in encounter_participants.duplicate():
-			if (not is_instance_valid(enemy) or not enemy.is_alive()
-				or global_position.distance_to(enemy.global_position) > maxf(
-					melee_reach(), 0.0 if _one_way_contacts.has(enemy) else ZOMBIE.INFECTION_DISTANCE)
-				or not civilian_attack_line_clear(enemy)):
-				leave_encounter(enemy)
+	var has_corruption_abilities: bool = is_instance_valid(priest_ai) and priest_ai.corruption_enabled
+	if has_corruption_abilities:
+		priest_ai.update_corruption(delta)
+	for enemy in encounter_participants.duplicate():
+		var live_zombie := is_instance_valid(enemy) and enemy is ZOMBIE
+		if live_zombie and not (has_civilian_melee_weapon() or has_civilian_ranged_weapon()): continue
+		var reach := melee_reach()
+		if live_zombie and not _one_way_contacts.has(enemy): reach = maxf(reach, ZOMBIE.INFECTION_DISTANCE)
+		if (not is_instance_valid(enemy) or not enemy.is_alive()
+			or global_position.distance_to(enemy.global_position) > reach
+			or not civilian_attack_line_clear(enemy)):
+			leave_encounter(enemy)
 	if is_instance_valid(building_task):
+		if has_corruption_abilities:
+			if building_task != interior_building or not building_task.resident_at_rest(self):
+				priest_ai.interrupt_maledictum(&"building_task")
+			elif is_instance_valid(defense.last_stand) and defense.last_stand.priest_has_church_duty(self):
+				priest_ai.interrupt_maledictum(&"church_duty")
+			else:
+				priest_ai.update_maledictum(delta)
 		return
 	if is_instance_valid(defense) and defense.operating_bell(self):
+		if is_instance_valid(priest_ai): priest_ai.interrupt_maledictum(&"bell")
 		_stop_movement()
 		return
 	if (is_instance_valid(defense) and is_instance_valid(defense.last_stand)
 		and defense.last_stand.operator == self and not defense.last_stand.beacon_lit
 		and is_available_for_infection()):
+		if is_instance_valid(priest_ai): priest_ai.interrupt_maledictum(&"holy_beacon")
 		_stop_movement()
 		return
+	if has_exposed_infection() and threat_reaction.has_attacker() and is_available_for_infection():
+		if threat_reaction.update_response(delta): return
+	if has_corruption_abilities and _update_priest_actions(delta): return
 	if has_civilian_melee_weapon():
 		close_civilian_melee_gap(delta)
 	if defense != null and priest_guard != null and autonomous_movement_enabled:
@@ -545,11 +575,10 @@ func _physics_process(delta: float) -> void:
 	var navigation_map := navigation_agent.get_navigation_map()
 	if NavigationServer2D.map_get_iteration_id(navigation_map) == 0:
 		return
-	if is_instance_valid(priest_ai) and priest_ai.update_priest(delta):
-		return
-	if escort != null and escort.update_escort(delta): return
-	if (not has_tactical_controller()) and threat_reaction.update_response(delta):
-		return
+	if not has_corruption_abilities:
+		if is_instance_valid(priest_ai) and priest_ai.update_priest(delta): return
+		if escort != null and escort.update_escort(delta): return
+		if not has_tactical_controller() and threat_reaction.update_response(delta): return
 	if guard_patrol!=null and guard_patrol.update_patrol(delta):
 		return
 	if _using_zone:
@@ -567,6 +596,34 @@ func _physics_process(delta: float) -> void:
 	var result := _advance_navigation(destination, move_speed, delta)
 	if result != NavigationResult.MOVING:
 		_begin_wait(result == NavigationResult.ARRIVED)
+
+
+func _update_priest_actions(delta: float) -> bool:
+	if not autonomous_movement_enabled or not is_available_for_infection():
+		priest_ai.interrupt_maledictum(&"priest_unavailable")
+		return false
+	if NavigationServer2D.map_get_iteration_id(navigation_agent.get_navigation_map()) == 0:
+		priest_ai.interrupt_maledictum(&"navigation_unavailable")
+		return false
+	if defense.organized.active():
+		defense.organized.check_arrival(self)
+		if not defense.organized.arrived(self):
+			priest_ai.interrupt_maledictum(&"church_mobilization")
+			return false
+	elif priest_ai.alarm_active():
+		priest_ai.prepare_alarm_site()
+		if not priest_ai.in_site(priest_ai.site, global_position):
+			priest_ai.interrupt_maledictum(&"alarm_shelter")
+			return priest_ai.update_priest(delta)
+	else:
+		if escort != null and escort.update_escort(delta):
+			priest_ai.interrupt_maledictum(&"escort_duty")
+			return true
+		if threat_reaction.update_response(delta):
+			priest_ai.interrupt_maledictum(&"survival")
+			return true
+	if priest_ai.update_maledictum(delta): return true
+	return priest_ai.update_priest(delta)
 
 
 func _uses_local_melee_route(enemy: Node2D) -> bool:
@@ -998,6 +1055,40 @@ func has_player_infection() -> bool:
 	return infection_source == InfectionSource.PLAYER_ABILITY and is_alive()
 
 
+func has_hidden_infection() -> bool:
+	return has_player_infection() and current_health > 0.0 and not is_queued_for_deletion() \
+		and infection_state != InfectionState.TRANSFORMING and not _infection_exposed
+
+
+func has_exposed_infection() -> bool:
+	return _infection_exposed and has_player_infection() and current_health > 0.0 and not is_queued_for_deletion()
+
+
+func has_sanctified_infection() -> bool:
+	return _transformation_suppressed and has_exposed_infection()
+
+
+func exposure_mark_position() -> Vector2:
+	return Vector2(0.0, HEALTH_BAR_Y + visual_ui_offset_y - 19.0)
+
+
+func expose_infection() -> bool:
+	if not has_hidden_infection():
+		return false
+	_infection_exposed = true
+	remove_from_group(HIDDEN_INFECTION_GROUP)
+	queue_redraw()
+	return true
+
+
+func sanctify_infection() -> bool:
+	if not has_exposed_infection() or _transformation_suppressed:
+		return false
+	_transformation_suppressed = true
+	player_infection_timer.stop()
+	return true
+
+
 func can_receive_player_infection() -> bool:
 	return (
 		current_health > 0.0
@@ -1010,6 +1101,7 @@ func apply_player_infection(duration: float) -> bool:
 	if not can_receive_player_infection():
 		return false
 	infection_source = InfectionSource.PLAYER_ABILITY
+	add_to_group(HIDDEN_INFECTION_GROUP)
 	player_infection_timer = Timer.new()
 	player_infection_timer.one_shot = true
 	player_infection_timer.timeout.connect(_complete_conversion)
@@ -1039,6 +1131,8 @@ func take_damage(amount: float, attacker: Node = null, organic_melee := false) -
 	queue_redraw()
 	if current_health > 0.0:
 		_show_blood_hit(attacker, false)
+		if has_exposed_infection() and is_instance_valid(attacker) and attacker.is_in_group("activity_zone_residents"):
+			threat_reaction.flee_attacker(attacker)
 		if _church_visual != null:
 			_church_visual.play_hurt()
 		elif _civilian_visual != null:
@@ -1122,12 +1216,13 @@ func _start_transformation(zombie: Node2D = null, splash := false) -> void:
 func _die(attacker: Node = null) -> void:
 	if not is_alive():
 		return
-	if has_player_infection():
+	if has_player_infection() and not _transformation_suppressed:
 		_complete_conversion()
 		return
 
 	killed_by_player_monster = is_instance_valid(attacker) and attacker.is_in_group("player_units")
 	infection_state = InfectionState.DEAD
+	_clear_infection_presentation()
 	local_warning.clear_report()
 	threat_reaction.cancel_response()
 	threat_detection.reset_awareness()
@@ -1275,8 +1370,10 @@ func _on_encounter_attack_timer_timeout() -> void:
 		var profile: Dictionary = AUDIO.REGISTRY.CIVILIAN_WEAPONS.get(escort.weapon, {})
 		var impact: StringName = profile.get("impact", AUDIO.REGISTRY.FLESH)
 		participant.take_damage(attack_damage, heading, true, impact)
-	else:
+	elif participant is ZOMBIE:
 		participant.call("take_damage", attack_damage, heading, true)
+	else:
+		participant.take_damage(attack_damage, self, true)
 	if armed_melee or has_civilian_ranged_weapon():
 		civilian_melee_executed.emit(participant)
 
@@ -1296,9 +1393,11 @@ func _encounter_attack_target() -> Node2D:
 			and participant.call("is_alive")
 		):
 			var equipped := has_civilian_melee_weapon() or has_civilian_ranged_weapon()
+			if threat_detection.knows_exposure(participant) and (global_position.distance_to(participant.global_position) > melee_reach() or not civilian_attack_line_clear(participant)):
+				continue
 			if equipped and (global_position.distance_to(participant.global_position) > melee_reach() or not civilian_attack_line_clear(participant)):
 				continue
-			if is_instance_valid(interior_building) and not equipped and (global_position.distance_to(participant.global_position) > melee_reach() or not participant._has_line_of_sight(self)):
+			if is_instance_valid(interior_building) and not equipped and participant is ZOMBIE and (global_position.distance_to(participant.global_position) > melee_reach() or not participant._has_line_of_sight(self)):
 				continue
 			return participant
 	return null
@@ -1310,17 +1409,12 @@ func _on_transformation_timer_timeout() -> void:
 
 
 func _complete_conversion() -> void:
-	if not is_alive():
+	if not is_alive() or _transformation_suppressed:
 		return
 
 	infection_state = InfectionState.CONVERTED
 	transformation_timer.stop()
-	if is_instance_valid(player_infection_timer):
-		player_infection_timer.stop()
-	if is_instance_valid(_infection_mark):
-		_infection_mark.hide()
-		_infection_mark.queue_free()
-		_infection_mark = null
+	_clear_infection_presentation()
 	local_warning.clear_report()
 	threat_reaction.cancel_response()
 	threat_detection.reset_awareness()
@@ -1342,12 +1436,29 @@ func _complete_conversion() -> void:
 	converted.emit(self)
 
 
+func _clear_infection_presentation() -> void:
+	if is_in_group(HIDDEN_INFECTION_GROUP):
+		remove_from_group(HIDDEN_INFECTION_GROUP)
+	if is_instance_valid(player_infection_timer):
+		player_infection_timer.stop()
+	if is_instance_valid(_infection_mark):
+		_infection_mark.hide()
+		_infection_mark.queue_free()
+		_infection_mark = null
+
+
 func _draw() -> void:
 	if not is_alive():
 		return
 
 	var health_ratio := current_health / max_health if max_health > 0.0 else 0.0
 	var health_y := HEALTH_BAR_Y + visual_ui_offset_y
+	if has_exposed_infection() and not is_instance_valid(interior_building):
+		var center := exposure_mark_position()
+		draw_circle(center, 5.5, Color(1.0, 0.72, 0.42, 0.22))
+		draw_colored_polygon(PackedVector2Array([center + Vector2.UP * 4.0,
+			center + Vector2.RIGHT * 3.0, center + Vector2.DOWN * 4.0,
+			center + Vector2.LEFT * 3.0]), Color(1.0, 0.82, 0.59))
 	var health_rect := Rect2(-5.85, health_y, 11.7, 2.6)
 	draw_rect(health_rect, Color(0.12, 0.12, 0.12, 0.9), true)
 	draw_rect(

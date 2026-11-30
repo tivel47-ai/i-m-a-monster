@@ -91,6 +91,12 @@ func _register_priest(actor: Node) -> void:
 	if not is_instance_valid(priest_ai):
 		priest_ai = ai
 
+func report_exposure(priest: Node2D, carrier: Node2D) -> void:
+	for guard in get_tree().get_nodes_in_group(&"priest_personal_guards"):
+		if guard.priest == priest and guard.actor.defense == self:
+			guard.receive_exposure(carrier)
+	priest.local_warning.announce_exposure(carrier)
+
 func _physics_process(delta: float) -> void:
 	elapsed += delta
 	for ai in _priests:
@@ -183,7 +189,7 @@ func reachable(actor: Node2D, point: Vector2) -> bool:
 
 
 func combat_approach(actor: Node2D, enemy: Node2D, previous_goal := Vector2.INF) -> Vector2:
-	if not enemy.is_assaulting_building() and not actor.has_civilian_melee_weapon():
+	if enemy.is_in_group("player_units") and not enemy.is_assaulting_building() and not actor.has_civilian_melee_weapon():
 		return enemy.global_position
 	var reach: float = maxf(actor.melee_reach() - actor.arrival_tolerance - 0.5, 1.0)
 	if previous_goal.is_finite() and previous_goal.distance_to(enemy.global_position) <= reach:

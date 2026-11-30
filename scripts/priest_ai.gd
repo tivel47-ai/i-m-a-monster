@@ -1,6 +1,15 @@
 extends Node
 ## ALARM owns the priest's route. OrganizedDefense owns all church mobilization.
 const MORALE = preload("res://scripts/priest_morale.gd")
+const CORRUPTION_VISUAL = preload("res://scripts/priest_corruption_visual.gd")
+
+signal corruption_detected(target: Node2D)
+signal maledictum_succeeded(target: Node2D)
+
+@export_group("Corruption")
+@export_range(0.01, 30.0) var zombie_detection_seconds := 2.0
+@export_range(0.01, 10.0) var maledictum_cast_seconds := 0.5
+@export_range(0.0, 60.0) var maledictum_cooldown_seconds := 10.0
 
 @export_group("Gathering (provisional)")
 @export var gathering_radius: float = 105.0
@@ -26,10 +35,30 @@ var next_gathering: Dictionary = {}
 var next_plan: float = 0.0
 var destination := Vector2.INF
 var started: bool = false
+var corruption_enabled := false
+var detection_progress: Dictionary[int, float] = {}
+var max_detection_progress := 0.0
+var maledictum_target: Node2D:
+	get: return instance_from_id(_maledictum_target_id) as Node2D if _maledictum_target_id != 0 else null
+var _maledictum_target_id := 0
+var maledictum_progress := 0.0
+var maledictum_cooldown := 0.0
+var last_maledictum_interruption: StringName
+var corruption_rng := RandomNumberGenerator.new()
+var _corruption_visual: Node2D
 
 func initialize(priest: Node2D, defense: Node) -> void:
 	actor = priest
 	service = defense
+	corruption_enabled = service.get_parent().get("zombie_infection") != null and actor.unit_vision != null
+	if corruption_enabled:
+		corruption_rng.randomize()
+		_corruption_visual = CORRUPTION_VISUAL.new()
+		_corruption_visual.name = "CorruptionFeedback"
+		_corruption_visual.position.y = actor.HEALTH_BAR_Y + actor.visual_ui_offset_y - 26.0
+		actor.add_child(_corruption_visual)
+		corruption_detected.connect(_corruption_visual.detection_completed)
+		maledictum_succeeded.connect(_corruption_visual.flash_target)
 	morale = MORALE.new(self)
 	church = service.organized.arrival_marker
 	var points = actor.get_node_or_null(actor.points_of_interest_path) if not actor.points_of_interest_path.is_empty() else null
@@ -43,8 +72,81 @@ func _source_lost(_resident: Node2D) -> void:
 	_clear()
 
 func _clear() -> void:
+	interrupt_maledictum(&"priest_unavailable")
+	detection_progress.clear()
+	max_detection_progress = 0.0
+	if is_instance_valid(_corruption_visual):
+		_corruption_visual.clear()
 	morale.coverage.clear()
 	clear_gathering()
+
+func _can_perceive() -> bool:
+	return corruption_enabled and actor.can_process() and actor.is_available_for_infection() \
+		and not actor.is_queued_for_deletion() and actor.threat_detection.detection_enabled
+
+func _can_see_carrier(target: Node2D) -> bool:
+	return target.defense == service and actor.threat_detection.can_see(target)
+
+func update_corruption(delta: float) -> void:
+	if not corruption_enabled or not actor.can_process(): return
+	maledictum_cooldown = maxf(maledictum_cooldown - delta, 0.0)
+	var progress: Dictionary[int, float] = {}
+	max_detection_progress = 0.0
+	if _can_perceive():
+		for target in get_tree().get_nodes_in_group(actor.HIDDEN_INFECTION_GROUP):
+			if not target.has_hidden_infection() or not _can_see_carrier(target): continue
+			var id := target.get_instance_id()
+			var observed := 0.0
+			if detection_progress.has(id): observed = detection_progress[id] + delta
+			if observed + 0.000001 >= zombie_detection_seconds and target.expose_infection():
+				actor.threat_detection.learn_exposure(target)
+				service.report_exposure(actor, target)
+				corruption_detected.emit(target)
+			else:
+				progress[id] = observed
+				max_detection_progress = maxf(max_detection_progress, observed / zombie_detection_seconds)
+	detection_progress = progress
+	_corruption_visual.set_detection_progress(max_detection_progress, not progress.is_empty())
+
+func _valid_maledictum_target(target: Node2D) -> bool:
+	return actor.threat_detection.knows_exposure(target) and not target.has_sanctified_infection() \
+		and _can_see_carrier(target)
+
+func is_casting_maledictum() -> bool:
+	return _maledictum_target_id != 0
+
+func update_maledictum(delta: float) -> bool:
+	if not corruption_enabled or not actor.can_process(): return false
+	if not _can_perceive() or not actor.autonomous_movement_enabled:
+		interrupt_maledictum(&"priest_unavailable")
+		return false
+	if maledictum_cooldown > 0.000001: return false
+	if _maledictum_target_id != 0:
+		if not _valid_maledictum_target(maledictum_target):
+			interrupt_maledictum(&"target_unavailable")
+			return false
+		maledictum_progress += delta
+		if maledictum_progress + 0.000001 < maledictum_cast_seconds: return true
+		var target := maledictum_target
+		_maledictum_target_id = 0
+		maledictum_progress = 0.0
+		if target.sanctify_infection():
+			maledictum_cooldown = maledictum_cooldown_seconds
+			maledictum_succeeded.emit(target)
+		return false
+	var candidates: Array[Node2D] = []
+	for target in actor.threat_detection.known_exposed_threats():
+		if _valid_maledictum_target(target): candidates.append(target)
+	if candidates.is_empty(): return false
+	_maledictum_target_id = candidates[corruption_rng.randi_range(0, candidates.size() - 1)].get_instance_id()
+	actor._stop_movement()
+	return true
+
+func interrupt_maledictum(reason: StringName) -> void:
+	if _maledictum_target_id != 0:
+		last_maledictum_interruption = reason
+	_maledictum_target_id = 0
+	maledictum_progress = 0.0
 
 func _alert_changed(_previous: int, level: int) -> void:
 	if level != service.alert.Level.ALARM: clear_gathering()
@@ -88,6 +190,17 @@ func safe_site(marker: Node2D) -> bool:
 
 func update_priest(delta: float) -> bool:
 	if not alarm_active(): return false
+	prepare_alarm_site()
+	if not destination.is_finite():
+		actor._stop_movement()
+		return true
+	if actor.escort.move_to(destination, delta) == actor.NavigationResult.FAILED:
+		actor._stop_movement()
+		clear_gathering()
+		destination = Vector2.INF
+	return true
+
+func prepare_alarm_site() -> void:
 	if not started:
 		started = true
 		actor.threat_reaction.cancel_response()
@@ -104,14 +217,6 @@ func update_priest(delta: float) -> bool:
 					break
 		if is_instance_valid(site): destination = site.global_position
 		else: destination = Vector2.INF
-	if not destination.is_finite():
-		actor._stop_movement()
-		return true
-	if actor.escort.move_to(destination, delta) == actor.NavigationResult.FAILED:
-		actor._stop_movement()
-		clear_gathering()
-		destination = Vector2.INF
-	return true
 
 func can_gather(resident: Node2D) -> bool:
 	if not alarm_active() or not actor.is_available_for_infection() or not is_instance_valid(site):

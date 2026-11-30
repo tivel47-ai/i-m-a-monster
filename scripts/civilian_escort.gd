@@ -188,6 +188,8 @@ func release(_reason: String) -> void:
 	idle_walking = false
 
 func receive_message(message: Dictionary, sender: Node2D) -> bool:
+	if message.get("kind") == &"exposed_infection":
+		return actor.local_warning.receive_exposure(sender, message)
 	if message.get("kind", "") == "corpse": return false
 	if not is_instance_valid(sender) or not sender.is_alive() or sender.defense != actor.defense or actor.global_position.distance_to(sender.global_position) > actor.local_warning.hearing_radius: return false
 	if not actor.is_alive() or not actor.local_warning.communication_enabled or message.get("ack", false): return false
@@ -375,8 +377,9 @@ func can_resist(enemy: Node2D) -> bool:
 	var worst_hit := 0.0
 	for threat in actor.threat_reaction._visible_threats():
 		if threat == enemy or actor.global_position.distance_to(threat.global_position) <= catalog.initiative_radius:
-			opposition += threat.attack_damage / maxf(threat.effective_attack_interval(), 0.01)
-			worst_hit = maxf(worst_hit, threat.attack_damage)
+			if actor.threat_detection._is_valid_zombie(threat):
+				opposition += threat.attack_damage / maxf(threat.effective_attack_interval(), 0.01)
+				worst_hit = maxf(worst_hit, threat.attack_damage)
 	_assessment = actor.current_health > worst_hit and support >= opposition
 	return _assessment
 
