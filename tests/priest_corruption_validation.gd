@@ -89,6 +89,7 @@ func expose(target: Node2D) -> void:
 
 func detection_and_knowledge() -> void:
 	await fixture()
+	var eye: Sprite2D = ai._corruption_visual
 	var a := infect_at(0, Vector2(80, 0))
 	var b := infect_at(1, Vector2(0, 80))
 	var c := infect_at(2, Vector2(-251, 0))
@@ -107,6 +108,9 @@ func detection_and_knowledge() -> void:
 		"Mission enables the abilities with the existing 250-unit circular sight")
 	check(ai.maledictum_cooldown == 0.0 and not ai.update_maledictum(0.5), "Ready initially, but hidden and uninfected humans cannot be cast on")
 	ai.update_corruption(0.0)
+	check(eye.visible and eye.frame == 0 and eye.texture.get_size() == Vector2(320, 168)
+		and eye.hframes == 4 and eye.vframes == 3 and eye.get_parent() == priest,
+		"One world-space eye is immediately visible at zero progress and uses the 12-frame production atlas")
 	ai.update_corruption(0.5)
 	check(ai.detection_progress.size() == 1 and ai.detection_progress.has(b_id), "Out-of-range, obstructed and uninfected residents give no progress")
 	wall.position += Vector2(0, -160)
@@ -116,14 +120,19 @@ func detection_and_knowledge() -> void:
 	ai.update_corruption(1.0)
 	check(is_equal_approx(ai.detection_progress[a_id], 1.0) and is_equal_approx(ai.detection_progress[b_id], 1.5)
 		and priest.has_destination and is_equal_approx(ai.max_detection_progress, 0.75), "Passive timing is independent and the maximum drives one indicator")
-	check(a.get_node_or_null("InfectionMark") != null and not a.has_exposed_infection(), "The existing player mark persists during hidden incubation")
+	check(eye.frame == 8 and priest.find_children("CorruptionFeedback", "Sprite2D", false, false).size() == 1,
+		"The eye shows the maximum with a single sprite regardless of the number of candidates")
+	check(a.get_node_or_null("InfectionMark") != null and a.get_node_or_null("ExposedInfectionMark") == null
+		and not a.has_exposed_infection(), "The existing player mark remains the sole target marker during hidden incubation")
 	b.global_position = ORIGIN + Vector2(0, 251)
 	ai.update_corruption(0.25)
 	check(not ai.detection_progress.has(b_id) and is_equal_approx(ai.max_detection_progress, 0.625), "Range exit resets only the lost target and changes the maximum")
+	check(eye.frame == 6 and eye.visible, "The eye immediately falls back from the leading target to the next current frame")
 	wall.global_position = ORIGIN + Vector2(40, 0)
 	await sync_space()
 	ai.update_corruption(0.25)
 	check(ai.detection_progress.is_empty() and ai.max_detection_progress == 0.0, "Wall occlusion clears partial progress and hides the progress indicator")
+	check(not eye.visible, "The eye hides after the last valid target is lost")
 	wall.queue_free()
 	await sync_space()
 	ai.update_corruption(0.0)
@@ -137,11 +146,19 @@ func detection_and_knowledge() -> void:
 	ai.update_corruption(0.01)
 	check(detected == [a_id] and not b.has_exposed_infection() and is_equal_approx(ai.max_detection_progress, 0.875),
 		"Completing the leading target preserves the next maximum behind the completion flash")
+	var exposure_mark := a.get_node_or_null("ExposedInfectionMark") as Sprite2D
+	check(eye.frame == 11 and eye.visible and exposure_mark != null and exposure_mark.visible
+		and exposure_mark.position == a.exposure_mark_position() and exposure_mark.texture.get_size() == Vector2(48, 48)
+		and a.get_node("InfectionMark").visible, "Exposure opens the eye fully and adds the static seal above the original Infection mark")
+	eye._physics_process(eye.DETECTION_HOLD)
+	check(eye.frame == 9 and eye.visible, "Completing the visual hold reveals the live progress of the remaining target")
 	ai.update_corruption(0.25)
 	check(detected.size() == 2 and a.has_exposed_infection() and b.has_exposed_infection() and not c.has_exposed_infection(), "Two uninterrupted observations commit once each")
 	check(a.is_available_for_infection() and not a.threat_reaction.episode_active and a.player_infection_timer.time_left == timer_left
 		and mission.infected_residents == 0 and mission.killed_residents == 0, "Exposure preserves the carrier routine, incubation and population credit")
 	check(ai.detection_progress.is_empty() and ai._corruption_visual._completion > 0.0, "The success flash survives removal from progress tracking")
+	eye._physics_process(eye.DETECTION_HOLD)
+	check(not eye.visible, "The eye hides after the final success hold expires")
 	check(escorts.all(func(actor): return actor.threat_detection.knows_exposure(a)), "Both linked personal guards receive identity knowledge")
 	check(guard.threat_detection.knows_exposure(a) and civilian.threat_detection.knows_exposure(a)
 		and not guard_peer.threat_detection.knows_exposure(a), "Knowledge reaches local listeners and stays unavailable to a distant guard")
@@ -157,11 +174,14 @@ func detection_and_knowledge() -> void:
 		"An actual guard hit starts the carrier's civilian escape response")
 	a.global_position = ORIGIN + Vector2(290, 0)
 	check(guard.threat_detection.knows_exposure(a) and not guard.threat_detection._is_visible_target(a), "Permanent identity knowledge does not expose the carrier's current position")
+	check(exposure_mark.visible and exposure_mark.global_position == a.global_position + a.exposure_mark_position(),
+		"The seal follows the carrier and persists after loss of sight")
 	ai.update_corruption(2.0)
 	check(detected.size() == 2, "Exposed carriers are never detected again")
 	priest.take_damage(1000.0)
 	check(a.has_exposed_infection() and b.has_exposed_infection() and escorts[0].threat_detection.knows_exposure(a)
 		and ai.detection_progress.is_empty() and ai._corruption_visual._completion == 0.0, "Priest death clears its feedback and preserves committed exposure and local knowledge")
+	check(not eye.visible and exposure_mark.visible, "Priest death clears the eye while the carrier keeps the seal")
 	await dispose()
 
 func casting_and_timing() -> void:
@@ -192,6 +212,7 @@ func casting_and_timing() -> void:
 	await sync_space()
 	check(not ai.update_maledictum(0.5) and ai.maledictum_target == null and sanctified.is_empty()
 		and ai.maledictum_cooldown == 0.0, "Occlusion interrupts a cast without a success event or cooldown")
+	check(a.get_node_or_null("MaledictumBeam") == null, "Interrupted casts produce no beam")
 	check(not ai.update_maledictum(0.0), "A new cast cannot begin through an opaque obstacle")
 	wall.queue_free()
 	await sync_space()
@@ -207,25 +228,66 @@ func casting_and_timing() -> void:
 	ai.update_maledictum(0.2)
 	var hidden_id := hidden.get_instance_id()
 	var progress: float = ai.detection_progress[hidden_id]
+	var eye_frame: int = ai._corruption_visual.frame
 	mission.toggle_tactical_pause()
 	priest.set_physics_process(true)
 	await sync_space()
-	check(paused and ai.maledictum_progress == 0.2 and ai.detection_progress[hidden_id] == progress, "Live tactical pause freezes cast and detection")
+	check(paused and ai.maledictum_progress == 0.2 and ai.detection_progress[hidden_id] == progress
+		and ai._corruption_visual.frame == eye_frame, "Live tactical pause freezes cast, detection and the eye")
 	priest.set_physics_process(false)
 	mission.toggle_tactical_pause()
 	priest.take_damage(1.0)
 	ai.update_maledictum(0.29)
 	check(not a.has_sanctified_infection() and ai.maledictum_target == a, "Nonlethal damage alone leaves the cast active through 0.49 seconds")
+	check(a.get_node_or_null("MaledictumBeam") == null, "The beam is absent before the 0.5-second cast commits")
 	ai.update_maledictum(0.01)
 	check(a.has_sanctified_infection() and a.has_exposed_infection() and a.has_player_infection()
 		and sanctified == [a.get_instance_id()] and ai.maledictum_target == null and ai.maledictum_cooldown == 10.0,
 		"At 0.5 seconds one successful cast preserves infection and starts the 10-second cooldown")
+	var beam := a.get_node_or_null("MaledictumBeam")
+	var head: float = beam.get("_head_y") if beam != null else 0.0
+	var feet: float = a.body_visual_sprite().position.y
+	var initial_tip: float = beam.get("_front_y") if beam != null else 0.0
+	check(beam != null and beam.visible and initial_tip < a.exposure_mark_position().y
+		and a.get_node("ExposedInfectionMark").visible,
+		"Commit starts the effect high above the carrier without delaying suppression")
 	mission.toggle_tactical_pause()
 	priest.set_physics_process(true)
 	await sync_space()
 	check(ai.maledictum_cooldown == 10.0, "Live tactical pause freezes a successful cast's cooldown")
+	check(is_instance_valid(beam) and beam.get("_front_y") == initial_tip and beam.get("_elapsed") == 0.0,
+		"Tactical pause freezes the descent, reflected light and particles")
 	priest.set_physics_process(false)
 	mission.toggle_tactical_pause()
+	var original_speed := Engine.time_scale
+	Engine.time_scale = 2.0
+	for _tick in 21:
+		await physics_frame
+	check(is_instance_valid(beam) and beam.get("_front_y") > initial_tip and beam.get("_front_y") < head
+		and beam.get("_flow_opacity") > 0.0, "At 2× the resumed light approaches the target from above")
+	a.global_position += Vector2(15, -7)
+	for _tick in 10:
+		await physics_frame
+	check(is_instance_valid(beam) and beam.get("_front_y") > head and beam.get("_front_y") < feet
+		and beam.get("_flow").global_position == a.global_position
+		and beam.get("_body_light").global_position == a.body_visual_sprite().global_position,
+		"The light reaches the upper body and tracks a moving carrier in both layers")
+	for _tick in 12:
+		await physics_frame
+	var arrival_alpha: float = beam.get("_flow_opacity") if is_instance_valid(beam) else 0.0
+	check(is_instance_valid(beam) and beam.get("_front_y") >= feet and arrival_alpha > 0.65,
+		"The light reaches the feet before its trailing glow fades")
+	var backdrop: Node2D = beam.get("_flow") if is_instance_valid(beam) else null
+	var sparks: Node2D = beam.get("_back_sparks") if is_instance_valid(beam) else null
+	for _tick in 14:
+		await physics_frame
+	check(is_instance_valid(beam) and beam.get("_flow_opacity") > 0.0 and beam.get("_flow_opacity") < arrival_alpha,
+		"The curtain fades after passing over the carrier")
+	for _tick in 18:
+		await physics_frame
+	Engine.time_scale = original_speed
+	check(not is_instance_valid(beam) and not is_instance_valid(backdrop) and not is_instance_valid(sparks)
+		and a.get_node("ExposedInfectionMark").visible, "The 2× one-shot and its layers are removed and the seal remains")
 	ai.update_corruption(9.75)
 	check(is_equal_approx(ai.maledictum_cooldown, 0.25) and not ai.update_maledictum(0.25), "Cooldown advances by gameplay delta and blocks re-cast")
 	ai.update_corruption(0.25)
@@ -268,6 +330,8 @@ func terminal_outcomes_and_economy() -> void:
 	check(a.is_converted() and not ai.update_maledictum(0.5) and ai.maledictum_cooldown == 0.0
 		and not a.has_exposed_infection() and a.get_node_or_null("InfectionMark").is_queued_for_deletion(),
 		"A guard kill before the commit converts normally, clears presentation and interrupts the cast")
+	check(not a.get_node("ExposedInfectionMark").visible and a.get_node("ExposedInfectionMark").is_queued_for_deletion(),
+		"Conversion immediately hides and removes the exposure seal")
 	ai.update_corruption(0.0)
 	ai.update_corruption(1.0)
 	b.player_infection_timer.timeout.emit()
@@ -297,6 +361,8 @@ func terminal_outcomes_and_economy() -> void:
 	check(c.is_dead() and c.infection_source == c.InfectionSource.PLAYER_ABILITY and not c.has_exposed_infection()
 		and ability.charges == before + 1 and ability.recovery_progress == 0 and mission.dead_resident_ids.has(c.get_instance_id()),
 		"Monster lethal hit cannot re-infect and the sanctified kill completes a charge")
+	check(not c.get_node("ExposedInfectionMark").visible and c.get_node("ExposedInfectionMark").is_queued_for_deletion(),
+		"An ordinary death immediately hides and removes the exposure seal")
 	c.take_damage(1000.0, monster)
 	c._complete_conversion()
 	check(ability.charges == before + 1 and ability.recovery_progress == 0 and not mission.converted_resident_ids.has(c.get_instance_id()), "Duplicate terminal callbacks cannot create a zombie or duplicate recovery")
@@ -374,6 +440,9 @@ func interior_integration() -> void:
 	priest._physics_process(0.0)
 	priest._physics_process(0.5)
 	check(carrier.has_sanctified_infection(), "An interior cast can succeed when bell and signal duties are clear")
+	check(not ai._corruption_visual.visible and not carrier.get_node("InfectionMark").visible
+		and not carrier.get_node("ExposedInfectionMark").visible and carrier.get_node_or_null("MaledictumBeam") == null,
+		"Occupied interiors suppress the eye, both marks and beam without affecting the cast")
 	check(protector.threat_detection._is_visible_target(carrier), "Personal guard has local knowledge and direct interior sight")
 	room._update_residents(0.0)
 	check(protector.encounter_participants.has(carrier), "An informed personal guard uses existing interior combat on the visible carrier")
@@ -412,10 +481,59 @@ func moving_carrier_melee() -> void:
 		"Mobile contact preserves the personal guard's normal attack interval")
 	await dispose()
 
+func effect_cleanup() -> void:
+	await fixture()
+	var carriers: Array[Node2D] = [
+		infect_at(0, Vector2(70, 0)),
+		infect_at(1, Vector2(70, 45)),
+		infect_at(2, Vector2(0, 75)),
+	]
+	for carrier in carriers:
+		expose(carrier)
+
+	var beams: Array[Node] = []
+	var entered: Node2D
+	for phase in carriers.size():
+		check(ai.update_maledictum(0.0), "A live exterior carrier is available for cleanup case %d" % phase)
+		var carrier: Node2D = ai.maledictum_target
+		if not is_instance_valid(carrier):
+			await dispose()
+			return
+		ai.update_maledictum(0.5)
+		var beam := carrier.get_node_or_null("MaledictumBeam") as Node2D
+		check(beam != null and beam.visible, "Cleanup case %d starts a visible one-shot" % phase)
+		if beam == null:
+			await dispose()
+			return
+		beams.append(beam)
+		if phase == 0:
+			entered = carrier
+			carrier.interior_building = priest.defense.last_stand.church
+			check(not beam.visible and beam.is_queued_for_deletion() and not carrier.get_node("ExposedInfectionMark").visible,
+				"Crossing inside stops a live beam and hides the seal")
+		elif phase == 1:
+			carrier.take_damage(1000.0)
+			check(not beam.visible and beam.is_queued_for_deletion(), "Target death stops the beam immediately")
+		ai.update_corruption(10.0)
+		await sync_space()
+		if phase == 0:
+			entered.interior_building = null
+			check(entered.get_node("ExposedInfectionMark").visible and entered.get_node("InfectionMark").visible
+				and entered.get_node_or_null("MaledictumBeam") == null, "Leaving the room restores both marks without replaying the beam")
+	var exit_eye: Node2D = ai._corruption_visual
+	var exit_mark: Node2D = entered.get_node("ExposedInfectionMark")
+	check(is_instance_valid(beams[-1]), "The third beam is still active when the mission exits")
+	await dispose()
+	check(not is_instance_valid(exit_eye) and not is_instance_valid(exit_mark)
+		and beams.all(func(effect): return not is_instance_valid(effect)), "Mission exit frees the eye, the mark and all beams")
+
+
 func restart_state() -> void:
 	await fixture()
 	check(ai.detection_progress.is_empty() and ai.maledictum_target == null and ai.maledictum_cooldown == 0.0
 		and ability.recovery_progress == 0 and ability.charges == 3, "A new mission has fresh detection, cast, cooldown and economy state")
+	check(not ai._corruption_visual.visible and targets[0].get_node_or_null("ExposedInfectionMark") == null
+		and targets[0].get_node_or_null("MaledictumBeam") == null, "A restarted mission has no carried-over presentation")
 	await dispose()
 
 func run() -> void:
@@ -425,6 +543,7 @@ func run() -> void:
 	await defender_weapon_integration()
 	await interior_integration()
 	await moving_carrier_melee()
+	await effect_cleanup()
 	await restart_state()
 	print("IDEA-004: %d/%d checks passed" % [checks - failures, checks])
 	quit(1 if failures else 0)

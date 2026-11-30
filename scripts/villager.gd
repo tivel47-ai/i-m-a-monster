@@ -10,6 +10,7 @@ const CROSSBOW_VISUAL = preload("res://scripts/crossbow_guard_visual.gd")
 const CHURCH_CHARACTER_VISUAL = preload("res://scripts/church_character_visual.gd")
 const COMBAT_FLUIDS = preload("res://scripts/combat_fluids.gd")
 const INFECTION_MARK_VISUAL = preload("res://scripts/infection_mark_visual.gd")
+const EXPOSED_INFECTION_TEXTURE := preload("res://assets/sprites/effects/priest/exposed_infection_mark.png")
 const MISSION_BALANCE = preload("res://scripts/mission_one_unit_balance.gd")
 const UNIT_VISION = preload("res://scripts/unit_vision.gd")
 const ZOMBIE = preload("res://scripts/zombie.gd")
@@ -34,6 +35,7 @@ var visual_ui_offset_y := 0.0
 
 signal converted(villager: Node)
 signal died(villager: Node)
+signal interior_changed
 signal threat_recognized(zombie: Node2D)
 signal warning_attempted(villager: Node2D, threat_position: Vector2)
 signal encounter_started(zombie: Node2D)
@@ -134,6 +136,7 @@ var infected_by_player_zombie := false
 var immediate_combat_conversion := false
 var player_infection_timer: Timer
 var _infection_mark: INFECTION_MARK_VISUAL
+var _exposure_mark: Sprite2D
 var killed_by_player_monster := false
 var current_health: float
 var _audio_step_distance := 0.0
@@ -143,19 +146,21 @@ var building_task: Node
 var interior_building: Node:
 	set(value):
 		interior_building = value
+		var exterior := not is_instance_valid(value)
 		if _civilian_visual != null:
 			_civilian_visual.set_equipment_room(value.layout if is_instance_valid(value) else null)
 		if is_instance_valid(_infection_mark):
-			_infection_mark.visible = not is_instance_valid(value)
+			_infection_mark.visible = exterior
 		elif has_player_infection():
 			queue_redraw()
-		if _infection_exposed:
-			queue_redraw()
+		if is_instance_valid(_exposure_mark):
+			_exposure_mark.visible = exterior
 		for indicator in [threat_detection, threat_reaction, local_warning]:
 			if is_instance_valid(indicator):
 				indicator.queue_redraw()
 		if is_instance_valid(value) and is_instance_valid(priest_routine) and is_instance_valid(priest_routine.sermon_label):
 			priest_routine.sermon_label.hide()
+		interior_changed.emit()
 var defense: Node
 var reinforcement_squad: Node
 var guard_ai: Node
@@ -471,8 +476,12 @@ func _sprite_map(flag: StringName) -> Node:
 	return ancestor
 
 
+func body_visual_sprite() -> Sprite2D:
+	return _bell_pose if _bell_pose != null and _bell_pose.visible else _body_sprite
+
+
 func contains_visual_point(world_position: Vector2) -> bool:
-	var sprite := _bell_pose if _bell_pose != null and _bell_pose.visible else _body_sprite
+	var sprite := body_visual_sprite()
 	var sprite_visible := sprite != null and sprite.is_visible_in_tree()
 	if sprite_visible and sprite.is_pixel_opaque(sprite.to_local(world_position)):
 		return true
@@ -1077,8 +1086,21 @@ func expose_infection() -> bool:
 		return false
 	_infection_exposed = true
 	remove_from_group(HIDDEN_INFECTION_GROUP)
-	queue_redraw()
+	_show_exposure_mark()
 	return true
+
+
+func _show_exposure_mark() -> void:
+	_exposure_mark = Sprite2D.new()
+	_exposure_mark.name = "ExposedInfectionMark"
+	_exposure_mark.texture = EXPOSED_INFECTION_TEXTURE
+	_exposure_mark.position = exposure_mark_position()
+	_exposure_mark.scale = Vector2.ONE * 0.25
+	_exposure_mark.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	_exposure_mark.texture_repeat = CanvasItem.TEXTURE_REPEAT_DISABLED
+	_exposure_mark.z_index = 1
+	_exposure_mark.visible = not is_instance_valid(interior_building)
+	add_child(_exposure_mark)
 
 
 func sanctify_infection() -> bool:
@@ -1445,6 +1467,10 @@ func _clear_infection_presentation() -> void:
 		_infection_mark.hide()
 		_infection_mark.queue_free()
 		_infection_mark = null
+	if is_instance_valid(_exposure_mark):
+		_exposure_mark.hide()
+		_exposure_mark.queue_free()
+		_exposure_mark = null
 
 
 func _draw() -> void:
@@ -1453,12 +1479,6 @@ func _draw() -> void:
 
 	var health_ratio := current_health / max_health if max_health > 0.0 else 0.0
 	var health_y := HEALTH_BAR_Y + visual_ui_offset_y
-	if has_exposed_infection() and not is_instance_valid(interior_building):
-		var center := exposure_mark_position()
-		draw_circle(center, 5.5, Color(1.0, 0.72, 0.42, 0.22))
-		draw_colored_polygon(PackedVector2Array([center + Vector2.UP * 4.0,
-			center + Vector2.RIGHT * 3.0, center + Vector2.DOWN * 4.0,
-			center + Vector2.LEFT * 3.0]), Color(1.0, 0.82, 0.59))
 	var health_rect := Rect2(-5.85, health_y, 11.7, 2.6)
 	draw_rect(health_rect, Color(0.12, 0.12, 0.12, 0.9), true)
 	draw_rect(
