@@ -72,6 +72,17 @@
 | `combat_flesh_impact_05` | `combat.impact.flesh` | `combat/impacts/combat_flesh_impact_05.wav` | 0.75 | 1 | — | -9.00 | 0 | 0.100 / 0.329 | — | подключён в Миссии №1 |
 | `combat_flesh_impact_06` | `combat.impact.flesh` | `combat/impacts/combat_flesh_impact_06.wav` | 0.64 | 1 | — | -10.68 | 0 | 0.122 / 0.178 | — | подключён в Миссии №1 |
 
+## Способности священника
+
+В [abilities/priest](../assets/audio/local/abilities/priest/) лежат два одноразовых WAV, каждый в одном варианте, моно PCM16, 48 кГц. Импорт Godot сохраняет формат, начало, хвост и исходный уровень. Петли, обрезка, нормализация, смена частоты и сжатие выключены.
+
+| Файл | Событие | Длина | Пик | RMS |
+|---|---|---:|---:|---:|
+| `priest_corruption_detected_01.wav` | `ability.priest.corruption_detected` | 0,420 с | −10,60 dBFS | −28,10 dBFS |
+| `priest_maledictum_succeeded_01.wav` | `ability.priest.maledictum_succeeded` | 1,220 с | −9,30 dBFS | −28,05 dBFS |
+
+[Происхождение, сборка и контрольные суммы](../assets/audio/PROVENANCE.md#способности-священника--idea-004) · [Привязки, микс и ручная проверка](audio_design.md#способности-священника--idea-004)
+
 ## Вооружение гражданских
 
 Файлы находятся в [combat/civilians](../assets/audio/local/combat/civilians). Для каждого короткого события указанный префикс образует два файла с суффиксами `_01.wav` и `_02.wav`. Петля представлена одним `torch_loop_01.wav`. Все 37 WAV — моно PCM16, 48 кГц. События, уровни и дистанции заданы в [audio_registry.gd](../scripts/audio/audio_registry.gd). [Происхождение, права и контрольные суммы](../assets/audio/PROVENANCE.md#вооружение-гражданских).

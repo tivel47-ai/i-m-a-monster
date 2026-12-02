@@ -45,6 +45,12 @@
 !/assets/audio/local/combat/civilians/*.wav
 !/assets/audio/local/combat/civilians/*.wav.import
 
+# Mission 1 priest abilities (IDEA-004). See assets/audio/PROVENANCE.md.
+!/assets/audio/local/abilities/priest/priest_corruption_detected_01.wav
+!/assets/audio/local/abilities/priest/priest_corruption_detected_01.wav.import
+!/assets/audio/local/abilities/priest/priest_maledictum_succeeded_01.wav
+!/assets/audio/local/abilities/priest/priest_maledictum_succeeded_01.wav.import
+
 # Main menu audio. See assets/audio/PROVENANCE.md.
 !/assets/audio/local/music/menu_theme_a_the_sleeping_evil.ogg
 !/assets/audio/local/music/menu_theme_a_the_sleeping_evil.ogg.import

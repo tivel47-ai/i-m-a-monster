@@ -43,6 +43,8 @@ var _river_source := Vector2.INF
 var _forest_source := Vector2.INF
 var _combat: Array[Vector2] = []
 var _weapon_audio: WEAPON_AUDIO
+var _defense: Node
+var _priest_ais: Array[Node] = []
 
 
 func _ready() -> void:
@@ -52,6 +54,8 @@ func _ready() -> void:
 
 
 func initialize(mission: Node2D) -> void:
+	if _active:
+		return
 	_mission = mission
 	var camera := mission.get_node("Camera2D") as Camera2D
 	_alert = mission.get_node("VillageAlert")
@@ -59,6 +63,11 @@ func initialize(mission: Node2D) -> void:
 	if is_instance_valid(_alert.bell_audio):
 		_alert.bell_audio.bus = &"Alerts"
 	_audio.begin_mission(mission, camera)
+	_defense = mission.get_node("VillageDefense")
+	_defense.priest_registered.connect(_connect_priest_audio)
+	for actor in mission.villagers:
+		if is_instance_valid(actor.priest_ai):
+			_connect_priest_audio(actor.priest_ai)
 	_weapon_audio = WEAPON_AUDIO.new()
 	add_child(_weapon_audio)
 	_weapon_audio.initialize(_audio, mission.villagers)
@@ -92,6 +101,7 @@ func shutdown() -> void:
 	if not _active:
 		return
 	_active = false
+	_disconnect_priest_audio()
 	_emitters.clear()
 	_idle_due.clear()
 	_conversations.clear()
@@ -100,6 +110,47 @@ func shutdown() -> void:
 	_weapon_audio.queue_free()
 	_weapon_audio = null
 	set_process(false)
+
+
+func _exit_tree() -> void:
+	_disconnect_priest_audio()
+
+
+func _connect_priest_audio(ai: Node) -> void:
+	if not ai.corruption_enabled or _priest_ais.has(ai):
+		return
+	_priest_ais.append(ai)
+	ai.corruption_detected.connect(_on_corruption_detected.bind(ai.actor))
+	ai.maledictum_succeeded.connect(_play_priest_cue.bind(REGISTRY.MALEDICTUM_SUCCEEDED))
+	ai.tree_exiting.connect(_disconnect_priest.bind(ai), CONNECT_ONE_SHOT)
+
+
+func _disconnect_priest(ai: Node) -> void:
+	_priest_ais.erase(ai)
+	if not is_instance_valid(ai):
+		return
+	ai.corruption_detected.disconnect(_on_corruption_detected.bind(ai.actor))
+	ai.maledictum_succeeded.disconnect(_play_priest_cue.bind(REGISTRY.MALEDICTUM_SUCCEEDED))
+	var on_exit := _disconnect_priest.bind(ai)
+	if ai.tree_exiting.is_connected(on_exit):
+		ai.tree_exiting.disconnect(on_exit)
+
+
+func _disconnect_priest_audio() -> void:
+	if is_instance_valid(_defense) and _defense.priest_registered.is_connected(_connect_priest_audio):
+		_defense.priest_registered.disconnect(_connect_priest_audio)
+	_defense = null
+	for ai in _priest_ais.duplicate():
+		_disconnect_priest(ai)
+
+
+func _on_corruption_detected(_target: Node2D, priest: Node2D) -> void:
+	_play_priest_cue(priest, REGISTRY.CORRUPTION_DETECTED)
+
+
+func _play_priest_cue(source: Node2D, event: StringName) -> void:
+	if _active and is_instance_valid(source) and not source.is_queued_for_deletion() and _audio.owns(source):
+		_audio.play_at(event, source.global_position, source.get_instance_id(), source.interior_building)
 
 
 func _start_layer(event: StringName, key: StringName, position := Vector2.INF) -> void:

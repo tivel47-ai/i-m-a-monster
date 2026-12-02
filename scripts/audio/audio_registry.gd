@@ -5,6 +5,9 @@ const ROOT := "res://assets/audio/local/"
 const CIVILIAN_DIR := "combat/civilians/"
 const CIVILIAN_BUDGET := &"civilian_weapon"
 const TORCH_LOOP := &"environment.civilian.torch"
+const PRIEST_DIR := "abilities/priest/"
+const CORRUPTION_DETECTED := &"ability.priest.corruption_detected"
+const MALEDICTUM_SUCCEEDED := &"ability.priest.maledictum_succeeded"
 const FLESH := &"combat.impact.flesh"
 const CIVILIAN_WEAPONS := {
 	&"pitchfork": {"swing": &"combat.civilian.pitchfork.swing", "impact": &"combat.civilian.pitchfork.impact"},
@@ -66,6 +69,12 @@ const EVENTS := {
 	FLESH: {"bus": &"Combat",
 		"file": "combat/impacts/combat_flesh_impact", "count": 6,
 		"db": -6, "distance": 640, "priority": 82, "limit": 10, "detail": -2, "offsets": [0.008, 0.097, 0.007, 0.090, 0.060, 0.082]},
+	CORRUPTION_DETECTED: {"bus": &"Abilities", "file": PRIEST_DIR + "priest_corruption_detected", "count": 1,
+		"db": -9, "distance": 450, "attenuation": 1.35, "pan": 0.65, "detail": -3,
+		"priority": 60, "limit": 2, "pitch": Vector2.ONE, "db_jitter": 0, "source_cooldown": 0.12},
+	MALEDICTUM_SUCCEEDED: {"bus": &"Abilities", "file": PRIEST_DIR + "priest_maledictum_succeeded", "count": 1,
+		"db": -6, "distance": 550, "attenuation": 1.35, "pan": 0.75, "detail": -2,
+		"priority": 72, "limit": 2, "pitch": Vector2.ONE, "db_jitter": 0},
 	&"combat.civilian.pitchfork.swing": {"bus": &"Combat", "budget": CIVILIAN_BUDGET,
 		"file": CIVILIAN_DIR + "pitchfork_swing", "count": 2, "db": -9, "distance": 330,
 		"priority": 44, "limit": 2, "detail": -6},

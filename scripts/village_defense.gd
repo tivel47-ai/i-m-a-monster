@@ -5,6 +5,8 @@ const GUARD = preload("res://scripts/guard_ai.gd")
 const ESCORT = preload("res://scripts/civilian_escort.gd")
 const PRIEST = preload("res://scripts/priest_ai.gd")
 const SQUARE_BELL = preload("res://scripts/square_alarm_bell.gd")
+signal priest_registered(ai: Node)
+
 @export var bell_reach: float = 24.0
 @export var bell_interaction_seconds: float = 1.0
 @export var bell_path: NodePath
@@ -90,6 +92,7 @@ func _register_priest(actor: Node) -> void:
 	ai.tree_exiting.connect(func(): _priests.erase(ai))
 	if not is_instance_valid(priest_ai):
 		priest_ai = ai
+	priest_registered.emit(ai)
 
 func report_exposure(priest: Node2D, carrier: Node2D) -> void:
 	for guard in get_tree().get_nodes_in_group(&"priest_personal_guards"):
