@@ -873,6 +873,9 @@ func populate() -> void:
 	var canopies := container(village, "TreeCanopies")
 	canopies.y_sort_enabled = true
 	canopies.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	var props := container(village, "VillageLifeProps")
+	props.y_sort_enabled = true
+	props.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	var residents := container(village,"Villagers")
 	residents.y_sort_enabled = true
 	var sentry_spawn := guard_post.to_global(Vector2(-65, 163))

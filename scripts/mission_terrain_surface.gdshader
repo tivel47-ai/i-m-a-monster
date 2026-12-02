@@ -103,8 +103,11 @@ void fragment() {
 			}
 		} else if (surface_kind == 2) {
 			float cross_row = dot(world - pattern_origin, pattern_axis);
-			float row = fract((cross_row + (mottling - 0.5) * 2.3) / 14.0);
+			float clods = noise_at(world / vec2(7.5, 6.0));
+			float row = fract((cross_row + (mottling - 0.5) * 2.3 + (clods - 0.5) * 1.8) / 14.0);
 			float ridge = smoothstep(0.13, 0.44, row) * (1.0 - smoothstep(0.61, 0.91, row));
+			float loose_soil = smoothstep(0.55, 0.88, clods);
+			ridge = mix(ridge, 0.52, loose_soil * 0.48);
 			albedo *= mix(vec3(0.54, 0.52, 0.49), vec3(1.07, 0.98, 0.89), ridge);
 		} else if (surface_kind == 4) {
 			float width_along = (world.x - pattern_origin.x) / 12.0;

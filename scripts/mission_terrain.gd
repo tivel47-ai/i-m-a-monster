@@ -4,6 +4,7 @@ const SURFACE := preload("res://scripts/mission_terrain_surface.gdshader")
 const WIND := preload("res://scripts/mission_terrain_wind.gdshader")
 const BOUNDARY_FOG := preload("res://scripts/mission_boundary_fog.gdshader")
 const TERRAIN_DISTANCE := preload("res://scripts/mission_terrain_distance.gd")
+const VILLAGE_LIFE := preload("res://scripts/mission_village_life.gd")
 const MEADOW := preload("res://assets/maps/mission_01/meadow.png")
 const DIRT := preload("res://assets/maps/mission_01/dirt.png")
 const WATER := preload("res://assets/maps/mission_01/river.png")
@@ -103,7 +104,7 @@ func _ready() -> void:
 	decals.name = &"CombatFluidDecals"
 	add_child(decals)
 	_non_meadow_surfaces.assign(_blocked_ground)
-	_add_vegetation(region, map_bounds, water_outline)
+	_add_vegetation(region, map_bounds, water_outline, roads, environment)
 	_add_boundary_fog(map_bounds)
 
 
@@ -360,7 +361,8 @@ func _wind(bend: float, height: float) -> ShaderMaterial:
 	return result
 
 
-func _add_vegetation(region: Node2D, map_bounds: Rect2, water_outline: PackedVector2Array) -> void:
+func _add_vegetation(region: Node2D, map_bounds: Rect2, water_outline: PackedVector2Array,
+		roads: Node2D, environment: Node2D) -> void:
 	_grass_wind = _wind(53.0, 250.0)
 	_tree_wind = _wind(25.0, 320.0)
 	_bush_wind = _wind(18.0, 170.0)
@@ -372,6 +374,15 @@ func _add_vegetation(region: Node2D, map_bounds: Rect2, water_outline: PackedVec
 	var map := get_parent() as Node2D
 	for building in region.get_node("Buildings").find_children("Footprint", "Polygon2D"):
 		_exclude(_outline(building))
+	for group in [region.get_node("Trees"), region.get_node("Fences"), region.get_node("Boundaries"),
+			region.get_node("River/BridgeRails"), region.get_node("River/RiverStore")]:
+		for footprint in group.find_children("Footprint", "Polygon2D"):
+			_exclude(_outline(footprint))
+	var props := map.get_node("VillageLifeProps") as Node2D
+	for pad: Rect2 in VILLAGE_LIFE.new().build(self, props, roads, environment, region, DIRT, _plantable):
+		var margin := pad.grow(4.0)
+		_exclude(PackedVector2Array([margin.position, Vector2(margin.end.x, margin.position.y),
+			margin.end, Vector2(margin.position.x, margin.end.y)]))
 	for _index in range(720):
 		var position_on_map := Vector2(rng.randf_range(24.0, map_bounds.size.x - 24.0),
 			rng.randf_range(36.0, map_bounds.size.y - 24.0))
@@ -422,9 +433,6 @@ func _add_vegetation(region: Node2D, map_bounds: Rect2, water_outline: PackedVec
 
 func _add_ground_details(region: Node2D, bounds: Rect2, vegetation: Node2D, puddles: Node2D) -> void:
 	var trees := region.get_node("Trees")
-	for group in [trees, region.get_node("Fences"), region.get_node("Boundaries"), region.get_node("River/BridgeRails")]:
-		for footprint in group.find_children("Footprint", "Polygon2D"):
-			_exclude(_outline(footprint))
 
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 20261120
@@ -457,7 +465,6 @@ func _add_ground_details(region: Node2D, bounds: Rect2, vegetation: Node2D, pudd
 				var anchor := cell + Vector2(rng.randf(), rng.randf()) * CELL_SIZE
 				if _place_detail(kind, vegetation, anchor, bounds, placed, rng):
 					break
-	_exclude(_outline(region.get_node("River/RiverStore/Footprint")))
 	_add_meadow_patches(bounds, vegetation, placed)
 
 
