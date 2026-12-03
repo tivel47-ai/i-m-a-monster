@@ -13,6 +13,8 @@ uniform vec2 edge_size = vec2(1.0);
 uniform float edge_texel_size;
 uniform sampler2D local_soil_texture : source_color, filter_linear_mipmap, repeat_disable;
 uniform vec4 local_soil_bounds = vec4(0.0);
+uniform sampler2D meadow_texture : source_color, filter_linear_mipmap, repeat_enable;
+uniform vec2 meadow_tile_size;
 
 varying vec2 world_position;
 varying vec2 terrain_position;
@@ -39,12 +41,37 @@ float noise_at(vec2 point) {
 	);
 }
 
-vec3 sample_surface(vec2 uv) {
+vec3 sample_tile(sampler2D tile, vec2 uv, float mip_bias) {
 	// Blend across the tile borders while retaining the original detail away from them.
 	vec2 edge = min(fract(uv), 1.0 - fract(uv));
 	float center_weight = smoothstep(0.0, 0.14, min(edge.x, edge.y));
-	return mix(texture(surface_texture, uv + vec2(0.46, 0.57)).rgb,
-		texture(surface_texture, uv).rgb, center_weight);
+	return mix(texture(tile, uv + vec2(0.46, 0.57), mip_bias).rgb,
+		texture(tile, uv, mip_bias).rgb, center_weight);
+}
+
+float surface_mottling(vec2 world) {
+	return noise_at(world / 92.0) * 0.7 + noise_at(world / 29.0) * 0.3;
+}
+
+vec3 meadow_tint(float mottling) {
+	return mix(vec3(0.79, 0.85, 0.91), vec3(1.28, 1.25, 1.18), mottling);
+}
+
+vec3 detail_artwork(vec3 paint, vec2 world) {
+	// The painting carries the route, ruts and color. Compare mips of the dirt tile
+	// to pick up its fine relief without painting the tile's color over the road.
+	const vec3 luminance = vec3(0.2126, 0.7152, 0.0722);
+	vec2 dirt_uv = world / tile_size;
+	vec3 dirt_relief = sample_tile(surface_texture, dirt_uv, 0.0)
+		- sample_tile(surface_texture, dirt_uv, 3.0);
+	float wetness = smoothstep(-0.022, 0.065, paint.b - paint.r);
+	vec3 detailed_soil = paint + dot(dirt_relief, luminance) * mix(1.16, 0.52, wetness);
+	// Restore the same world-aligned grass as the meadow where the painted verge
+	// is green. Partial coverage keeps the worn transition on narrow footpaths.
+	float grass = smoothstep(-0.025, 0.032, paint.g - paint.r);
+	vec3 meadow = sample_tile(meadow_texture, world / meadow_tile_size, 0.0)
+		* meadow_tint(surface_mottling(world));
+	return mix(detailed_soil, meadow, grass * 0.88);
 }
 
 float terrain_distance() {
@@ -52,16 +79,14 @@ float terrain_distance() {
 	return (texture(edge_map, uv).r * 255.0 - 128.0) * (edge_texel_size / 4.0);
 }
 
-void fragment() {
-	vec2 world = world_position;
+vec4 terrain_surface(vec2 world, float opacity) {
 	vec2 uv = world / tile_size;
 	if (surface_kind == 6) {
 		uv = world.yx / tile_size;
 	}
 	vec3 albedo;
-	float opacity = COLOR.a;
 	float distance_to_edge = 0.0;
-	if (surface_kind == 1 || surface_kind == 3 || surface_kind == 5 || surface_kind == 7) {
+	if (surface_kind == 1 || surface_kind == 3 || surface_kind == 5) {
 		distance_to_edge = terrain_distance();
 		if (distance_to_edge <= -5.0) {
 			discard;
@@ -80,7 +105,7 @@ void fragment() {
 		// Move the ripples downstream beneath the fixed shoreline.
 		uv.x += sin(world.y * 0.028 - motion_time * 0.8) * 0.045;
 		uv.y -= motion_time * 0.072;
-		albedo = sample_surface(uv);
+		albedo = sample_tile(surface_texture, uv, 0.0);
 		float ripples = noise_at(vec2(world.x * 0.036, (world.y - motion_time * 22.0) * 0.16));
 		albedo += smoothstep(0.71, 0.97, ripples) * vec3(0.07, 0.11, 0.12);
 		float shelf = noise_at(world / 62.0);
@@ -88,10 +113,10 @@ void fragment() {
 		vec3 shallows = albedo * vec3(1.14, 1.21, 1.16) + vec3(0.033, 0.044, 0.031) * shelf;
 		albedo = mix(shallows, albedo, deep);
 	} else {
-		albedo = sample_surface(uv);
-		float mottling = noise_at(world / 92.0) * 0.7 + noise_at(world / 29.0) * 0.3;
+		albedo = sample_tile(surface_texture, uv, 0.0);
+		float mottling = surface_mottling(world);
 		if (surface_kind == 0) {
-			albedo *= mix(vec3(0.79, 0.85, 0.91), vec3(1.28, 1.25, 1.18), mottling);
+			albedo *= meadow_tint(mottling);
 		} else if (surface_kind == 1) {
 			albedo *= mix(1.06, 1.38, mottling);
 			if (local_soil_bounds.z > 0.0) {
@@ -119,14 +144,22 @@ void fragment() {
 			albedo *= mix(0.59, 1.0, smoothstep(0.65, 1.3, peg));
 		} else if (surface_kind == 6) {
 			albedo *= 1.32;
-		} else if (surface_kind == 7) {
-			albedo *= mix(0.84, 1.05, mottling);
-			opacity *= mix(0.0, 0.33, noise_at(world / 12.0));
 		} else if (surface_kind == 5) {
 			float wet = smoothstep(4.0, 13.0, distance_to_edge);
 			vec3 silt = mix(vec3(0.90, 0.91, 0.87), vec3(1.16, 1.13, 1.04), mottling);
 			albedo *= mix(silt, vec3(0.59, 0.72, 0.76), wet);
 		}
 	}
-	COLOR = vec4(albedo, opacity);
+	return vec4(albedo, opacity);
+}
+
+void fragment() {
+	if (surface_kind == 7) {
+		if (COLOR.a <= 0.0) {
+			discard;
+		}
+		COLOR = vec4(detail_artwork(COLOR.rgb, world_position), COLOR.a);
+	} else {
+		COLOR = terrain_surface(world_position, COLOR.a);
+	}
 }

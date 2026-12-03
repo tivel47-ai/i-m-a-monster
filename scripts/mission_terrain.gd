@@ -7,6 +7,7 @@ const TERRAIN_DISTANCE := preload("res://scripts/mission_terrain_distance.gd")
 const VILLAGE_LIFE := preload("res://scripts/mission_village_life.gd")
 const MEADOW := preload("res://assets/maps/mission_01/meadow.png")
 const DIRT := preload("res://assets/maps/mission_01/dirt.png")
+const ROAD_ARTWORK := preload("res://assets/maps/mission_01/road_artwork.png")
 const WATER := preload("res://assets/maps/mission_01/river.png")
 const TIMBER := preload("res://assets/maps/mission_01/timber.png")
 const GRASS := preload("res://assets/maps/mission_01/grass_tuft.png")
@@ -14,8 +15,10 @@ const TREES := preload("res://assets/maps/mission_01/trees.png")
 const GROUND_DETAILS := preload("res://assets/maps/mission_01/ground_details.png")
 const MEADOW_DETAILS := preload("res://assets/maps/mission_01/meadow_details.png")
 const BOUNDARY_FOG_WIDTH := 156.0
+const MEADOW_TILE_SIZE := Vector2(222, 222)
+const ROAD_TILE_SIZE := Vector2(185, 185)
 
-enum Kind { MEADOW, ROAD, FIELD, WATER, DECK, BANK, RAIL, RUT }
+enum Kind { MEADOW, ROAD, FIELD, WATER, DECK, BANK, RAIL, ROAD_ARTWORK }
 enum Detail { STONE, BUSH, PUDDLE, THICKET, WILD_GROWTH, GROUND_SCATTER }
 const TREE_REGIONS := [
 	Rect2(155, 157, 373, 355), Rect2(705, 60, 391, 465),
@@ -83,7 +86,7 @@ func _ready() -> void:
 	# The serialized texture is a terrain snapshot for the editor.
 	texture = null
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-	material = _surface(Kind.MEADOW, MEADOW, Vector2(222, 222))
+	material = _surface(Kind.MEADOW, MEADOW, MEADOW_TILE_SIZE)
 	_edge_fade = GradientTexture2D.new()
 	_edge_fade.gradient = Gradient.new()
 	_edge_fade.gradient.offsets = PackedFloat32Array([0.0, 0.52, 1.0])
@@ -218,10 +221,10 @@ func _set_edge_map(surface: ShaderMaterial, mask: Dictionary) -> void:
 	surface.set_shader_parameter("edge_texel_size", TERRAIN_DISTANCE.TEXEL_SIZE)
 
 
-func _feather(points: PackedVector2Array, surface: ShaderMaterial, width: float, closed := true) -> void:
+func _feather(points: PackedVector2Array, surface: ShaderMaterial, width: float) -> void:
 	var edge := Line2D.new()
 	edge.points = points
-	edge.closed = closed
+	edge.closed = true
 	edge.width = width
 	edge.joint_mode = Line2D.LINE_JOINT_ROUND
 	edge.texture = _edge_fade
@@ -238,11 +241,9 @@ func _exclude(points: PackedVector2Array) -> void:
 
 
 func _add_roads(roads: Node2D, yard: Polygon2D, map_bounds: Rect2, guard_surface: Sprite2D) -> void:
-	var dirt := _surface(Kind.ROAD, DIRT, Vector2(185, 185))
-	var wear := _surface(Kind.RUT, DIRT, Vector2(185, 185))
+	var dirt := _surface(Kind.ROAD, DIRT, ROAD_TILE_SIZE)
 	var yard_outline := _outline(yard)
 	var contours: Array[PackedVector2Array] = [yard_outline]
-	var rutted_roads: Array[Polygon2D] = []
 	_exclude(yard_outline)
 	_add_audio_dirt(yard_outline)
 	yard.hide()
@@ -255,8 +256,6 @@ func _add_roads(roads: Node2D, yard: Polygon2D, map_bounds: Rect2, guard_surface
 		var contour := _extend_to_map_edge(points, map_bounds, Vector2.AXIS_X, 0.1)
 		contours.append(contour)
 		_add_audio_dirt(contour)
-		if road.get_meta("road_width", 0.0) >= 36.0:
-			rutted_roads.append(road)
 	var mask := TERRAIN_DISTANCE.build(contours)
 	if guard_surface != null:
 		var rect := guard_surface.get_rect()
@@ -266,9 +265,18 @@ func _add_roads(roads: Node2D, yard: Polygon2D, map_bounds: Rect2, guard_surface
 		dirt.set_shader_parameter("local_soil_bounds", Vector4(
 			origin.x, origin.y, size.x, size.y))
 	_fill_mask(&"RoadSurface", mask, map_bounds, dirt)
-	_set_edge_map(wear, mask)
-	for road in rutted_roads:
-		_add_ruts(road, wear)
+	# This map-aligned painting replaces the road finish below the live scenery.
+	var artwork := Sprite2D.new()
+	artwork.name = &"RoadArtwork"
+	artwork.centered = false
+	artwork.position = map_bounds.position
+	artwork.scale = map_bounds.size / ROAD_ARTWORK.get_size()
+	artwork.texture = ROAD_ARTWORK
+	var artwork_material := _surface(Kind.ROAD_ARTWORK, DIRT, ROAD_TILE_SIZE)
+	artwork_material.set_shader_parameter("meadow_texture", MEADOW)
+	artwork_material.set_shader_parameter("meadow_tile_size", MEADOW_TILE_SIZE)
+	artwork.material = artwork_material
+	add_child(artwork)
 
 
 func _extend_to_map_edge(points: PackedVector2Array, bounds: Rect2, axis: int, tolerance: float) -> PackedVector2Array:
@@ -286,26 +294,6 @@ func _extend_to_map_edge(points: PackedVector2Array, bounds: Rect2, axis: int, t
 		if absf(direction[axis]) > tolerance:
 			result[index] += direction * (TERRAIN_DISTANCE.PADDING / absf(direction[axis]))
 	return result
-
-
-func _add_ruts(road: Polygon2D, wear: ShaderMaterial) -> void:
-	var route := PackedVector2Array()
-	for point: Vector2 in road.get_meta("centerline", PackedVector2Array()):
-		var at := to_local(road.to_global(point))
-		if route.is_empty() or not route[-1].is_equal_approx(at):
-			route.append(at)
-	if route.size() < 2:
-		return
-	var left := PackedVector2Array()
-	var right := PackedVector2Array()
-	var spacing: float = road.get_meta("road_width") * 0.24
-	for index in range(route.size()):
-		var forward := route[mini(index + 1, route.size() - 1)] - route[maxi(index - 1, 0)]
-		var offset := forward.normalized().orthogonal() * spacing
-		left.append(route[index] - offset)
-		right.append(route[index] + offset)
-	_feather(left, wear, 9.0, false)
-	_feather(right, wear, 9.0, false)
 
 
 func _add_fields(environment: Node2D) -> void:

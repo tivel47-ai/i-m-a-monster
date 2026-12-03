@@ -11,6 +11,12 @@ const GUARD_POST := preload("res://scenes/mission_one_guard_post.tscn")
 const TAVERN := preload("res://scenes/mission_one_tavern.tscn")
 const ROAD := Color("71654f")
 const PATH := Color("645d47")
+const DOOR_APPROACHES := {
+	"HomePath9": [Vector2(1857, 1181), Vector2(1918, 1197), Vector2(2000, 1202), Vector2(2054, 1193)],
+	"HomePath10": [Vector2(1009, 983), Vector2(938, 990), Vector2(867, 986), Vector2(790, 960)],
+	"HomePath11": [Vector2(1277, 1574), Vector2(1235, 1580), Vector2(1188, 1580)],
+	"WeaverPath": [Vector2(2166, 1171), Vector2(2125, 1199), Vector2(2060, 1238)],
+}
 const HOUSES := [
 	["Cottage01", "small", Vector2(620, 470), Vector2(110, 82), -0.12],
 	["Cottage02", "small", Vector2(890, 680), Vector2(98, 88), 0.16],
@@ -157,10 +163,15 @@ func nearest_street(at: Vector2) -> Vector2:
 				nearest = candidate
 	return nearest
 
-func entrance_path(body: StaticBody2D, title: String, street_at: Vector2, via: Array = []) -> void:
+func entrance_path(body: StaticBody2D, title: String, street_at: Vector2) -> void:
 	var edge: Vector2 = body.get_node("Door").position+Vector2(0,4)
-	var anchors: Array = [body.to_global(edge+Vector2(0,5)),body.to_global(edge+Vector2(0,38))]
-	anchors.append_array(via)
+	var anchors: Array = [body.to_global(edge + Vector2(0, 5))]
+	if DOOR_APPROACHES.has(title):
+		var approach: Array = DOOR_APPROACHES[title]
+		anchors.append_array(approach.slice(0, -1))
+		street_at = approach[-1]
+	else:
+		anchors.append(body.to_global(edge + Vector2(0, 38)))
 	anchors.append(nearest_street(street_at))
 	road(title,anchors,22,PATH,true,str(village.get_path_to(body)))
 
@@ -602,9 +613,9 @@ func read_npc_preferences() -> void:
 					continue
 				var values: Dictionary={}
 				for key in ["polygon","position","rotation","scale","offset","color","visible"]: values[key]=surface.get(key)
-				if surface.name == &"GuardDoorPath0" and surface.has_meta("centerline"):
-					values["metadata/centerline"] = surface.get_meta("centerline")
-					values["metadata/road_width"] = surface.get_meta("road_width", 26.0)
+				for key in [&"centerline", &"road_width", &"entrance"]:
+					if surface.has_meta(key):
+						values["metadata/" + String(key)] = surface.get_meta(key)
 				road_preferences[str(surface.name)]=values
 	if previous.has_node("GuardPatrolRoutes"):
 		for route in previous.get_node("GuardPatrolRoutes").get_children():
@@ -866,6 +877,7 @@ func build_river() -> void:
 	marker("FarBank",Vector2(2890,900))
 	var shed := building(river,"RiverStore",Vector2(2890,670),Vector2(48,50),0,"shed",2)
 	road("FarBankTrail",[Vector2(2910,1180),Vector2(2880,1040),Vector2(2890,900),Vector2(2890,696)],28,PATH,true,str(village.get_path_to(shed)))
+	road("EastExit", [Vector2(2858, 1180), Vector2(2910, 1179), Vector2(2961, 1171), Vector2(3021, 1159)], 61.0)
 	label_at(details,"RiverStoreLabel","Речной склад",Vector2(2840,615))
 	label_at(details,"BridgeLabel","Мост",Vector2(2715,1265))
 

@@ -19,7 +19,7 @@
 | Сцена | Что в ней искать |
 | --- | --- |
 | [main.tscn](../scenes/main.tscn) | Точка старта. [main.gd](../scripts/main.gd) строит меню и загружает карту выбранной миссии из [каталога](../scripts/mission_catalog.gd). Симуляция карты начинается при входе в миссию. |
-| [village_simulation_map.tscn](../scenes/village_simulation_map.tscn) | Миссия №1. Статические объекты и настройки находятся в сцене. [Навигационный ресурс](../scenes/village_simulation_navigation.tres) подключён отдельно. Общий [test_map.gd](../scripts/test_map.gd) связывает игровой цикл, население, HUD и профиль миссии. |
+| [village_simulation_map.tscn](../scenes/village_simulation_map.tscn) | Миссия №1. Статические объекты и настройки находятся в сцене. [Навигационный ресурс](../scenes/village_simulation_navigation.tres) подключён отдельно. Общий [test_map.gd](../scripts/test_map.gd) связывает игровой цикл, население, HUD и профиль миссии. [Подложка, дороги и режимы экспорта](village_simulation.md#окружение-миссии). |
 | [test_map.tscn](../scenes/test_map.tscn) | Отдельная площадка с ранней graybox-деревней. [Геометрия, исходный состав и ранние проверки](village_graybox.md). |
 | [zombie.tscn](../scenes/zombie.tscn) и [villager.tscn](../scenes/villager.tscn) | Переиспользуемые `CharacterBody2D` с формой тела, `NavigationAgent2D` и собственными скриптами. [Масштаб и графика персонажей](character_visuals.md). |
 
