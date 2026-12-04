@@ -5,7 +5,7 @@ const TERRAIN_PATH := "res://assets/maps/mission_01_terrain.png"
 const MAP_PREVIEW_PATH := "res://assets/maps/mission_01_preview.png"
 const PREVIEW_SIZE := Vector2i(1536, 1024)
 const TERRAIN_LAYERS := [&"Ground", &"TreeCanopies", &"VillageLifeProps"]
-const MAP_LAYERS := TERRAIN_LAYERS + [&"Roads", &"Environment", &"NavigationRegion2D"]
+const MAP_LAYERS := TERRAIN_LAYERS + [&"Roads", &"Environment", &"NavigationRegion2D", &"SquareWell"]
 
 
 func _initialize() -> void:

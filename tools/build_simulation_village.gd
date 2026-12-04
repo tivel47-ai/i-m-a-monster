@@ -7,6 +7,7 @@ const NAVIGATION := "res://scenes/village_simulation_navigation.tres"
 const TERRAIN := preload("res://assets/maps/mission_01_terrain.png")
 const MISSION_AUDIO := preload("res://scripts/audio/mission_one_audio.gd")
 const SQUARE_ALARM_BELL := preload("res://scenes/square_alarm_bell.tscn")
+const SQUARE_WELL := preload("res://scenes/square_well.tscn")
 const GUARD_POST := preload("res://scenes/mission_one_guard_post.tscn")
 const TAVERN := preload("res://scenes/mission_one_tavern.tscn")
 const ROAD := Color("71654f")
@@ -365,8 +366,10 @@ func build() -> void:
 	road("ChapelEntrance",[Vector2(1420,511),Vector2(1420,557)],24,PATH,true)
 	marker("Cemetery",Vector2(1730,355))
 	var well := solid(public_buildings,"Well",Vector2(1430,868),rectangle(Vector2(42,40)),Color("929280"))
-	patch(well,"Water",Vector2.ZERO,Vector2(26,24),Color("2c4245"))
-	stroke(well,"Beam",PackedVector2Array([Vector2(-22,-5),Vector2(22,-5)]),Color("534731"),6)
+	well.get_node("Footprint").hide()
+	var well_visual := SQUARE_WELL.instantiate() as Node2D
+	well_visual.position = well.position + Vector2(0, 20)
+	attach(village, well_visual, "SquareWell")
 	var bell := SQUARE_ALARM_BELL.instantiate() as StaticBody2D
 	bell.position = Vector2(1620,850)
 	attach(public_buildings, bell, "AlarmBell")
@@ -688,7 +691,9 @@ func activity_zone(title: String, activity: int, outline: PackedVector2Array, di
 	zone.add_to_group("village_activity_zones", true)
 	if zone_preferences.has(title):
 		for key in zone_preferences[title]: zone.set(key, zone_preferences[title][key])
-	if title == "WorkWell": zone.allowed_roles = PackedStringArray(["peasant", "artisan"])
+	if title == "WorkWell":
+		zone.allowed_roles = PackedStringArray(["peasant", "artisan"])
+		zone.location_path = zone.get_path_to(village.get_node("SquareWell"))
 	zones[title] = zone
 	return zone
 
@@ -718,7 +723,9 @@ func build_activity_zones() -> void:
 	for index in [0,3,7]:
 		var garden: Polygon2D = details.get_node("Garden"+str(index))
 		activity_zone("WorkGarden"+str(index),1,garden.global_transform*garden.polygon,districts[index],"Environment/Garden"+str(index),PackedStringArray(["peasant"]))
-	zone_box("WorkWell",1,Vector2(1350,935),Vector2(110,100),"center","NavigationRegion2D/Buildings/Public/Well",PackedStringArray(["peasant", "artisan"]))
+	activity_zone("WorkWell", 1, PackedVector2Array([Vector2(1325, 819), Vector2(1405, 819),
+		Vector2(1405, 911), Vector2(1484, 910), Vector2(1485, 816), Vector2(1516, 816),
+		Vector2(1516, 944), Vector2(1325, 945)]), "center", "SquareWell", PackedStringArray(["peasant", "artisan"]))
 	zone_box("WorkSquare",1,Vector2(1510,965),Vector2(150,100),"center","Roads/Square",PackedStringArray(["peasant"]))
 	zone_box("WorkBell",1,Vector2(1660,945),Vector2(100,100),"center","NavigationRegion2D/Buildings/Public/AlarmBell",PackedStringArray(["peasant"]))
 	zone_box("WorkSouthRoad",1,Vector2(1540,1760),Vector2(160,70),"south","Roads/FarmLane0",PackedStringArray(["peasant"]))

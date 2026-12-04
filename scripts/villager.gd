@@ -4,6 +4,7 @@ const DEFENDER_PROJECTILE = preload("res://scripts/defender_projectile.gd")
 
 const LOCAL_MELEE_ROUTE = preload("res://scripts/local_melee_route.gd")
 const PEASANT_VISUAL = preload("res://scripts/peasant_visual.gd")
+const SQUARE_WELL = preload("res://scripts/square_well.gd")
 const ARTISAN_ATLAS = preload("res://assets/sprites/characters/artisan/frames.png")
 const GUARD_VISUAL = preload("res://scripts/guard_visual.gd")
 const CROSSBOW_VISUAL = preload("res://scripts/crossbow_guard_visual.gd")
@@ -22,6 +23,8 @@ var _guard_visual: GUARD_VISUAL
 var _crossbow_visual: CROSSBOW_VISUAL
 var _church_visual: CHURCH_CHARACTER_VISUAL
 var _bell_pose: Sprite2D
+var _well_pose: Sprite2D
+var _skip_well_once: SQUARE_WELL
 
 const MOVEMENT_STALL_TIMEOUT := 3.0
 const ROUTE_YIELD_DELAY := 0.75
@@ -477,7 +480,10 @@ func _sprite_map(flag: StringName) -> Node:
 
 
 func body_visual_sprite() -> Sprite2D:
-	return _bell_pose if _bell_pose != null and _bell_pose.visible else _body_sprite
+	for pose in [_bell_pose, _well_pose]:
+		if pose != null and pose.visible:
+			return pose
+	return _body_sprite
 
 
 func contains_visual_point(world_position: Vector2) -> bool:
@@ -498,33 +504,52 @@ func bell_pose_role() -> StringName:
 
 
 func show_bell_pose(atlas: Texture2D, frame: Rect2, feet: Vector2, direction := Vector2.ZERO) -> void:
+	_bell_pose = _show_activity_pose(_bell_pose, &"BellPullPose", atlas, frame, feet, direction)
+
+
+func show_well_pose(atlas: Texture2D, frame: Rect2, feet: Vector2) -> void:
+	_well_pose = _show_activity_pose(_well_pose, &"WellWorkPose", atlas, frame, feet, Vector2.RIGHT)
+
+
+func _show_activity_pose(pose: Sprite2D, pose_name: StringName, atlas: Texture2D,
+		frame: Rect2, feet: Vector2, direction: Vector2) -> Sprite2D:
 	if unit_vision != null:
 		unit_vision.face_for_pose(direction)
-	if _bell_pose == null:
-		_bell_pose = Sprite2D.new()
-		_bell_pose.name = "BellPullPose"
-		_bell_pose.centered = false
-		_bell_pose.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST_WITH_MIPMAPS
-		_bell_pose.region_enabled = true
-		_bell_pose.region_filter_clip_enabled = true
-		_bell_pose.scale = Vector2.ONE * (PEASANT_VISUAL.WORLD_HEIGHT / PEASANT_VISUAL.FRAME_HEIGHT)
-		_bell_pose.position.y = PEASANT_VISUAL.FEET_Y
-		add_child(_bell_pose)
-	_bell_pose.texture = atlas
-	_bell_pose.region_rect = frame
-	_bell_pose.offset = -feet
+	if pose == null:
+		pose = Sprite2D.new()
+		pose.name = pose_name
+		pose.centered = false
+		pose.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST_WITH_MIPMAPS
+		pose.region_enabled = true
+		pose.region_filter_clip_enabled = true
+		pose.scale = Vector2.ONE * (PEASANT_VISUAL.WORLD_HEIGHT / PEASANT_VISUAL.FRAME_HEIGHT)
+		pose.position.y = PEASANT_VISUAL.FEET_Y
+		add_child(pose)
+	pose.texture = atlas
+	pose.region_rect = frame
+	pose.offset = -feet
 	if _body_sprite != null:
 		_body_sprite.hide()
 	else:
 		polygon.hide()
-	_bell_pose.show()
+	pose.show()
+	return pose
 
 
 func clear_bell_pose() -> void:
-	if _bell_pose == null or not _bell_pose.visible: return
+	_clear_activity_pose(_bell_pose)
+
+
+func clear_well_pose() -> void:
+	_clear_activity_pose(_well_pose)
+
+
+func _clear_activity_pose(pose: Sprite2D) -> void:
+	if pose == null or not pose.visible: return
+	pose.hide()
+	if body_visual_sprite() != _body_sprite: return
 	if unit_vision != null:
 		unit_vision.face_for_pose(Vector2.ZERO)
-	_bell_pose.hide()
 	if infection_state == InfectionState.CONVERTED: return
 	if _body_sprite == null:
 		polygon.show()
@@ -599,16 +624,29 @@ func _physics_process(delta: float) -> void:
 			_begin_wait()
 			return
 		if is_performing_activity:
-			_update_zone_activity(delta)
+			var active_well := _work_well(current_zone)
+			if active_well != null:
+				_update_well_visit(active_well, delta)
+			else:
+				_update_zone_activity(delta)
 			return
 	if not has_destination:
 		wait_remaining = maxf(wait_remaining - delta, 0.0)
 		if wait_remaining == 0.0:
 			_choose_destination(navigation_map)
 		return
-	var result := _advance_navigation(destination, move_speed, delta)
-	if result != NavigationResult.MOVING:
+	var well := _work_well(current_zone)
+	var tolerance := SQUARE_WELL.APPROACH_DISTANCE if well != null else arrival_tolerance
+	var result := _advance_navigation(destination, move_speed, delta, tolerance)
+	if result == NavigationResult.MOVING:
+		return
+	if well == null:
 		_begin_wait(result == NavigationResult.ARRIVED)
+	elif result == NavigationResult.ARRIVED and well.join_queue(self):
+		is_performing_activity = true
+		_update_well_visit(well, delta)
+	else:
+		_leave_well_visit(well)
 
 
 func _update_priest_actions(delta: float) -> bool:
@@ -655,9 +693,9 @@ func _advance_melee_route(
 	return true
 
 
-func _advance_navigation(goal: Vector2, speed: float, delta: float) -> NavigationResult:
+func _advance_navigation(goal: Vector2, speed: float, delta: float, tolerance := -1.0) -> NavigationResult:
 	navigation_agent.max_speed = maxf(speed, 0.0)
-	navigation_agent.target_desired_distance = maxf(arrival_tolerance, 0.5)
+	navigation_agent.target_desired_distance = maxf(arrival_tolerance if tolerance < 0.0 else tolerance, 0.5)
 	if global_position.distance_to(goal) <= navigation_agent.target_desired_distance:
 		return NavigationResult.ARRIVED
 	if global_position.distance_squared_to(progress_position) >= 4.0:
@@ -704,6 +742,8 @@ func _track_route_progress(waypoint: Vector2, speed: float, delta: float) -> voi
 
 func _choose_destination(navigation_map: RID) -> void:
 	var points := get_node_or_null(points_of_interest_path) if not points_of_interest_path.is_empty() else null
+	var skipped_well := _skip_well_once
+	_skip_well_once = null
 	var options: Array[Dictionary] = []
 	var total_weight := 0.0
 	for activity in [Activity.HOME, Activity.WORK, Activity.SOCIAL, Activity.WANDER]:
@@ -715,8 +755,17 @@ func _choose_destination(navigation_map: RID) -> void:
 			var zone := get_node_or_null(path) as ActivityZone2D if not path.is_empty() else null
 			if zone == null or zone.activity != activity or not zone.allows_resident(self):
 				continue
-			var sample := zone.sample_destination(self, _zone_reservations(zone), null,
-				maxf(arrival_tolerance, 0.5) + 1.0, maxf(arrival_tolerance, 0.5) + 1.0)
+			var well := _work_well(zone)
+			if well != null:
+				var approach := well.approach_position()
+				if well != skipped_well and zone.contains_world_point(approach) and (
+					global_position.distance_to(approach) <= SQUARE_WELL.APPROACH_DISTANCE
+					or _is_destination_valid(approach, navigation_map)
+				):
+					candidates.append({"point": approach, "zone": zone})
+				continue
+			var clearance := maxf(arrival_tolerance, 0.5) + 1.0
+			var sample := zone.sample_destination(self, _zone_reservations(zone), null, clearance, clearance)
 			if not sample.is_empty():
 				candidates.append({"point": sample[0], "zone": zone})
 		# Prefer assigned zones; unavailable assignments retain safe marker fallback.
@@ -834,6 +883,9 @@ func _validated_path_to(point: Vector2, navigation_map: RID) -> PackedVector2Arr
 
 
 func _stop_movement() -> void:
+	var well := _work_well(current_zone) if is_instance_valid(current_zone) else null
+	if well != null:
+		well.release(self)
 	if guard_patrol!=null: guard_patrol.cancel_patrol()
 	if _using_zone:
 		wait_remaining = 0.0
@@ -926,6 +978,46 @@ func _update_zone_activity(delta: float) -> void:
 		_stop_movement()
 		return
 	_advance_local_zone_cycle(delta)
+
+
+func _update_well_visit(well: SQUARE_WELL, delta: float) -> void:
+	var point := well.visit_position(self)
+	if not current_zone.contains_world_point(global_position) or not point.is_finite():
+		_leave_well_visit(well)
+		return
+	var at_crank := point.is_equal_approx(well.work_position())
+	var approach := well.approach_position()
+	if at_crank and not destination.is_equal_approx(point) and global_position.distance_to(approach) > SQUARE_WELL.APPROACH_DISTANCE:
+		# Feed the crank from the same side after a promotion, clear of the outgoing worker.
+		if not has_destination or not destination.is_equal_approx(approach):
+			_set_peaceful_destination(approach)
+		if _advance_navigation(approach, move_speed, delta, SQUARE_WELL.APPROACH_DISTANCE) == NavigationResult.FAILED:
+			_leave_well_visit(well)
+		return
+	var tolerance := SQUARE_WELL.ARRIVAL_DISTANCE if at_crank else SQUARE_WELL.QUEUE_DISTANCE
+	if global_position.distance_to(point) > tolerance:
+		if not has_destination or not destination.is_equal_approx(point):
+			_set_peaceful_destination(point)
+		if _advance_navigation(point, move_speed, delta, tolerance) == NavigationResult.FAILED:
+			_leave_well_visit(well)
+		return
+	has_destination = false
+	velocity = Vector2.ZERO
+	navigation_agent.velocity = Vector2.ZERO
+	if at_crank and not well.work(self, delta):
+		_leave_well_visit(well)
+
+
+func _leave_well_visit(well: SQUARE_WELL) -> void:
+	# Use the normal scheduler on the next tick, excluding the just-finished visit.
+	_stop_movement()
+	_skip_well_once = well
+
+
+func _work_well(zone: ActivityZone2D) -> SQUARE_WELL:
+	if not is_instance_valid(zone) or zone.activity != Activity.WORK or zone.location_path.is_empty():
+		return null
+	return zone.get_node_or_null(zone.location_path) as SQUARE_WELL
 
 
 func _advance_local_zone_cycle(delta: float) -> void:

@@ -1,0 +1,23 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/square_well.gd" id="1_well"]
+[ext_resource type="Texture2D" path="res://assets/sprites/buildings/square_well/body.png" id="2_body"]
+
+[node name="SquareWell" type="Node2D"]
+z_index = 1
+y_sort_enabled = true
+script = ExtResource("1_well")
+
+[node name="Visual" type="Node2D" parent="."]
+
+[node name="Body" type="Sprite2D" parent="Visual"]
+scale = Vector2(0.183333, 0.183333)
+texture_filter = 4
+texture = ExtResource("2_body")
+centered = false
+offset = Vector2(-149, -336)
+
+[node name="Mechanism" type="Node2D" parent="Visual"]
+
+[node name="GroundBucket" type="Node2D" parent="."]
+position = Vector2(-32, -30)

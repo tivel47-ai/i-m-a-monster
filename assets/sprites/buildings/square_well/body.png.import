@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://dheahssp5xkat"
-path="res://.godot/imported/house_peasant_preview.png-c9799977f9d49db31946daed2a6e0126.ctex"
+uid="uid://dmsf7kbc1l0me"
+path="res://.godot/imported/body.png-e94e83ba16db579c2a7ec8c2f47e35ff.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/sprites/buildings/house_peasant_preview.png"
-dest_files=["res://.godot/imported/house_peasant_preview.png-c9799977f9d49db31946daed2a6e0126.ctex"]
+source_file="res://assets/sprites/buildings/square_well/body.png"
+dest_files=["res://.godot/imported/body.png-e94e83ba16db579c2a7ec8c2f47e35ff.ctex"]
 
 [params]
 
@@ -23,7 +23,7 @@ compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
 compress/normal_map=0
 compress/channel_pack=0
-mipmaps/generate=false
+mipmaps/generate=true
 mipmaps/limit=-1
 roughness/mode=0
 roughness/src_normal=""
