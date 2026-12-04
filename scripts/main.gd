@@ -39,9 +39,8 @@ var race_preview: Panel
 var _race_preview_appearances: Array[int] = []
 var race_details: VBoxContainer
 var race_buttons: Dictionary = {}
-var race_mission_label: Label
 var race_back_button: Button
-var start_button: Button
+var race_start_button: Button
 var development_button: Button
 var progression: PROGRESSION
 var development: DEVELOPMENT
@@ -73,7 +72,7 @@ var mission_title: Label
 var mission_description: Label
 var mission_objectives: Label
 var mission_preview: MISSION_PREVIEW
-var choose_race_button: Button
+var mission_start_button: Button
 var developer_mode := false
 var developer_button: Button
 var progress_reset_dialog: AcceptDialog
@@ -116,7 +115,7 @@ func _input(event: InputEvent) -> void:
 		match screen:
 			Screen.SETTINGS: _show(settings_return_screen)
 			Screen.MISSIONS: _mission_back()
-			Screen.RACES: _show(Screen.MISSIONS)
+			Screen.RACES: _show(Screen.MAIN)
 			Screen.DEVELOPMENT: development.request_exit()
 			Screen.GAMEPLAY: _pause()
 			Screen.PAUSE: _resume()
@@ -146,11 +145,11 @@ func _show(next: Screen) -> void:
 		_end_settings_capture()
 		settings.apply_audio()
 		settings_draft = null
-	if next == Screen.MISSIONS and screen not in [Screen.MISSIONS, Screen.RACES] and _mission_view != MissionView.WORLD:
+	if next == Screen.MISSIONS and screen != Screen.MISSIONS and _mission_view != MissionView.WORLD:
 		_show_mission_world()
 	var returning_from_development := screen == Screen.DEVELOPMENT and next == Screen.RACES
-	if screen != Screen.RACES and next == Screen.RACES and CATALOG.MISSIONS.has(selected_mission):
-		if selected_race == "zombie":
+	if screen != Screen.RACES and next == Screen.RACES:
+		if selected_race == "zombie" and (returning_from_development or _race_preview_appearances.is_empty()):
 			_roll_race_preview_appearances()
 		_update_preview()
 	screen = next
@@ -170,7 +169,7 @@ func _show(next: Screen) -> void:
 			preferred_button = _mission_focus_button()
 		elif returning_from_development:
 			preferred_button = development_button
-		elif screen == Screen.RACES and selected_race.is_empty():
+		elif screen == Screen.RACES:
 			preferred_button = race_back_button
 		_focus_page(screen, preferred_button)
 
@@ -286,8 +285,7 @@ func _build_ui() -> void:
 	logo.accessibility_name = "I’m a Monster"
 	logo.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	main.add_child(logo)
-	_style_main_button(_button(main, "Начать игру", func():
-		if screen == Screen.MAIN: _show(Screen.MISSIONS)))
+	_style_main_button(_button(main, "Начать игру", _open_race_selection))
 	_style_main_button(_button(main, "Настройки", func():
 		if screen == Screen.MAIN: _open_settings(Screen.MAIN)))
 	_style_main_button(_button(main, "Сбросить прогресс", _open_progress_reset))
@@ -400,10 +398,10 @@ func _build_mission_page() -> void:
 	mission_objectives = _text(mission_details, "")
 	mission_details.hide()
 
-	choose_race_button = _button(footer, "Выбрать расу", _open_race_selection)
-	choose_race_button.custom_minimum_size = Vector2(210, 48)
-	choose_race_button.size_flags_vertical = Control.SIZE_SHRINK_END
-	_style_mission_button(choose_race_button, true)
+	mission_start_button = _button(footer, "Начать миссию", _start_selected_mission)
+	mission_start_button.custom_minimum_size = Vector2(210, 48)
+	mission_start_button.size_flags_vertical = Control.SIZE_SHRINK_END
+	_style_mission_button(mission_start_button, true)
 	_update_mission_page()
 
 func _style_mission_button(button: Button, emphasized: bool) -> void:
@@ -427,10 +425,10 @@ func _build_race_page() -> void:
 	var races := VBoxContainer.new()
 	races.add_theme_constant_override("separation", 4)
 	page.add_child(races)
-	race_mission_label = _text(races, "", DARK_THEME.TITLE_SIZE, DARK_THEME.HEADING)
-	race_mission_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	race_mission_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	race_mission_label.custom_minimum_size.y = 44
+	var race_heading := _text(races, "Выбор расы", DARK_THEME.TITLE_SIZE, DARK_THEME.HEADING)
+	race_heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	race_heading.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	race_heading.custom_minimum_size.y = 44
 	var divider := ColorRect.new()
 	divider.color = Color("52252e")
 	divider.custom_minimum_size.y = 1
@@ -446,18 +444,23 @@ func _build_race_page() -> void:
 	list_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	list_panel.size_flags_stretch_ratio = 2.0
 	race_columns.add_child(list_panel)
-	var race_left := VBoxContainer.new()
-	race_left.add_theme_constant_override("separation", 16)
-	list_panel.add_child(race_left)
-	_text(race_left, "Выбор расы", DARK_THEME.TITLE_SIZE, DARK_THEME.HEADING)
 	var race_scroll := ScrollContainer.new()
 	race_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	race_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	race_left.add_child(race_scroll)
+	list_panel.add_child(race_scroll)
 	race_list = VBoxContainer.new()
 	race_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	race_list.add_theme_constant_override("separation", 8)
 	race_scroll.add_child(race_list)
+	for definition in CATALOG.MISSIONS.values():
+		for race_id in definition.races:
+			if race_buttons.has(race_id):
+				continue
+			var item := _button(race_list, CATALOG.RACES[race_id].name, _select_race.bind(race_id))
+			item.custom_minimum_size = Vector2(0, 54)
+			item.add_theme_font_size_override("font_size", DARK_THEME.SECTION_SIZE)
+			item.toggle_mode = true
+			race_buttons[race_id] = item
 	race_preview = Panel.new()
 	race_preview.add_theme_stylebox_override("panel", DARK_THEME.surface(Color("140f13"), DARK_THEME.EDGE, 0, 0))
 	race_preview.custom_minimum_size.x = 240
@@ -484,14 +487,14 @@ func _build_race_page() -> void:
 	var race_footer := HBoxContainer.new()
 	race_footer.add_theme_constant_override("separation", 24)
 	footer_panel.add_child(race_footer)
-	race_back_button = _button(race_footer, "Назад", func(): _show(Screen.MISSIONS))
+	race_back_button = _button(race_footer, "Назад", func(): _show(Screen.MAIN))
 	development_button = _button(race_footer, "Развитие", _open_development)
 	development_button.disabled = true
-	start_button = _button(race_footer, "Начать миссию", _start_mission)
-	start_button.disabled = true
-	start_button.add_theme_stylebox_override("normal", DARK_THEME.surface(Color("391820"), DARK_THEME.ACCENT, 8))
-	start_button.add_theme_stylebox_override("hover", DARK_THEME.surface(Color("47202a"), Color("c75a6a"), 8))
-	for button in [race_back_button, development_button, start_button]:
+	race_start_button = _button(race_footer, "Начать", _open_mission_selection)
+	race_start_button.disabled = true
+	race_start_button.add_theme_stylebox_override("normal", DARK_THEME.surface(Color("391820"), DARK_THEME.ACCENT, 8))
+	race_start_button.add_theme_stylebox_override("hover", DARK_THEME.surface(Color("47202a"), Color("c75a6a"), 8))
+	for button in [race_back_button, development_button, race_start_button]:
 		button.custom_minimum_size = Vector2(0, 48)
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		button.add_theme_font_size_override("font_size", DARK_THEME.SECTION_SIZE)
@@ -840,6 +843,7 @@ func _confirm_progress_reset() -> void:
 	progress_reset_dialog.hide()
 	developer_mode = false
 	_update_developer_button()
+	selected_race = ""
 	_show_mission_world()
 	mission_world_map.reset_camera()
 	result_text.text = ""
@@ -847,7 +851,7 @@ func _confirm_progress_reset() -> void:
 	development.draft = null
 	development_button.disabled = true
 	development_button.tooltip_text = ""
-	start_button.disabled = true
+	race_start_button.disabled = true
 	_focus_page(Screen.MAIN, null)
 
 func _clear_children(parent: Node) -> void:
@@ -860,7 +864,6 @@ func _select_mission(id: String) -> void:
 		return
 	if selected_mission == id:
 		return
-	selected_race = ""
 	selected_mission = id
 	var definition: Dictionary = CATALOG.MISSIONS[id]
 	mission_description.text = definition.description
@@ -894,11 +897,11 @@ func _finish_world_mission_reveal() -> void:
 	if _mission_view == MissionView.REVEAL:
 		_mission_view = MissionView.DETAILS
 		_update_mission_page()
-		_focus_page(Screen.MISSIONS, choose_race_button)
+		_focus_page(Screen.MISSIONS, mission_start_button)
 
 func _mission_back() -> void:
 	if _mission_view == MissionView.WORLD:
-		_show(Screen.MAIN)
+		_show(Screen.RACES)
 		return
 	if _mission_view != MissionView.DETAILS or not mission_world_map.is_approached():
 		_show_mission_world()
@@ -920,7 +923,6 @@ func _show_mission_world() -> void:
 		_mission_transition.kill()
 	_mission_transition = null
 	selected_mission = ""
-	selected_race = ""
 	mission_preview.hide()
 	mission_preview.modulate.a = 1.0
 	mission_preview.clear_mission()
@@ -932,7 +934,7 @@ func _show_mission_world() -> void:
 
 func _mission_focus_button() -> Button:
 	if _mission_view == MissionView.DETAILS:
-		return choose_race_button
+		return mission_start_button
 	var marker := mission_world_map.marker_button("mission_1")
 	return marker if marker != null and marker.visible else mission_back_button
 
@@ -946,24 +948,22 @@ func _update_mission_page() -> void:
 	mission_back_button.visible = showing_world or showing_details
 	mission_back_button.text = "К карте" if showing_details else "Назад"
 	mission_details.visible = showing_details
-	choose_race_button.visible = showing_details
-	choose_race_button.disabled = not showing_details
+	mission_start_button.visible = showing_details
+	mission_start_button.disabled = not showing_details or not CATALOG.MISSIONS[selected_mission].races.has(selected_race)
 
 func _open_race_selection() -> void:
-	if screen != Screen.MISSIONS or _mission_view != MissionView.DETAILS: return
+	if screen != Screen.MAIN: return
 	selected_race = ""
-	_clear_children(race_list)
-	race_buttons.clear()
-	for race_id in CATALOG.MISSIONS[selected_mission].races:
-		var item := _button(race_list, CATALOG.RACES[race_id].name, _select_race.bind(race_id))
-		item.custom_minimum_size = Vector2(0, 54)
-		item.add_theme_font_size_override("font_size", DARK_THEME.SECTION_SIZE)
-		item.toggle_mode = true
-		race_buttons[race_id] = item
+	if _mission_view != MissionView.WORLD:
+		_show_mission_world()
 	_show(Screen.RACES)
 
+func _open_mission_selection() -> void:
+	if screen == Screen.RACES and race_buttons.has(selected_race):
+		_show(Screen.MISSIONS)
+
 func _select_race(id: String) -> void:
-	if screen != Screen.RACES or not CATALOG.MISSIONS[selected_mission].races.has(id): return
+	if screen != Screen.RACES or not race_buttons.has(id): return
 	if id == "zombie" and selected_race != id:
 		_roll_race_preview_appearances()
 	selected_race = id
@@ -985,16 +985,13 @@ func _roll_race_preview_appearances() -> void:
 func _update_preview() -> void:
 	_clear_children(race_preview)
 	_clear_children(race_details)
-	race_mission_label.text = CATALOG.MISSIONS[selected_mission].name
 	for race_id in race_buttons:
 		race_buttons[race_id].set_pressed_no_signal(race_id == selected_race)
-	start_button.disabled = not CATALOG.RACES.has(selected_race)
-	var mission_definition: Dictionary = CATALOG.MISSIONS[selected_mission]
-	var has_progression: bool = mission_definition.get("zombie_progression", false)
+	race_start_button.disabled = not race_buttons.has(selected_race)
 	var unlocked: bool = selected_race == "zombie" and (developer_mode or progression.state.initial_unlocked)
-	development_button.disabled = start_button.disabled or not has_progression or not unlocked
-	development_button.tooltip_text = 'Чтобы разблокировать развитие, необходим ресурс "Заражение"' if selected_race == "zombie" and has_progression and not unlocked else ""
-	if start_button.disabled:
+	development_button.disabled = race_start_button.disabled or not unlocked
+	development_button.tooltip_text = 'Чтобы разблокировать развитие, необходим ресурс "Заражение"' if selected_race == "zombie" and not unlocked else ""
+	if race_start_button.disabled:
 		return
 	var race: Dictionary = CATALOG.RACES[selected_race]
 	if race.has("preview"):
@@ -1045,8 +1042,12 @@ func _update_developer_button() -> void:
 	else:
 		developer_button.remove_theme_stylebox_override("normal")
 
+func _start_selected_mission() -> void:
+	if screen == Screen.MISSIONS and _mission_view == MissionView.DETAILS:
+		_start_mission()
+
 func _start_mission() -> void:
-	if screen != Screen.RACES or not CATALOG.MISSIONS.has(selected_mission): return
+	if is_instance_valid(mission) or not CATALOG.MISSIONS.has(selected_mission): return
 	if not CATALOG.MISSIONS[selected_mission].races.has(selected_race): return
 	# Single loading point for all mission scenes. Current content supports Zombie.
 	var packed := load(CATALOG.MISSIONS[selected_mission].scene) as PackedScene
@@ -1086,7 +1087,6 @@ func _resume() -> void:
 func _restart_mission() -> void:
 	if screen != Screen.PAUSE: return
 	_dispose_mission()
-	_show(Screen.RACES)
 	_start_mission()
 
 func _finish_mission() -> void:

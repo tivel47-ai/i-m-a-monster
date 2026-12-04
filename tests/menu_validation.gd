@@ -87,9 +87,9 @@ func pointer_click_at(point: Vector2) -> void:
 
 func launch() -> void:
 	click("Начать игру")
-	select_mission(0)
-	click("Выбрать расу")
 	click("Зомби")
+	click("Начать")
+	select_mission(0)
 	click("Начать миссию")
 	await frames(5)
 
@@ -107,21 +107,76 @@ func run() -> void:
 	click("Настройки")
 	esc()
 	check(app.screen == app.Screen.MAIN, "Settings Esc returns to main")
-	click("Начать игру")
+	pointer_click("Начать игру")
+	check(app.screen == app.Screen.RACES and app.selected_mission.is_empty() and app.mission == null,
+		"Start Game opens race selection before choosing a mission")
 	esc()
-	check(app.screen == app.Screen.MAIN, "Mission selection Esc returns to main")
+	check(app.screen == app.Screen.MAIN, "Race selection Esc returns to main")
 	click("Начать игру")
+	click("Назад")
+	check(app.screen == app.Screen.MAIN, "Race selection Back returns to main")
+	app.developer_mode = true
+	click("Начать игру")
+	check(app.selected_race.is_empty() and not app.race_buttons.zombie.button_pressed
+		and app.race_start_button.disabled and app.development_button.disabled
+		and app.race_preview.get_child_count() == 0 and app.race_details.get_child_count() == 0,
+		"Race selection opens empty with no enabled race actions even in developer mode")
+	click("Начать")
+	check(app.screen == app.Screen.RACES and app.mission == null, "Cannot open the atlas without choosing a race")
+	await frames()
+	check(root.gui_get_focus_owner() == app.race_back_button, "Initial focus stays off the race list")
+	pointer_click("Зомби")
+	check(not app.race_start_button.disabled and not app.development_button.disabled and app.mission == null,
+		"Race selection enables its actions without launching")
+	await frames()
+	check(app.race_list.get_global_rect().end.x < app.race_preview.get_global_rect().position.x and app.race_preview.get_global_rect().end.x < app.race_details.get_global_rect().position.x, "Race list, appearance and details form three columns")
+	check(app.race_buttons.zombie.button_pressed, "Selected race is highlighted")
+	check(app.race_preview.find_children("*", "MeshInstance2D", true, false).size() == 3 and get_nodes_in_group("player_units").is_empty(), "Race preview shows three ordinary zombie portraits without running units")
+	var details := ""
+	for label in app.race_details.find_children("*", "Label", true, false): details += label.text
+	check("Зомби" in details and "Сильные стороны" in details and "Слабые стороны" in details, "Description and strengths/weaknesses appear on the right")
+	check(app.race_back_button.position.x < app.race_start_button.position.x and app.race_back_button.global_position.y == app.race_start_button.global_position.y, "Back and Start occupy left and right ends of footer")
+	click("Зомби")
+	check(app.race_preview.find_children("*", "MeshInstance2D", true, false).size() == 3, "Repeated selection replaces the preview without duplicates")
+	click("Развитие")
+	check(app.screen == app.Screen.DEVELOPMENT and app.selected_mission.is_empty(), "Development opens before choosing a mission")
+	esc()
+	await frames()
+	check(app.screen == app.Screen.RACES and app.race_buttons.zombie.button_pressed and not app.race_start_button.disabled
+		and app.race_preview.find_children("*", "MeshInstance2D", true, false).size() == 3
+		and app.race_details.get_child_count() > 0, "Returning from Development restores the selected race and its content")
+	app.developer_mode = false
+	click("Назад")
+	click("Начать игру")
+	check(app.selected_race.is_empty() and not app.race_buttons.zombie.button_pressed
+		and app.race_start_button.disabled and app.development_button.disabled
+		and app.race_preview.get_child_count() == 0 and app.race_details.get_child_count() == 0,
+		"Opening race selection from main again clears the previous choice")
+	click("Зомби")
+	await frames()
+	pointer_click("Начать")
+	check(app.screen == app.Screen.MISSIONS and app.selected_race == "zombie" and app.mission == null,
+		"Start on the race screen opens the atlas with the selected race")
+	await frames()
+	pointer_click("Назад")
+	check(app.screen == app.Screen.RACES and app.race_buttons.zombie.button_pressed,
+		"Atlas Back returns to the selected race")
+	click("Начать")
+	esc()
+	check(app.screen == app.Screen.RACES and app.race_buttons.zombie.button_pressed and not app.race_start_button.disabled,
+		"Atlas Esc returns to the selected race with its actions available")
+	click("Начать")
 	await frames()
 	var page: Control = app.pages[app.Screen.MISSIONS]
 	var world: Control = app.mission_world_map
-	check(app.choose_race_button.disabled and not app.mission_details.visible, "Details and Choose Race are unavailable before mission selection")
+	check(app.mission_start_button.disabled and not app.mission_details.visible, "Details and Start Mission are unavailable before mission selection")
 	check(world.get_global_rect() == page.get_global_rect() and page.size == root.get_visible_rect().size
 		and not app.mission_preview.visible and not app.mission_preview.map_rect.has_area(),
 		"Atlas fills the viewport before any mission preview is loaded")
 	check(world.marker_button("mission_1").visible and world.marker_button("village") == null
 		and app.test_map_button.visible, "Only the campaign mission has a world marker")
-	app._open_race_selection()
-	check(app.screen == app.Screen.MISSIONS, "Cannot advance without selecting mission")
+	click("Начать миссию")
+	check(app.screen == app.Screen.MISSIONS and app.mission == null, "Cannot launch without selecting a mission")
 	var atlas: Texture2D = world.REGIONS[0].texture
 	var atlas_frame: Rect2 = world.REGIONS[0].frame
 	var viewport_rect := Rect2(Vector2.ZERO, world.size)
@@ -166,7 +221,7 @@ func run() -> void:
 	await frames()
 	check(app.screen == app.Screen.MISSIONS and app._mission_view == app.MissionView.WORLD
 		and world.camera_center.is_equal_approx(departure)
-		and is_equal_approx(world.camera_zoom, departure_zoom) and not app.mission_preview.visible,
+		and is_equal_approx(world.camera_zoom, departure_zoom) and not app.mission_preview.visible and app.selected_race == "zombie",
 		"Esc interrupts travel and restores the browsing view")
 	pointer_click("Миссия №1")
 	for i in range(90):
@@ -176,9 +231,9 @@ func run() -> void:
 		and world.REGIONS[0].texture == atlas and world.camera_zoom >= world.APPROACH_ZOOM - 0.0001
 		and app.mission_preview.visible,
 		"Camera arrives over the settlement on the same atlas before reveal")
-	check(app.choose_race_button.disabled and not app.mission_details.visible, "Details remain hidden during the fog reveal")
-	app._open_race_selection()
-	check(app.screen == app.Screen.MISSIONS, "Cannot advance during the reveal")
+	check(app.mission_start_button.disabled and not app.mission_details.visible, "Details remain hidden during the fog reveal")
+	click("Начать миссию")
+	check(app.screen == app.Screen.MISSIONS and app.mission == null, "Cannot launch during the reveal")
 	var map_image: Texture2D = app.mission_preview.preview_texture
 	check(map_image != null and map_image.resource_path == "res://assets/maps/mission_01_preview.png"
 		and app.mission_preview.map_rect == Rect2(Vector2.ZERO, map_image.get_size())
@@ -192,73 +247,40 @@ func run() -> void:
 		"The existing fog advances through an intermediate reveal")
 	await frames(65)
 	check(app.mission_preview.reveal_progress == 1.0 and app.mission_details.visible
-		and not app.choose_race_button.disabled and app.mission_title.text == "Миссия №1",
-		"Mission 1 reveals before enabling its details and Choose Race")
+		and not app.mission_start_button.disabled and app.mission_title.text == "Миссия №1"
+		and app.selected_race == "zombie" and root.gui_get_focus_owner() == app.mission_start_button,
+		"Mission 1 reveals before enabling and focusing Start Mission with the selected race")
 	check(app.mission_details.get_global_rect().position.y > page.size.y * 0.75
-		and app.choose_race_button.get_global_rect().position.x > page.size.x * 0.5,
-		"Description and objective stay at the bottom with Choose Race on the right")
-	app.developer_mode = true
-	click("Выбрать расу")
-	check(app.screen == app.Screen.RACES, "Choose Race explicitly opens race selection")
-	check(app.selected_race.is_empty() and not app.race_buttons.zombie.button_pressed
-		and app.start_button.disabled and app.development_button.disabled
-		and app.race_preview.get_child_count() == 0 and app.race_details.get_child_count() == 0,
-		"Mission 1 opens with no selection, race content or race actions even in developer mode")
-	app._start_mission()
-	check(app.screen == app.Screen.RACES and app.mission == null, "Race screen cannot launch before selecting race")
-	await frames()
-	check(root.gui_get_focus_owner() == app.race_back_button, "Initial focus stays off the race list")
-	pointer_click("Зомби")
-	check(not app.start_button.disabled and not app.development_button.disabled and app.mission == null,
-		"Race selection enables its actions without launching")
-	await frames()
-	check(app.race_list.get_global_rect().end.x < app.race_preview.get_global_rect().position.x and app.race_preview.get_global_rect().end.x < app.race_details.get_global_rect().position.x, "Race list, appearance and details form three columns")
-	check(app.race_buttons.zombie.button_pressed, "Selected race is highlighted")
-	check(app.race_preview.find_children("*", "MeshInstance2D", true, false).size() == 3 and get_nodes_in_group("player_units").is_empty(), "Race preview shows three ordinary zombie portraits without running units")
-	var details := ""
-	for label in app.race_details.find_children("*", "Label", true, false): details += label.text
-	check("Зомби" in details and "Сильные стороны" in details and "Слабые стороны" in details, "Description and strengths/weaknesses appear on the right")
-	check(app.race_back_button.position.x < app.start_button.position.x and app.race_back_button.global_position.y == app.start_button.global_position.y, "Back and Start occupy left and right ends of footer")
-	click("Зомби")
-	check(app.race_preview.find_children("*", "MeshInstance2D", true, false).size() == 3, "Repeated selection replaces the preview without duplicates")
-	click("Развитие")
-	check(app.screen == app.Screen.DEVELOPMENT, "Development opens for the selected race")
-	esc()
-	await frames()
-	check(app.screen == app.Screen.RACES and app.race_buttons.zombie.button_pressed and not app.start_button.disabled
-		and app.race_preview.find_children("*", "MeshInstance2D", true, false).size() == 3
-		and app.race_details.get_child_count() > 0, "Returning from Development restores the selected race and its content")
-	app.developer_mode = false
-	click("Назад")
-	check(app.screen == app.Screen.MISSIONS and app.selected_mission == "mission_1", "Race Back preserves the mission")
-	click("Выбрать расу")
-	check(app.selected_race.is_empty() and not app.race_buttons.zombie.button_pressed
-		and app.start_button.disabled and app.development_button.disabled
-		and app.race_preview.get_child_count() == 0 and app.race_details.get_child_count() == 0,
-		"Reopening race selection for the same mission clears the previous race and its content")
-	esc()
-	await frames()
-	check(app.selected_mission == "mission_1" and app.mission_preview.reveal_progress == 1.0 and app.mission_details.visible,
-		"Returning from the race screen retains the revealed mission")
+		and app.mission_start_button.get_global_rect().position.x > page.size.x * 0.5,
+		"Description and objective stay at the bottom with Start Mission on the right")
 	pointer_click("К карте")
 	await frames(78)
 	check(app._mission_view == app.MissionView.WORLD and app.selected_mission.is_empty()
-		and world.camera_center.is_equal_approx(departure) and is_equal_approx(world.camera_zoom, departure_zoom),
-		"Returning from the revealed mission restores the original atlas view")
+		and world.camera_center.is_equal_approx(departure) and is_equal_approx(world.camera_zoom, departure_zoom)
+		and app.selected_race == "zombie", "Returning to the atlas restores the view and keeps the selected race")
 	pointer_click("Тестовая карта")
 	check(app.selected_mission == "village" and app.mission_preview.visible
 		and app.mission_preview.preview_texture == null and not app.mission_preview.shapes.is_empty()
 		and get_nodes_in_group("player_units").is_empty(), "The separate test map still previews its geometry without gameplay")
 	if "--mission-selection-only" in OS.get_cmdline_user_args():
+		click("К карте")
+		pointer_click("Миссия №1")
+		for i in range(180):
+			if app._mission_view == app.MissionView.DETAILS: break
+			await frames(1)
+		pointer_click("Начать миссию")
+		await frames(5)
+		check(app.screen == app.Screen.GAMEPLAY and app.mission != null
+			and app.mission.get_meta("race_id") == "zombie" and app.selected_mission == "mission_1",
+			"Start Mission launches Mission 1 with the selected race")
 		app._show(app.Screen.RESULTS)
 		click("К выбору миссии")
 		check(app.screen == app.Screen.MISSIONS and app._mission_view == app.MissionView.WORLD
-			and not app.mission_preview.visible, "Returning from results opens the atlas")
+			and not app.mission_preview.visible and app.selected_race == "zombie" and app.mission == null,
+			"Returning from results opens the atlas and keeps the selected race")
 		print("Mission selection validation failures: ", failures)
 		quit(1 if failures else 0)
 		return
-	click("Выбрать расу")
-	click("Зомби")
 	click("Начать миссию")
 	var first: Node = app.mission
 	app._start_mission()
@@ -322,7 +344,6 @@ func run() -> void:
 	await frames()
 	check(app.screen == app.Screen.MISSIONS and not paused, "Results returns to mission selection")
 	select_mission(0)
-	click("Выбрать расу")
 	click("Начать миссию")
 	await frames(5)
 	for zombie in get_nodes_in_group("player_units"): zombie._die()
@@ -338,10 +359,10 @@ func run() -> void:
 	await frames()
 	check(not paused and app.mission == null, "Voluntary exit cleans up without results")
 	click("Начать игру")
-	select_mission(1)
-	check(app.selected_mission == "mission_1" and app.selected_race == "", "Changing missions resets the selected race")
-	click("Выбрать расу")
 	click("Зомби")
+	click("Начать")
+	select_mission(1)
+	check(app.selected_mission == "mission_1" and app.selected_race == "zombie", "Changing missions keeps the selected race")
 	click("Начать миссию")
 	await frames(5)
 	check(app.mission.total_residents == 44 and get_nodes_in_group("player_units").is_empty(), "Mission 1 launches through the shared menu loader without zombies")

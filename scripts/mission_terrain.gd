@@ -5,6 +5,7 @@ const WIND := preload("res://scripts/mission_terrain_wind.gdshader")
 const BOUNDARY_FOG := preload("res://scripts/mission_boundary_fog.gdshader")
 const TERRAIN_DISTANCE := preload("res://scripts/mission_terrain_distance.gd")
 const VILLAGE_LIFE := preload("res://scripts/mission_village_life.gd")
+const FIELD_CROPS := preload("res://scripts/mission_field_crops.gd")
 const MEADOW := preload("res://assets/maps/mission_01/meadow.png")
 const DIRT := preload("res://assets/maps/mission_01/dirt.png")
 const ROAD_ARTWORK := preload("res://assets/maps/mission_01/road_artwork.png")
@@ -67,6 +68,7 @@ var _water: ShaderMaterial
 var _grass_wind: ShaderMaterial
 var _tree_wind: ShaderMaterial
 var _bush_wind: ShaderMaterial
+var _wheat_wind: ShaderMaterial
 var _boundary_fog: ShaderMaterial
 var _edge_fade: GradientTexture2D
 var _tree_shadow: GradientTexture2D
@@ -148,6 +150,7 @@ func _process(delta: float) -> void:
 	_grass_wind.set_shader_parameter("motion_time", _motion_time)
 	_tree_wind.set_shader_parameter("motion_time", _motion_time)
 	_bush_wind.set_shader_parameter("motion_time", _motion_time)
+	_wheat_wind.set_shader_parameter("motion_time", _motion_time)
 	_boundary_fog.set_shader_parameter("motion_time", _motion_time)
 
 
@@ -297,13 +300,23 @@ func _extend_to_map_edge(points: PackedVector2Array, bounds: Rect2, axis: int, t
 
 
 func _add_fields(environment: Node2D) -> void:
+	# The shared wind deforms the tips of the wheat sprites in atlas pixels.
+	_wheat_wind = _wind(7.0, 62.0)
+	var crops := Node2D.new()
+	crops.name = &"FieldCrops"
+	crops.y_sort_enabled = true
+	crops.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	get_parent().get_node("VillageLifeProps").add_child(crops)
 	for plot in environment.get_children():
 		if not plot.is_in_group("simulation_fields"):
 			continue
 		var furrows := _surface(Kind.FIELD, DIRT, Vector2(145, 145))
-		var axis := Vector2.RIGHT if plot.name in [&"Garden0", &"WestField", &"SouthField"] else Vector2.DOWN
+		var axis := Vector2.RIGHT if plot.name in [&"Garden0", &"WestField"] else Vector2.DOWN
 		furrows.set_shader_parameter("pattern_axis", axis)
 		var points := _outline(plot)
+		var origin := FIELD_CROPS.add_plot(crops, plot.name, global_transform * points, axis, _wheat_wind)
+		furrows.set_shader_parameter("pattern_origin", origin)
+		furrows.set_shader_parameter("furrow_spacing", FIELD_CROPS.row_spacing(plot.name))
 		_feather(points, furrows, 7.0)
 		_fill(plot.name, points, furrows)
 		_exclude(points)

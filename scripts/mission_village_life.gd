@@ -172,12 +172,8 @@ func build(ground: Polygon2D, props: Node2D, roads: Node2D, environment: Node2D,
 			var point: Vector2 = specification[1]
 			var anchor := ground.to_local(mission.to_global(point))
 			_place_prop(specification[0], anchor, zone, is_clear)
-	# These smaller pieces are deliberately inside their authorised plot or on the well apron.
-	for specification: Array in [[Prop.WATTLE, Vector2(513, 498)], [Prop.TRELLIS, Vector2(545, 499)],
-			[Prop.TRELLIS, Vector2(1068, 1114)], [Prop.WATTLE, Vector2(751, 1141)],
-			[Prop.TRELLIS, Vector2(776, 1128)], [Prop.TUBS, Vector2(1461, 884)]]:
-		var point: Vector2 = specification[1]
-		_place_prop(specification[0], ground.to_local(mission.to_global(point)), "PlotOrWell", _clear_of_solids)
+	_place_prop(Prop.TUBS, ground.to_local(mission.to_global(Vector2(1461, 884))),
+		"PlotOrWell", _clear_of_solids)
 	return _reserved
 
 

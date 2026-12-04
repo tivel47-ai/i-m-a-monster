@@ -30,15 +30,13 @@ func _preview_appearances() -> Array:
 		func(actor): return actor.appearance)
 
 
-func check_race_preview(mission_id := "village") -> void:
-	app._show(app.Screen.MISSIONS)
-	app._select_mission(mission_id)
+func check_race_preview() -> void:
 	ART._appearance_rng.seed = 490
 	var opening_appearance: int = ART.random_appearance()
 	ART._appearance_rng.seed = 490
 	app._open_race_selection()
-	check(_preview_appearances().size() == 3 and app.start_button.disabled,
-		"The only available race has a preview before confirming it for launch")
+	check(_preview_appearances().is_empty() and app.race_start_button.disabled,
+		"The race preview stays empty until the player chooses a race")
 	app._select_race("zombie")
 	var race_labels: Array[Node] = app.race_details.find_children("*", "Label", true, false)
 	check(race_labels.any(func(label): return "всей орде" in label.text)
@@ -51,9 +49,10 @@ func check_race_preview(mission_id := "village") -> void:
 		"Foreground uses the random appearance chosen on entry")
 	app._select_race("zombie")
 	check(_preview_appearances() == cast, "Re-selecting the race keeps this visit's appearances")
-	app._show(app.Screen.MISSIONS)
+	app._show(app.Screen.MAIN)
 	ART._appearance_rng.seed = 490 # Force the previous roll to verify repeat avoidance.
 	app._open_race_selection()
+	app._select_race("zombie")
 	var previews: Array[Node] = app.race_preview.find_children("*", "MeshInstance2D", true, false)
 	var preview := previews.back() as ZOMBIE_PREVIEW
 	check(preview.appearance != opening_appearance, "Reopening picks a different foreground appearance even if the roll repeats")
@@ -100,7 +99,9 @@ func run() -> void:
 	root.add_child(app)
 	await frames()
 	check_race_preview()
-	app._start_mission()
+	app._open_mission_selection()
+	app._select_mission("village")
+	app._start_selected_mission()
 	await frames()
 	var first: Node = app.mission
 	var hud: Control = first.mission_hud
@@ -136,9 +137,7 @@ func check_monster_roster() -> void:
 	app._dispose_mission()
 	app._show(app.Screen.MISSIONS)
 	app._select_mission("mission_1")
-	app._open_race_selection()
-	app._select_race("zombie")
-	app._start_mission()
+	app._start_selected_mission()
 	await frames()
 	var mission: Node = app.mission
 	var hud: Control = mission.mission_hud
