@@ -6,6 +6,7 @@ const MENU_AUDIO = preload("res://scripts/audio/menu_audio.gd")
 const CATALOG = preload("res://scripts/mission_catalog.gd")
 const SETTINGS = preload("res://scripts/game_settings.gd")
 const MISSION_PREVIEW = preload("res://scripts/mission_preview.gd")
+const MISSION_WORLD_MAP = preload("res://scripts/mission_world_map.gd")
 const DARK_THEME = preload("res://scripts/dark_fantasy_theme.gd")
 const PROGRESSION = preload("res://scripts/zombie_progression.gd")
 const DEVELOPMENT = preload("res://scripts/zombie_development.gd")
@@ -22,6 +23,7 @@ const RESET_MESSAGE_WIDTH := 580
 const RESET_BUTTON_HEIGHT := 44
 const RESET_WARNING := "Будут сброшены результаты миссий, статистика, развитие, назначения способностей и ресурсы. Это действие необратимо.\n\nУдерживайте «Подтвердить» левой кнопкой мыши 2 секунды."
 enum Screen { MAIN, SETTINGS, MISSIONS, RACES, GAMEPLAY, PAUSE, CONFIRM_LEAVE, RESULTS, DEVELOPMENT, ATTEMPT_SUMMARY }
+enum MissionView { WORLD, APPROACH, REVEAL, DETAILS, RETURN }
 var screen: Screen = Screen.MAIN
 var selected_mission := ""
 var selected_race := ""
@@ -61,12 +63,16 @@ var settings_speed_label: Label
 var settings_audio_sliders: Dictionary[StringName, HSlider] = {}
 var settings_audio_values: Dictionary[StringName, Label] = {}
 var settings_return_screen: Screen = Screen.MAIN
-var mission_menu: MenuButton
+var mission_world_map: MISSION_WORLD_MAP
+var mission_back_button: Button
+var test_map_button: Button
+var _mission_view := MissionView.WORLD
+var _mission_transition: Tween
 var mission_details: VBoxContainer
 var mission_title: Label
 var mission_description: Label
 var mission_objectives: Label
-var mission_preview: Control
+var mission_preview: MISSION_PREVIEW
 var choose_race_button: Button
 var developer_mode := false
 var developer_button: Button
@@ -109,11 +115,7 @@ func _input(event: InputEvent) -> void:
 				return
 		match screen:
 			Screen.SETTINGS: _show(settings_return_screen)
-			Screen.MISSIONS:
-				if mission_menu.get_popup().visible:
-					mission_menu.get_popup().hide()
-				else:
-					_show(Screen.MAIN)
+			Screen.MISSIONS: _mission_back()
 			Screen.RACES: _show(Screen.MISSIONS)
 			Screen.DEVELOPMENT: development.request_exit()
 			Screen.GAMEPLAY: _pause()
@@ -144,8 +146,8 @@ func _show(next: Screen) -> void:
 		_end_settings_capture()
 		settings.apply_audio()
 		settings_draft = null
-	if screen == Screen.MISSIONS and next != Screen.MISSIONS:
-		mission_menu.get_popup().hide()
+	if next == Screen.MISSIONS and screen not in [Screen.MISSIONS, Screen.RACES] and _mission_view != MissionView.WORLD:
+		_show_mission_world()
 	var returning_from_development := screen == Screen.DEVELOPMENT and next == Screen.RACES
 	if screen != Screen.RACES and next == Screen.RACES and CATALOG.MISSIONS.has(selected_mission):
 		if selected_race == "zombie":
@@ -164,7 +166,8 @@ func _show(next: Screen) -> void:
 		if screen == Screen.DEVELOPMENT:
 			preferred_button = development.back_button
 		elif screen == Screen.MISSIONS:
-			preferred_button = mission_menu
+			mission_world_map.camera_speed = settings.camera_speed
+			preferred_button = _mission_focus_button()
 		elif returning_from_development:
 			preferred_button = development_button
 		elif screen == Screen.RACES and selected_race.is_empty():
@@ -178,7 +181,7 @@ func _focus_page(page: Screen, preferred_button: Button) -> void:
 	# Wait for container layout before focus tries to reveal the first button.
 	await get_tree().process_frame
 	if screen == page:
-		if is_instance_valid(preferred_button):
+		if is_instance_valid(preferred_button) and preferred_button.is_visible_in_tree() and not preferred_button.disabled:
 			preferred_button.grab_focus()
 		else:
 			var buttons: Array[Node] = pages[page].find_children("*", "Button", true, false)
@@ -338,60 +341,55 @@ func _build_mission_page() -> void:
 	ui.add_child(page)
 	page.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	pages[Screen.MISSIONS] = page
+	mission_world_map = MISSION_WORLD_MAP.new()
+	page.add_child(mission_world_map)
+	mission_world_map.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	mission_world_map.mission_requested.connect(_travel_to_world_mission)
+
 	mission_preview = MISSION_PREVIEW.new()
 	mission_preview.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	page.add_child(mission_preview)
 	mission_preview.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	mission_preview.reveal_finished.connect(_finish_world_mission_reveal)
+	mission_preview.hide()
 
 	var margin := MarginContainer.new()
+	margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	page.add_child(margin)
 	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	for side in ["left", "top", "right", "bottom"]:
 		margin.add_theme_constant_override("margin_" + side, 20)
 	var layout := VBoxContainer.new()
+	layout.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	margin.add_child(layout)
 	var header := HBoxContainer.new()
+	header.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	layout.add_child(header)
 	mission_title = _text(header, "", DARK_THEME.TITLE_SIZE, DARK_THEME.TEXT)
 	mission_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	mission_title.add_theme_constant_override("outline_size", 5)
 	mission_title.add_theme_color_override("font_outline_color", DARK_THEME.INK)
+	mission_title.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
-	mission_menu = MenuButton.new()
-	mission_menu.text = "Выбор миссии"
-	mission_menu.icon = mission_menu.get_theme_icon("arrow", "OptionButton")
-	mission_menu.icon_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	mission_menu.custom_minimum_size = Vector2(236, 48)
-	mission_menu.focus_mode = Control.FOCUS_ALL
-	mission_menu.flat = false
-	mission_menu.about_to_popup.connect(_menu_audio.play_click)
-	header.add_child(mission_menu)
-	_style_mission_button(mission_menu, true)
-	var popup := mission_menu.get_popup()
-	popup.add_theme_constant_override("v_separation", 12)
-	popup.add_theme_stylebox_override("panel", DARK_THEME.surface(Color("151612"), Color("5d6541"), 8))
-	popup.add_theme_stylebox_override("hover", DARK_THEME.surface(Color("343923"), Color("778249"), 4))
-	for id in CATALOG.MISSIONS:
-		popup.add_radio_check_item(CATALOG.MISSIONS[id].name)
-		popup.set_item_metadata(popup.item_count - 1, id)
-	popup.about_to_popup.connect(func():
-		popup.set_deferred("size", Vector2i(ceili(mission_menu.size.x), 0)))
-	popup.index_pressed.connect(func(index: int):
-		_menu_audio.play_click()
-		_select_mission(popup.get_item_metadata(index)))
+	test_map_button = _button(header, CATALOG.MISSIONS.village.name, _select_mission.bind("village"))
+	test_map_button.custom_minimum_size = Vector2(178, 44)
+	_style_mission_button(test_map_button, false)
 
 	var spacer := Control.new()
+	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	layout.add_child(spacer)
 	var footer := HBoxContainer.new()
+	footer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	footer.add_theme_constant_override("separation", 24)
 	layout.add_child(footer)
-	var back := _button(footer, "Назад", func(): _show(Screen.MAIN))
-	back.custom_minimum_size = Vector2(138, 48)
-	back.size_flags_vertical = Control.SIZE_SHRINK_END
-	_style_mission_button(back, false)
+	mission_back_button = _button(footer, "Назад", _mission_back)
+	mission_back_button.custom_minimum_size = Vector2(138, 48)
+	mission_back_button.size_flags_vertical = Control.SIZE_SHRINK_END
+	_style_mission_button(mission_back_button, false)
 
 	var details_slot := VBoxContainer.new()
+	details_slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	details_slot.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	footer.add_child(details_slot)
 	mission_details = VBoxContainer.new()
@@ -406,7 +404,7 @@ func _build_mission_page() -> void:
 	choose_race_button.custom_minimum_size = Vector2(210, 48)
 	choose_race_button.size_flags_vertical = Control.SIZE_SHRINK_END
 	_style_mission_button(choose_race_button, true)
-	choose_race_button.disabled = true
+	_update_mission_page()
 
 func _style_mission_button(button: Button, emphasized: bool) -> void:
 	var fill := Color("252919") if emphasized else Color("191819")
@@ -840,19 +838,10 @@ func _confirm_progress_reset() -> void:
 		progress_reset_message.text = "Не удалось сбросить прогресс. Попробуйте ещё раз.\n\n" + RESET_WARNING
 		return
 	progress_reset_dialog.hide()
-	selected_mission = ""
-	selected_race = ""
 	developer_mode = false
 	_update_developer_button()
-	var popup := mission_menu.get_popup()
-	for index in popup.item_count:
-		popup.set_item_checked(index, false)
-	choose_race_button.disabled = true
-	mission_title.text = ""
-	mission_description.text = ""
-	mission_objectives.text = ""
-	mission_details.hide()
-	mission_preview.clear_mission()
+	_show_mission_world()
+	mission_world_map.reset_camera()
 	result_text.text = ""
 	attempt_text.text = ""
 	development.draft = null
@@ -869,24 +858,99 @@ func _clear_children(parent: Node) -> void:
 func _select_mission(id: String) -> void:
 	if screen != Screen.MISSIONS or not CATALOG.MISSIONS.has(id):
 		return
-	var popup := mission_menu.get_popup()
-	popup.hide()
 	if selected_mission == id:
 		return
 	selected_race = ""
 	selected_mission = id
-	for index in popup.item_count:
-		popup.set_item_checked(index, popup.get_item_metadata(index) == id)
 	var definition: Dictionary = CATALOG.MISSIONS[id]
-	mission_title.text = definition.name
 	mission_description.text = definition.description
 	mission_objectives.text = definition.objectives
-	mission_details.show()
+	mission_preview.show()
 	mission_preview.show_mission(definition.scene, definition.get("preview", ""))
-	choose_race_button.disabled = false
+	if _mission_view != MissionView.REVEAL:
+		_mission_view = MissionView.DETAILS
+	_update_mission_page()
+
+func _travel_to_world_mission(id: String) -> void:
+	if screen != Screen.MISSIONS or _mission_view != MissionView.WORLD:
+		return
+	var site: Dictionary = CATALOG.MISSIONS.get(id, {}).get("world_site", {})
+	if site.is_empty():
+		return
+	_menu_audio.play_click()
+	_mission_view = MissionView.APPROACH
+	_update_mission_page()
+	_mission_transition = create_tween()
+	mission_world_map.enqueue_approach(_mission_transition, site)
+	_mission_transition.tween_callback(func():
+		mission_preview.modulate.a = 0.0
+		mission_preview.show())
+	_mission_transition.tween_property(mission_preview, "modulate:a", 1.0, 0.17)
+	_mission_transition.tween_callback(func():
+		_mission_view = MissionView.REVEAL
+		_select_mission(id))
+
+func _finish_world_mission_reveal() -> void:
+	if _mission_view == MissionView.REVEAL:
+		_mission_view = MissionView.DETAILS
+		_update_mission_page()
+		_focus_page(Screen.MISSIONS, choose_race_button)
+
+func _mission_back() -> void:
+	if _mission_view == MissionView.WORLD:
+		_show(Screen.MAIN)
+		return
+	if _mission_view != MissionView.DETAILS or not mission_world_map.is_approached():
+		_show_mission_world()
+		return
+	_mission_view = MissionView.RETURN
+	_update_mission_page()
+	_mission_transition = create_tween()
+	mission_preview.enqueue_cover(_mission_transition, 0.27)
+	_mission_transition.tween_callback(mission_preview.clear_mission)
+	_mission_transition.tween_property(mission_preview, "modulate:a", 0.0, 0.16)
+	_mission_transition.tween_callback(mission_preview.hide)
+	mission_world_map.enqueue_return(_mission_transition)
+	_mission_transition.tween_callback(func():
+		_mission_transition = null
+		_show_mission_world())
+
+func _show_mission_world() -> void:
+	if _mission_transition != null and _mission_transition.is_running():
+		_mission_transition.kill()
+	_mission_transition = null
+	selected_mission = ""
+	selected_race = ""
+	mission_preview.hide()
+	mission_preview.modulate.a = 1.0
+	mission_preview.clear_mission()
+	mission_world_map.cancel_approach()
+	_mission_view = MissionView.WORLD
+	_update_mission_page()
+	if screen == Screen.MISSIONS:
+		_focus_page(Screen.MISSIONS, _mission_focus_button())
+
+func _mission_focus_button() -> Button:
+	if _mission_view == MissionView.DETAILS:
+		return choose_race_button
+	var marker := mission_world_map.marker_button("mission_1")
+	return marker if marker != null and marker.visible else mission_back_button
+
+func _update_mission_page() -> void:
+	var showing_world := _mission_view == MissionView.WORLD
+	var showing_details := _mission_view == MissionView.DETAILS
+	mission_world_map.set_browsing(showing_world)
+	mission_title.visible = showing_world or showing_details
+	mission_title.text = CATALOG.MISSIONS[selected_mission].name if showing_details else "Выбор миссии"
+	test_map_button.visible = showing_world
+	mission_back_button.visible = showing_world or showing_details
+	mission_back_button.text = "К карте" if showing_details else "Назад"
+	mission_details.visible = showing_details
+	choose_race_button.visible = showing_details
+	choose_race_button.disabled = not showing_details
 
 func _open_race_selection() -> void:
-	if screen != Screen.MISSIONS or not CATALOG.MISSIONS.has(selected_mission): return
+	if screen != Screen.MISSIONS or _mission_view != MissionView.DETAILS: return
 	selected_race = ""
 	_clear_children(race_list)
 	race_buttons.clear()

@@ -1,5 +1,7 @@
 extends Control
 
+signal reveal_finished
+
 const FOG_SHADER := preload("res://scripts/mission_selection_fog.gdshader")
 const FOG_TEXTURE := preload("res://assets/ui/mission_selection_death_fog.png")
 const REVEAL_SECONDS := 1.05
@@ -55,6 +57,13 @@ func show_mission(scene_path: String, preview_path := "") -> void:
 	if map_rect.has_area():
 		_reveal_tween = create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 		_reveal_tween.tween_method(_set_reveal_progress, 0.0, 1.0, REVEAL_SECONDS)
+		_reveal_tween.finished.connect(reveal_finished.emit)
+
+func enqueue_cover(tween: Tween, duration: float) -> void:
+	if _reveal_tween != null:
+		_reveal_tween.kill()
+		_reveal_tween = null
+	tween.tween_method(_set_reveal_progress, reveal_progress, 0.0, duration).set_trans(Tween.TRANS_SINE)
 
 func _set_reveal_progress(value: float) -> void:
 	reveal_progress = value
@@ -117,8 +126,8 @@ func _layout_map() -> void:
 	queue_redraw()
 
 func _draw() -> void:
-	draw_rect(Rect2(Vector2.ZERO, size), Color("131613"))
 	if not _drawn_map_rect.has_area(): return
+	draw_rect(Rect2(Vector2.ZERO, size), Color("131613"))
 	if preview_texture != null:
 		draw_texture_rect(preview_texture, _drawn_map_rect, false)
 	else:

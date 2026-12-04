@@ -32,7 +32,24 @@ func esc(echo := false) -> void:
 	Input.flush_buffered_events()
 
 func select_mission(index: int) -> void:
-	app.mission_menu.get_popup().index_pressed.emit(index)
+	app._select_mission("village" if index == 0 else "mission_1")
+
+func wheel_at(point: Vector2, direction: MouseButton = MOUSE_BUTTON_WHEEL_UP) -> void:
+	for pressed in [true, false]:
+		var event := InputEventMouseButton.new()
+		event.button_index = direction
+		event.pressed = pressed
+		event.position = point
+		event.global_position = point
+		Input.parse_input_event(event)
+		Input.flush_buffered_events()
+
+func physical_key(code: Key, down: bool) -> void:
+	var event := InputEventKey.new()
+	event.physical_keycode = code
+	event.pressed = down
+	Input.parse_input_event(event)
+	Input.flush_buffered_events()
 
 func click(title: String) -> void:
 	for button in app.pages[app.screen].find_children("*", "Button", true, false):
@@ -50,10 +67,15 @@ func pointer_click(title: String, parent: Control = null) -> void:
 		return
 	check(false, "Pointer target exists: " + title)
 
-func pointer_click_at(point: Vector2) -> void:
+func move_pointer(point: Vector2) -> void:
 	var motion := InputEventMouseMotion.new()
 	motion.position = point
+	motion.global_position = point
 	Input.parse_input_event(motion)
+	Input.flush_buffered_events()
+
+func pointer_click_at(point: Vector2) -> void:
+	move_pointer(point)
 	for pressed in [true, false]:
 		var event := InputEventMouseButton.new()
 		event.button_index = MOUSE_BUTTON_LEFT
@@ -90,42 +112,73 @@ func run() -> void:
 	check(app.screen == app.Screen.MAIN, "Mission selection Esc returns to main")
 	click("Начать игру")
 	await frames()
-	var popup: PopupMenu = app.mission_menu.get_popup()
 	var page: Control = app.pages[app.Screen.MISSIONS]
+	var world: Control = app.mission_world_map
 	check(app.choose_race_button.disabled and not app.mission_details.visible, "Details and Choose Race are unavailable before mission selection")
-	check(app.mission_preview.get_global_rect() == page.get_global_rect() and page.size == root.get_visible_rect().size
-		and app.mission_preview.reveal_progress == 0.0 and not app.mission_preview.map_rect.has_area(),
-		"Fully opaque fog fills the viewport before any mission preview is loaded")
-	check(popup.item_count == 2 and popup.get_item_metadata(0) == "village" and popup.get_item_metadata(1) == "mission_1",
-		"Dropdown lists the catalog missions in order")
-	check(app.mission_menu.get_global_rect().get_center().x > page.size.x * 0.5
-		and app.mission_menu.position.y < page.size.y * 0.25, "Mission menu is in the top right")
+	check(world.get_global_rect() == page.get_global_rect() and page.size == root.get_visible_rect().size
+		and not app.mission_preview.visible and not app.mission_preview.map_rect.has_area(),
+		"Atlas fills the viewport before any mission preview is loaded")
+	check(world.marker_button("mission_1").visible and world.marker_button("village") == null
+		and app.test_map_button.visible, "Only the campaign mission has a world marker")
 	app._open_race_selection()
 	check(app.screen == app.Screen.MISSIONS, "Cannot advance without selecting mission")
-	pointer_click("Выбор миссии")
+	var atlas: Texture2D = world.REGIONS[0].texture
+	var atlas_frame: Rect2 = world.REGIONS[0].frame
+	var viewport_rect := Rect2(Vector2.ZERO, world.size)
+	for i in range(10):
+		wheel_at(viewport_rect.get_center(), MOUSE_BUTTON_WHEEL_DOWN)
+	check(is_equal_approx(world.camera_zoom, 0.72) and viewport_rect.encloses(world._screen_rect(atlas_frame)),
+		"Minimum zoom exposes the whole atlas with space around it")
+	for i in range(12):
+		wheel_at(viewport_rect.get_center())
+	check(is_equal_approx(world.camera_zoom, 3.30) and atlas.get_width() >= 4096,
+		"Manual zoom reaches a detailed view of the same high-resolution atlas")
+	world.reset_camera()
+	var site: Dictionary = app.CATALOG.MISSIONS.mission_1.world_site
+	var village: Button = world._markers.mission_1.picture
+	move_pointer(world._screen_point(site.target))
 	await frames()
-	check(popup.visible and popup.position.y >= app.mission_menu.get_screen_position().y + app.mission_menu.size.y - 1,
-		"Pointer click opens the dropdown below the mission button")
+	check(village.is_hovered(), "Hovering inside the village outline targets its marker")
+	move_pointer(village.global_position + Vector2(2, 2))
+	await frames()
+	check(not village.is_hovered(), "The corner outside the village outline does not highlight it")
+	var pointer := world.size * Vector2(0.54, 0.46)
+	var anchor: Vector2 = world.camera_center + (pointer - world.size * 0.5) / world._scale()
+	var old_zoom: float = world.camera_zoom
+	wheel_at(pointer)
+	await frames()
+	check(world.camera_zoom > old_zoom and world._screen_point(anchor).distance_to(pointer) < 0.1,
+		"Scrolling zooms toward the map position beneath the pointer")
+	var before_pan: Vector2 = world.camera_center
+	physical_key(KEY_D, true)
+	await frames(5)
+	physical_key(KEY_D, false)
+	check(world.camera_center.x > before_pan.x and is_equal_approx(world.camera_center.y, before_pan.y),
+		"Physical D pans the atlas right")
+	var departure: Vector2 = world.camera_center
+	var departure_zoom: float = world.camera_zoom
+	pointer_click_at(world._screen_point(site.target))
+	await frames(16)
+	check(app._mission_view == app.MissionView.APPROACH and world.camera_center != departure
+		and not app.mission_preview.visible and app.selected_mission.is_empty(),
+		"Clicking the settlement starts travel before the fog or details")
 	esc()
 	await frames()
-	check(not popup.visible and app.screen == app.Screen.MISSIONS, "Esc dismisses the dropdown before leaving the screen")
-	pointer_click("Выбор миссии")
-	await frames()
-	pointer_click_at(Vector2(popup.position) + Vector2(55, 22))
-	await frames()
-	check(app.selected_mission == "village", "Clicking the first dropdown item selects its mission")
-	if app.selected_mission != "village":
-		select_mission(0)
-		await frames()
-	check(app.screen == app.Screen.MISSIONS and app.mission == null, "Selecting a mission stays on mission screen")
-	check(not popup.visible and not app.choose_race_button.disabled and popup.is_item_checked(0),
-		"Selection closes the dropdown, checks its item and enables Choose Race")
-	check(app.mission_title.text == "Тестовая карта" and "80%" in app.mission_objectives.text, "Selected mission title and objective are shown")
-	check(app.mission_preview.visible and not app.mission_preview.shapes.is_empty() and get_nodes_in_group("player_units").is_empty(), "Preview draws geometry without starting gameplay")
-	check(app.mission_preview.reveal_progress > 0.0 and app.mission_preview.reveal_progress < 1.0, "First preview animates through an intermediate reveal")
-	select_mission(1)
-	check(app.mission_preview.reveal_progress == 0.0 and not popup.is_item_checked(0) and popup.is_item_checked(1),
-		"Switching mid-reveal re-covers the new preview and changes the marked item")
+	check(app.screen == app.Screen.MISSIONS and app._mission_view == app.MissionView.WORLD
+		and world.camera_center.is_equal_approx(departure)
+		and is_equal_approx(world.camera_zoom, departure_zoom) and not app.mission_preview.visible,
+		"Esc interrupts travel and restores the browsing view")
+	pointer_click("Миссия №1")
+	for i in range(90):
+		if app._mission_view == app.MissionView.REVEAL: break
+		await frames(1)
+	check(app._mission_view == app.MissionView.REVEAL and world.camera_center.is_equal_approx(site.target)
+		and world.REGIONS[0].texture == atlas and world.camera_zoom >= world.APPROACH_ZOOM - 0.0001
+		and app.mission_preview.visible,
+		"Camera arrives over the settlement on the same atlas before reveal")
+	check(app.choose_race_button.disabled and not app.mission_details.visible, "Details remain hidden during the fog reveal")
+	app._open_race_selection()
+	check(app.screen == app.Screen.MISSIONS, "Cannot advance during the reveal")
 	var map_image: Texture2D = app.mission_preview.preview_texture
 	check(map_image != null and map_image.resource_path == "res://assets/maps/mission_01_preview.png"
 		and app.mission_preview.map_rect == Rect2(Vector2.ZERO, map_image.get_size())
@@ -134,10 +187,13 @@ func run() -> void:
 		"Mission 1 uses the captured map without starting gameplay")
 	check(app.mission_objectives.text == "Заразите или уничтожьте не менее 80% жителей деревни."
 		and "44" not in app.mission_description.text, "Mission 1 preview expresses the goal as a percentage only")
-	await frames(72)
-	check(app.mission_preview.reveal_progress == 1.0, "Mission 1 finishes revealing")
-	select_mission(1)
-	check(app.mission_preview.reveal_progress == 1.0, "Reselecting the same mission retains the revealed map")
+	await frames(14)
+	check(app.mission_preview.reveal_progress > 0.0 and app.mission_preview.reveal_progress < 1.0,
+		"The existing fog advances through an intermediate reveal")
+	await frames(65)
+	check(app.mission_preview.reveal_progress == 1.0 and app.mission_details.visible
+		and not app.choose_race_button.disabled and app.mission_title.text == "Миссия №1",
+		"Mission 1 reveals before enabling its details and Choose Race")
 	check(app.mission_details.get_global_rect().position.y > page.size.y * 0.75
 		and app.choose_race_button.get_global_rect().position.x > page.size.x * 0.5,
 		"Description and objective stay at the bottom with Choose Race on the right")
@@ -182,12 +238,22 @@ func run() -> void:
 		"Reopening race selection for the same mission clears the previous race and its content")
 	esc()
 	await frames()
-	check(app.selected_mission == "mission_1" and popup.is_item_checked(1) and not popup.visible,
-		"Returning from the race screen retains the mission with the dropdown closed")
-	select_mission(0)
-	check(app.mission_preview.preview_texture == null and not app.mission_preview.shapes.is_empty(),
-		"Switching back restores the test map geometry")
+	check(app.selected_mission == "mission_1" and app.mission_preview.reveal_progress == 1.0 and app.mission_details.visible,
+		"Returning from the race screen retains the revealed mission")
+	pointer_click("К карте")
+	await frames(78)
+	check(app._mission_view == app.MissionView.WORLD and app.selected_mission.is_empty()
+		and world.camera_center.is_equal_approx(departure) and is_equal_approx(world.camera_zoom, departure_zoom),
+		"Returning from the revealed mission restores the original atlas view")
+	pointer_click("Тестовая карта")
+	check(app.selected_mission == "village" and app.mission_preview.visible
+		and app.mission_preview.preview_texture == null and not app.mission_preview.shapes.is_empty()
+		and get_nodes_in_group("player_units").is_empty(), "The separate test map still previews its geometry without gameplay")
 	if "--mission-selection-only" in OS.get_cmdline_user_args():
+		app._show(app.Screen.RESULTS)
+		click("К выбору миссии")
+		check(app.screen == app.Screen.MISSIONS and app._mission_view == app.MissionView.WORLD
+			and not app.mission_preview.visible, "Returning from results opens the atlas")
 		print("Mission selection validation failures: ", failures)
 		quit(1 if failures else 0)
 		return
