@@ -29,6 +29,10 @@ func _process(delta: float) -> void:
 	set_instance_shader_parameter(&"light_time", _light_time)
 
 
+func is_fully_open() -> bool:
+	return is_equal_approx(_opening, 1.0)
+
+
 func update_door(blocked: bool, intact: bool) -> void:
 	var target := 0.0 if blocked else 1.0
 	if _target == target and _intact == intact:

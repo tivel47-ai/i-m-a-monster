@@ -26,6 +26,9 @@ func _validate() -> void:
 		_check(exterior != null and door != null, label + " has an exterior and animated door")
 		if exterior == null or door == null:
 			continue
+		var door_material := door.material as ShaderMaterial
+		_check(door_material != null and door_material.get_shader_parameter(&"single_leaf") == true,
+			label + " uses one leaf hinged at the left jamb")
 		var texture_path := exterior.texture.resource_path
 		_check(not textures.has(texture_path), label + " has its own exterior art")
 		textures[texture_path] = true
@@ -40,8 +43,14 @@ func _validate() -> void:
 		var sill := door.to_global((door.polygon[0] + door.polygon[3]) * 0.5)
 		_check(sill.distance_to(layout.to_global(layout.entrance)) < 0.25,
 			label + " aligns the art with the existing gameplay threshold")
-		_check(not building.door_closed and layout.exterior_door.initially_open,
-			label + " keeps the original open-door start")
+		_check(building.door_closed and not layout.exterior_door.initially_open
+			and is_zero_approx(float(layout.exterior_door.get_instance_shader_parameter(&"opening")))
+			and not layout.door_shape.disabled,
+			label + " starts with a closed visual and physical door")
+		var smoke := exterior.get_node_or_null("ChimneySmoke") as Polygon2D
+		_check(smoke != null and smoke.material.shader.resource_path.ends_with("/chimney_smoke.gdshader")
+			and image.get_pixelv(Vector2i(smoke.position)).a > 0.9,
+			label + " reuses the smoke shader over its roof")
 		var interior := layout.get_node("InteriorArt") as Node2D
 		layout.set_roof_alpha(0.0)
 		_check(is_zero_approx(exterior.modulate.a) and is_equal_approx(interior.modulate.a, 1.0),

@@ -87,9 +87,15 @@ func run() -> void:
 		await mission_home_reservations()
 		await finish()
 		return
+	if "--cottage-doorways-only" in OS.get_cmdline_user_args():
+		await cottage_doorways()
+		await crowded_assault()
+		await finish()
+		return
 	await geometry_and_noise()
 	await mission_shelter_placement()
 	await mission_home_reservations()
+	await cottage_doorways()
 	await ordinary_warning()
 	await clear_and_convert()
 	await simultaneous_assaults()
@@ -128,6 +134,8 @@ func geometry_and_noise() -> void:
 				" approach delta: ", NavigationServer2D.map_get_closest_point(outdoor, layout.exterior()).distance_to(layout.exterior()))
 		check(building.shelter_approach().is_finite() and NavigationServer2D.map_get_iteration_id(layout.map) > 0,
 			"Exterior access and synchronized interior navigation: " + str(building.get_parent().name))
+		# Check the walls independently of the current open or closed door.
+		body_query.exclude = [layout.door_shape.get_parent().get_rid()]
 		var clear := true
 		for depth in [25.0, 12.0, 0.0, -12.0, -BuildingInterior.PORTAL_OFFSET]:
 			body_query.transform = Transform2D(0.0, layout.exterior(depth))
@@ -240,6 +248,59 @@ func mission_home_reservations() -> void:
 				assigned += 1
 				check(building.request_shelter(resident), "%s reserves a shelter place in %s" % [resident.name, body.name])
 		check(building._rest.size() == assigned, "All %d assigned residents fit in %s" % [assigned, body.name])
+
+
+func cottage_doorways() -> void:
+	await setup(SIMULATION_MAP)
+	for id in [5, 9, 10]:
+		var house: InteractiveBuilding = mission.shelter_buildings[mission.get_node("VillagePointsOfInterest/Home%d" % id)]
+		var label: String = house.get_parent().name
+		var door := house.layout.exterior_door
+		var resident: CharacterBody2D = mission.get_node("Villagers/Peasant%d" % id)
+		await until(func(): return house.shelter_approach().is_finite() \
+			and NavigationServer2D.map_get_iteration_id(house.layout.map) > 0, 120)
+		resident.global_position = house.layout.exterior(72.0, -26.0)
+		check(house.request_shelter(resident), label + " accepts a resident")
+		check(await until(func(): return float(door.get_instance_shader_parameter(&"opening")) > 0.0, 360)
+			and house.layout.depth(resident) > house.layout.clearance(resident),
+			label + " begins opening before the resident crosses the sill")
+		check(await until(func(): return house._crossing_started and house._crossing == resident, 240)
+			and door.is_fully_open(), label + " lets the resident cross after the swing finishes")
+		check(await until(func(): return resident.interior_building == house, 300),
+			label + " admits the resident")
+		check(await until(func(): return is_zero_approx(float(door.get_instance_shader_parameter(&"opening"))), 60)
+			and house.door_closed and not house.layout.door_shape.disabled,
+			label + " closes behind the resident")
+		house.request_resident_exit(resident)
+		check(await until(func(): return resident.interior_building == null, 240)
+			and await until(func(): return is_zero_approx(float(door.get_instance_shader_parameter(&"opening"))), 60)
+			and house.door_closed, label + " also closes after the last resident leaves")
+		resident.global_position = house.layout.exterior(90.0, -70.0)
+		var zombie := spawn(house.layout.interior(0.0, 98.0))
+		var away := house.layout.to_global(house.layout.across) - house.layout.global_position
+		zombie.global_position = NavigationServer2D.map_get_closest_point(
+			mission.get_world_2d().navigation_map, zombie.global_position + away * 42.0)
+		zombie.get_node("AggroArea").monitoring = false
+		zombie.issue_player_building_order(house)
+		check(await until(func(): return house.door_hp < house.rules.door_health, 600)
+			and absf(house._lateral(zombie.global_position)) < 3.0
+			and house.layout.depth(zombie) > 0.0,
+			label + " routes an attacker from behind the house to the center of the door")
+		check(await until(func(): return house._crossing_started and house._crossing == zombie, 1200),
+			label + " begins a crossing after the breach")
+		var centered := true
+		var visible_on_sill := false
+		for i in 120:
+			if house.layout.depth(zombie) < 14.0:
+				centered = centered and absf(house._lateral(zombie.global_position)) < 2.0
+				visible_on_sill = visible_on_sill or zombie.z_index == 2
+			if zombie.interior_building == house:
+				break
+			await frames(1)
+		check(centered and visible_on_sill and zombie.interior_building == house and zombie.z_index == 1,
+			label + " shows the attacker at the sill and passes it through the middle into the interior")
+		zombie.queue_free()
+		await frames(3)
 
 
 func ordinary_warning() -> void:
