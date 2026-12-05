@@ -134,6 +134,7 @@ func run() -> void:
 				and node.get_global_rect().end.x < right.get_global_rect().position.x,
 				"Perk is clear of side panels at %s: %s" % [dimensions, id])
 		await capture("full_%d" % dimensions.x)
+	await perk_hover(editor)
 	editor.tree.zoom = 2.5
 	editor.tree._update_view()
 	await settle()
@@ -168,6 +169,31 @@ func run() -> void:
 	await process_frame
 	print("Zombie development style: %d checks, %d failures" % [checks, failures])
 	quit(0 if failures == 0 else 1)
+
+
+func perk_hover(editor) -> void:
+	var tree = editor.tree
+	var perk: Button = editor.nodes[P.FLESH]
+	var glow: TextureRect = tree._perk_hover_glow
+	var motion := InputEventMouseMotion.new()
+	motion.position = perk.get_global_rect().get_center()
+	motion.global_position = motion.position
+	root.push_input(motion, true)
+	await settle()
+	check(glow.visible and glow.get_global_rect().is_equal_approx(perk.get_global_rect()),
+		"Mousing over a perk lights its own frame")
+	var other: Button = editor.nodes[P.HUNGER]
+	motion.position = other.get_global_rect().get_center()
+	motion.global_position = motion.position
+	root.push_input(motion, true)
+	await settle()
+	check(glow.visible and glow.get_global_rect().is_equal_approx(other.get_global_rect()),
+		"Moving to another perk transfers the same glow")
+	motion.position = tree._core_hover.get_global_rect().get_center()
+	motion.global_position = motion.position
+	root.push_input(motion, true)
+	await settle()
+	check(not glow.visible, "Leaving the perk for the central ability clears the glow")
 
 
 func complete_pending_routes(tree) -> bool:

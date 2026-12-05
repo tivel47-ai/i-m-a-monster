@@ -6,6 +6,7 @@ const PROGRESSION = preload("res://scripts/zombie_progression.gd")
 const INFECTION = preload("res://scripts/zombie_infection.gd")
 const FOG = preload("res://scripts/zombie_development_fog.gdshader")
 const FRAME = preload("res://assets/ui/zombie_style/perk_frame.png")
+const PERK_HOVER_SHADER = preload("res://scripts/zombie_perk_hover.gdshader")
 const RANK_RING_ART = preload("res://assets/ui/zombie_style/perk_rank_living_root.png")
 const RANK_RING_SHADER = preload("res://scripts/zombie_development_rank_ring.gdshader")
 const CORE_ART = preload("res://assets/ui/zombie_style/infection_core.png")
@@ -54,6 +55,7 @@ var _elapsed := 0.0
 var _overlay: Control
 var _branch_layer: Control
 var _node_layer: Control
+var _perk_hover_glow: TextureRect
 var _core_hover: Control
 var _core_sprite: TextureRect
 var _core_title: Label
@@ -99,6 +101,11 @@ func _ready() -> void:
 	_branch_layer.z_index = 0
 	_branch_layer.draw.connect(_draw_connections)
 	_node_layer = _layer(_overlay)
+	_perk_hover_glow = _sprite(_overlay, FRAME)
+	var hover_material := ShaderMaterial.new()
+	hover_material.shader = PERK_HOVER_SHADER
+	_perk_hover_glow.material = hover_material
+	_perk_hover_glow.hide()
 	_fog_material = ShaderMaterial.new()
 	_fog_material.shader = FOG
 	_fog_material.set_shader_parameter("aspect", ASPECT)
@@ -396,6 +403,8 @@ func _update_view() -> void:
 	_fog_material.set_shader_parameter("content_scale", scaled_size / size)
 	_fog_material.set_shader_parameter("content_origin", _overlay.position / size)
 	_branch_layer.queue_redraw()
+	# The view may move a new perk under a stationary cursor.
+	get_viewport().update_mouse_cursor_state.call_deferred()
 
 
 func _gui_input(event: InputEvent) -> void:
@@ -412,6 +421,7 @@ func _gui_input(event: InputEvent) -> void:
 
 
 func _update_processing() -> void:
+	_perk_hover_glow.hide()
 	set_process(is_visible_in_tree())
 
 
@@ -442,8 +452,21 @@ func _process(delta: float) -> void:
 			initial_reveal_finished.emit()
 	_update_rank_rings(delta)
 	_update_pulses()
+	_update_perk_hover()
 	_material.set_shader_parameter("mist_time", _elapsed)
 	_fog_material.set_shader_parameter("mist_time", _elapsed)
+
+
+func _update_perk_hover() -> void:
+	var id: Variant = _buttons.find_key(get_viewport().gui_get_hovered_control() as Button)
+	if not navigation_enabled or id == null or not node_visible(id):
+		_perk_hover_glow.hide()
+		return
+	var frame := _frames[id]
+	_perk_hover_glow.position = frame.position
+	_perk_hover_glow.size = frame.size
+	_perk_hover_glow.self_modulate.a = 0.42 if node_state(id) == PerkView.BLOCKED else 1.0
+	_perk_hover_glow.show()
 
 
 func _has_visible_child_branch(index: int) -> bool:

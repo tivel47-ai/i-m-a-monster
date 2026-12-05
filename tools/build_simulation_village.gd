@@ -60,6 +60,8 @@ var reset_patrol_routes := PackedStringArray()
 var road_preferences: Dictionary = {}
 var tavern_nodes: Dictionary = {}
 var authored_tree_positions: Dictionary = {}
+var authored_houses: Dictionary[StringName, StaticBody2D] = {}
+var authored_home_positions: Dictionary[StringName, Vector2] = {}
 var authored_last_stand: Node2D
 var authored_church: StaticBody2D
 var guard_post: StaticBody2D
@@ -335,12 +337,20 @@ func build() -> void:
 	var home_links := [Vector2(600,570),Vector2(790,800),Vector2(400,1010),Vector2(1210,1235),Vector2(1040,555),Vector2(1790,900),Vector2(1830,1740),Vector2(840,1360),Vector2(2060,1200),Vector2(790,960),Vector2(1210,1550),Vector2(650,1745)]
 	for i in range(HOUSES.size()):
 		var data: Array = HOUSES[i]
-		var house := building(residential,data[0],data[2],data[3],data[4],data[1],i)
+		var house_name := StringName(data[0])
+		var house: StaticBody2D = authored_houses.get(house_name)
+		if house == null:
+			house = building(residential,data[0],data[2],data[3],data[4],data[1],i)
+		else:
+			attach(residential, house, data[0])
+			assign_owners(house)
 		house.add_to_group("simulation_houses",true)
 		var x: float = -data[3].x*0.28 if data[1]=="L" else 0.0
 		var approach: Vector2 = data[2] + Vector2(x,data[3].y/2+42).rotated(data[4])
+		var home_name := "Home" + str(i + 1)
+		approach = authored_home_positions.get(StringName(home_name), approach)
 		homes.append(approach)
-		marker("Home"+str(i+1),approach,false,true)
+		marker(home_name,approach,false,true)
 		entrance_path(house,"HomePath"+str(i+1),home_links[i])
 		if i in [0,3,7]:
 			var center: Vector2 = data[2]+Vector2(-100,25)
@@ -553,6 +563,18 @@ func exported_values(node: Node) -> Dictionary:
 func read_npc_preferences() -> void:
 	if not ResourceLoader.exists(preferences_source): return
 	var previous: Node2D = load(preferences_source).instantiate()
+	var previous_residential := previous.get_node_or_null("NavigationRegion2D/Buildings/Residential")
+	if previous_residential != null:
+		for i in range(HOUSES.size()):
+			var house := previous_residential.get_node_or_null(HOUSES[i][0]) as StaticBody2D
+			if house == null or not house.has_node("Exterior"):
+				continue
+			authored_houses[house.name] = house
+			var home_name := StringName("Home" + str(i + 1))
+			var home := previous.get_node_or_null("VillagePointsOfInterest/" + String(home_name)) as Marker2D
+			if home != null:
+				authored_home_positions[home_name] = home.position
+			previous_residential.remove_child(house)
 	var previous_trees := previous.get_node_or_null("NavigationRegion2D/Trees") as Node2D
 	if previous_trees != null:
 		var previous_region := previous_trees.get_parent() as Node2D

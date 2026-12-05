@@ -31,6 +31,25 @@
 [ext_resource type="PackedScene" path="res://scenes/square_well.tscn" id="square_well"]
 [ext_resource type="PackedScene" path="res://scenes/mission_one_tavern.tscn" id="tavern_scene"]
 
+[ext_resource type="Texture2D" path="res://assets/sprites/buildings/guard_post/exterior.png" id="cottage_door_wood"]
+[ext_resource type="Shader" path="res://assets/sprites/buildings/guard_post/door.gdshader" id="cottage_door_shader"]
+[ext_resource type="Texture2D" path="res://assets/sprites/buildings/cottages/cottage_01.png" id="cottage_01"]
+[ext_resource type="Texture2D" path="res://assets/sprites/buildings/cottages/cottage_02.png" id="cottage_02"]
+[ext_resource type="Texture2D" path="res://assets/sprites/buildings/cottages/cottage_03.png" id="cottage_03"]
+[ext_resource type="Texture2D" path="res://assets/sprites/buildings/cottages/cottage_04.png" id="cottage_04"]
+[ext_resource type="Texture2D" path="res://assets/sprites/buildings/cottages/cottage_05.png" id="cottage_05"]
+[ext_resource type="Texture2D" path="res://assets/sprites/buildings/cottages/cottage_06.png" id="cottage_06"]
+[ext_resource type="Texture2D" path="res://assets/sprites/buildings/cottages/cottage_07.png" id="cottage_07"]
+[ext_resource type="Texture2D" path="res://assets/sprites/buildings/cottages/cottage_08.png" id="cottage_08"]
+[ext_resource type="Texture2D" path="res://assets/sprites/buildings/cottages/cottage_09.png" id="cottage_09"]
+[ext_resource type="Texture2D" path="res://assets/sprites/buildings/cottages/cottage_10.png" id="cottage_10"]
+[ext_resource type="Texture2D" path="res://assets/sprites/buildings/cottages/cottage_11.png" id="cottage_11"]
+[ext_resource type="Texture2D" path="res://assets/sprites/buildings/cottages/cottage_12.png" id="cottage_12"]
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_cottage_door"]
+shader = ExtResource("cottage_door_shader")
+shader_parameter/atlas_rect = Vector4(680, 438, 96, 112)
+
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_church_door"]
 shader = ExtResource("42_church_door_shader")
 
@@ -1481,27 +1500,19 @@ position = Vector2(620, 470)
 rotation = -0.12
 collision_mask = 0
 metadata/building_type = "small"
+metadata/fade_interior_with_roof = true
 
 [node name="Footprint" type="Polygon2D" parent="NavigationRegion2D/Buildings/Residential/Cottage01" unique_id=1852885195]
-position = Vector2(23.398, -10.343)
-scale = Vector2(1.2266475, 1.2386074)
+visible = false
+position = Vector2(24.0922857, 1.3370678)
+scale = Vector2(0.9445186, 0.9537277)
 color = Color(0.24313726, 0.2509804, 0.22352941, 1)
 polygon = PackedVector2Array(-55, -41, 55, -41, 55, 41, -55, 41)
 
 [node name="CollisionPolygon2D" type="CollisionPolygon2D" parent="NavigationRegion2D/Buildings/Residential/Cottage01" unique_id=602636959]
-position = Vector2(23.398, -10.343)
-scale = Vector2(1.2266475, 1.2386074)
+position = Vector2(24.0922857, 1.3370678)
+scale = Vector2(0.9445186, 0.9537277)
 polygon = PackedVector2Array(-55, -41, 55, -41, 55, 41, -55, 41)
-
-[node name="Roof" type="Polygon2D" parent="NavigationRegion2D/Buildings/Residential/Cottage01" unique_id=1668966103]
-position = Vector2(23.398, -10.343)
-scale = Vector2(1.2266475, 1.2386074)
-color = Color(0.3882353, 0.3372549, 0.27058825, 1)
-polygon = PackedVector2Array(50, -36, 50, 36, -50, 36, -50, -36)
-
-[node name="ShadedSlope" type="Polygon2D" parent="NavigationRegion2D/Buildings/Residential/Cottage01/Roof" unique_id=50925671]
-color = Color(0.3144706, 0.2731765, 0.21917649, 1)
-polygon = PackedVector2Array(50, 36, -50, 36, -50, 0, 50, 0)
 
 [node name="Door" type="Polygon2D" parent="NavigationRegion2D/Buildings/Residential/Cottage01" unique_id=104907817]
 visible = false
@@ -1510,26 +1521,41 @@ color = Color(0.15686275, 0.17254902, 0.15686275, 1)
 offset = Vector2(-6.4019165, -9.5199585)
 polygon = PackedVector2Array(-8.166199, -3.3163452, 7.958191, -3.3865356, 7.993286, 4.675659, -8.130981, 4.7458496)
 
+[node name="Exterior" type="Sprite2D" parent="NavigationRegion2D/Buildings/Residential/Cottage01"]
+self_modulate = Color(0.82, 0.865, 0.91, 1)
+texture_filter = 4
+position = Vector2(-25.6887541, -82.8990134)
+rotation = 0.12
+scale = Vector2(0.409205, 0.409205)
+texture = ExtResource("cottage_01")
+centered = false
+
+[node name="DoorPanel" type="Polygon2D" parent="NavigationRegion2D/Buildings/Residential/Cottage01/Exterior"]
+material = SubResource("ShaderMaterial_cottage_door")
+texture = ExtResource("cottage_door_wood")
+polygon = PackedVector2Array(142, 287, 142, 239, 183, 233, 183, 281)
+uv = PackedVector2Array(680, 550, 680, 438, 776, 438, 776, 550)
+script = ExtResource("43_church_door_visual")
+animates_light = false
+
 [node name="Cottage02" type="StaticBody2D" parent="NavigationRegion2D/Buildings/Residential" unique_id=340070793 groups=["simulation_houses", "simulation_solids"]]
 position = Vector2(890, 680)
 rotation = 0.16
 collision_mask = 0
 metadata/building_type = "small"
+metadata/fade_interior_with_roof = true
 
 [node name="Footprint" type="Polygon2D" parent="NavigationRegion2D/Buildings/Residential/Cottage02" unique_id=974777760]
+scale = Vector2(0.88, 0.88)
+position = Vector2(0, 5.28)
+visible = false
 color = Color(0.24313726, 0.2509804, 0.22352941, 1)
 polygon = PackedVector2Array(-49, -44, 49, -44, 49, 44, -49, 44)
 
 [node name="CollisionPolygon2D" type="CollisionPolygon2D" parent="NavigationRegion2D/Buildings/Residential/Cottage02" unique_id=34569482]
+scale = Vector2(0.88, 0.88)
+position = Vector2(0, 5.28)
 polygon = PackedVector2Array(-49, -44, 49, -44, 49, 44, -49, 44)
-
-[node name="Roof" type="Polygon2D" parent="NavigationRegion2D/Buildings/Residential/Cottage02" unique_id=684148790]
-color = Color(0.3764706, 0.3372549, 0.30980393, 1)
-polygon = PackedVector2Array(44, -39, 44, 39, -44, 39, -44, -39)
-
-[node name="ShadedSlope" type="Polygon2D" parent="NavigationRegion2D/Buildings/Residential/Cottage02/Roof" unique_id=1395046757]
-color = Color(0.30494118, 0.2731765, 0.2509412, 1)
-polygon = PackedVector2Array(44, 39, -44, 39, -44, 0, 44, 0)
 
 [node name="Door" type="Polygon2D" parent="NavigationRegion2D/Buildings/Residential/Cottage02" unique_id=851134908]
 visible = false
@@ -1537,26 +1563,41 @@ position = Vector2(0, 40)
 color = Color(0.15686275, 0.17254902, 0.15686275, 1)
 polygon = PackedVector2Array(-8, -4, 8, -4, 8, 4, -8, 4)
 
+[node name="Exterior" type="Sprite2D" parent="NavigationRegion2D/Buildings/Residential/Cottage02"]
+self_modulate = Color(0.82, 0.865, 0.91, 1)
+texture_filter = 4
+position = Vector2(-63.4482772, -64.2464478)
+rotation = -0.16
+scale = Vector2(0.4364642, 0.4364642)
+texture = ExtResource("cottage_02")
+centered = false
+
+[node name="DoorPanel" type="Polygon2D" parent="NavigationRegion2D/Buildings/Residential/Cottage02/Exterior"]
+material = SubResource("ShaderMaterial_cottage_door")
+texture = ExtResource("cottage_door_wood")
+polygon = PackedVector2Array(84, 265, 84, 217, 124, 223, 124, 271)
+uv = PackedVector2Array(680, 550, 680, 438, 776, 438, 776, 550)
+script = ExtResource("43_church_door_visual")
+animates_light = false
+
 [node name="Cottage03" type="StaticBody2D" parent="NavigationRegion2D/Buildings/Residential" unique_id=573516671 groups=["simulation_houses", "simulation_solids"]]
 position = Vector2(500, 810)
 rotation = -0.2
 collision_mask = 0
 metadata/building_type = "small"
+metadata/fade_interior_with_roof = true
 
 [node name="Footprint" type="Polygon2D" parent="NavigationRegion2D/Buildings/Residential/Cottage03" unique_id=1105735265]
+scale = Vector2(0.82, 0.82)
+position = Vector2(0, 7.02)
+visible = false
 color = Color(0.24313726, 0.2509804, 0.22352941, 1)
 polygon = PackedVector2Array(-54, -39, 54, -39, 54, 39, -54, 39)
 
 [node name="CollisionPolygon2D" type="CollisionPolygon2D" parent="NavigationRegion2D/Buildings/Residential/Cottage03" unique_id=875279032]
+scale = Vector2(0.82, 0.82)
+position = Vector2(0, 7.02)
 polygon = PackedVector2Array(-54, -39, 54, -39, 54, 39, -54, 39)
-
-[node name="Roof" type="Polygon2D" parent="NavigationRegion2D/Buildings/Residential/Cottage03" unique_id=945265530]
-color = Color(0.45882353, 0.40392157, 0.29411766, 1)
-polygon = PackedVector2Array(49, -34, 49, 34, -49, 34, -49, -34)
-
-[node name="ShadedSlope" type="Polygon2D" parent="NavigationRegion2D/Buildings/Residential/Cottage03/Roof" unique_id=445108416]
-color = Color(0.37164706, 0.32717648, 0.23823531, 1)
-polygon = PackedVector2Array(49, 34, -49, 34, -49, 0, 49, 0)
 
 [node name="Door" type="Polygon2D" parent="NavigationRegion2D/Buildings/Residential/Cottage03" unique_id=508335670]
 visible = false
@@ -1564,26 +1605,41 @@ position = Vector2(0, 35)
 color = Color(0.15686275, 0.17254902, 0.15686275, 1)
 polygon = PackedVector2Array(-8, -4, 8, -4, 8, 4, -8, 4)
 
+[node name="Exterior" type="Sprite2D" parent="NavigationRegion2D/Buildings/Residential/Cottage03"]
+self_modulate = Color(0.82, 0.865, 0.91, 1)
+texture_filter = 4
+position = Vector2(-41.9311608, -71.1191038)
+rotation = 0.2
+scale = Vector2(0.3875238, 0.3875238)
+texture = ExtResource("cottage_03")
+centered = false
+
+[node name="DoorPanel" type="Polygon2D" parent="NavigationRegion2D/Buildings/Residential/Cottage03/Exterior"]
+material = SubResource("ShaderMaterial_cottage_door")
+texture = ExtResource("cottage_door_wood")
+polygon = PackedVector2Array(143, 260, 143, 215, 182, 208, 182, 254)
+uv = PackedVector2Array(680, 550, 680, 438, 776, 438, 776, 550)
+script = ExtResource("43_church_door_visual")
+animates_light = false
+
 [node name="Cottage04" type="StaticBody2D" parent="NavigationRegion2D/Buildings/Residential" unique_id=401561368 groups=["simulation_houses", "simulation_solids"]]
 position = Vector2(1170, 1090)
 rotation = 0.11
 collision_mask = 0
 metadata/building_type = "small"
+metadata/fade_interior_with_roof = true
 
 [node name="Footprint" type="Polygon2D" parent="NavigationRegion2D/Buildings/Residential/Cottage04" unique_id=1049216893]
+scale = Vector2(0.8, 0.8)
+position = Vector2(0, 8.4)
+visible = false
 color = Color(0.24313726, 0.2509804, 0.22352941, 1)
 polygon = PackedVector2Array(-58, -42, 58, -42, 58, 42, -58, 42)
 
 [node name="CollisionPolygon2D" type="CollisionPolygon2D" parent="NavigationRegion2D/Buildings/Residential/Cottage04" unique_id=85414891]
+scale = Vector2(0.8, 0.8)
+position = Vector2(0, 8.4)
 polygon = PackedVector2Array(-58, -42, 58, -42, 58, 42, -58, 42)
-
-[node name="Roof" type="Polygon2D" parent="NavigationRegion2D/Buildings/Residential/Cottage04" unique_id=1998685948]
-color = Color(0.33333334, 0.34901962, 0.34509805, 1)
-polygon = PackedVector2Array(53, -37, 53, 37, -53, 37, -53, -37)
-
-[node name="ShadedSlope" type="Polygon2D" parent="NavigationRegion2D/Buildings/Residential/Cottage04/Roof" unique_id=723536446]
-color = Color(0.27, 0.2827059, 0.27952942, 1)
-polygon = PackedVector2Array(53, 37, -53, 37, -53, 0, 53, 0)
 
 [node name="Door" type="Polygon2D" parent="NavigationRegion2D/Buildings/Residential/Cottage04" unique_id=1138454506]
 visible = false
@@ -1591,26 +1647,41 @@ position = Vector2(0, 38)
 color = Color(0.15686275, 0.17254902, 0.15686275, 1)
 polygon = PackedVector2Array(-8, -4, 8, -4, 8, 4, -8, 4)
 
+[node name="Exterior" type="Sprite2D" parent="NavigationRegion2D/Buildings/Residential/Cottage04"]
+self_modulate = Color(0.82, 0.865, 0.91, 1)
+texture_filter = 4
+position = Vector2(-58.9617576, -54.1200928)
+rotation = -0.11
+scale = Vector2(0.4072328, 0.4072328)
+texture = ExtResource("cottage_04")
+centered = false
+
+[node name="DoorPanel" type="Polygon2D" parent="NavigationRegion2D/Buildings/Residential/Cottage04/Exterior"]
+material = SubResource("ShaderMaterial_cottage_door")
+texture = ExtResource("cottage_door_wood")
+polygon = PackedVector2Array(98, 249, 98, 200, 138, 205, 138, 252)
+uv = PackedVector2Array(680, 550, 680, 438, 776, 438, 776, 550)
+script = ExtResource("43_church_door_visual")
+animates_light = false
+
 [node name="Cottage05" type="StaticBody2D" parent="NavigationRegion2D/Buildings/Residential" unique_id=1520573602 groups=["simulation_houses", "simulation_solids"]]
 position = Vector2(1030, 420)
 rotation = 0.08
 collision_mask = 0
 metadata/building_type = "large"
+metadata/fade_interior_with_roof = true
 
 [node name="Footprint" type="Polygon2D" parent="NavigationRegion2D/Buildings/Residential/Cottage05" unique_id=1605484489]
+scale = Vector2(0.78, 0.78)
+position = Vector2(0, 11.88)
+visible = false
 color = Color(0.24313726, 0.2509804, 0.22352941, 1)
 polygon = PackedVector2Array(-83, -54, 83, -54, 83, 54, -83, 54)
 
 [node name="CollisionPolygon2D" type="CollisionPolygon2D" parent="NavigationRegion2D/Buildings/Residential/Cottage05" unique_id=1977748114]
+scale = Vector2(0.78, 0.78)
+position = Vector2(0, 11.88)
 polygon = PackedVector2Array(-83, -54, 83, -54, 83, 54, -83, 54)
-
-[node name="Roof" type="Polygon2D" parent="NavigationRegion2D/Buildings/Residential/Cottage05" unique_id=1538043926]
-color = Color(0.3882353, 0.3372549, 0.27058825, 1)
-polygon = PackedVector2Array(78, -49, 78, 49, -78, 49, -78, -49)
-
-[node name="ShadedSlope" type="Polygon2D" parent="NavigationRegion2D/Buildings/Residential/Cottage05/Roof" unique_id=1205836748]
-color = Color(0.3144706, 0.2731765, 0.21917649, 1)
-polygon = PackedVector2Array(78, 49, -78, 49, -78, 0, 78, 0)
 
 [node name="Door" type="Polygon2D" parent="NavigationRegion2D/Buildings/Residential/Cottage05" unique_id=542423531]
 visible = false
@@ -1618,26 +1689,41 @@ position = Vector2(0, 50)
 color = Color(0.15686275, 0.17254902, 0.15686275, 1)
 polygon = PackedVector2Array(-8, -4, 8, -4, 8, 4, -8, 4)
 
+[node name="Exterior" type="Sprite2D" parent="NavigationRegion2D/Buildings/Residential/Cottage05"]
+self_modulate = Color(0.82, 0.865, 0.91, 1)
+texture_filter = 4
+position = Vector2(-78.8636456, -57.8544344)
+rotation = -0.08
+scale = Vector2(0.4027319, 0.4027319)
+texture = ExtResource("cottage_05")
+centered = false
+
+[node name="DoorPanel" type="Polygon2D" parent="NavigationRegion2D/Buildings/Residential/Cottage05/Exterior"]
+material = SubResource("ShaderMaterial_cottage_door")
+texture = ExtResource("cottage_door_wood")
+polygon = PackedVector2Array(151, 291, 151, 242, 195, 244, 195, 294)
+uv = PackedVector2Array(680, 550, 680, 438, 776, 438, 776, 550)
+script = ExtResource("43_church_door_visual")
+animates_light = false
+
 [node name="Cottage06" type="StaticBody2D" parent="NavigationRegion2D/Buildings/Residential" unique_id=1679659030 groups=["simulation_houses", "simulation_solids"]]
 position = Vector2(1760, 650)
 rotation = -0.13
 collision_mask = 0
 metadata/building_type = "large"
+metadata/fade_interior_with_roof = true
 
 [node name="Footprint" type="Polygon2D" parent="NavigationRegion2D/Buildings/Residential/Cottage06" unique_id=530830625]
+scale = Vector2(0.74, 0.74)
+position = Vector2(0, 15.08)
+visible = false
 color = Color(0.24313726, 0.2509804, 0.22352941, 1)
 polygon = PackedVector2Array(-79, -58, 79, -58, 79, 58, -79, 58)
 
 [node name="CollisionPolygon2D" type="CollisionPolygon2D" parent="NavigationRegion2D/Buildings/Residential/Cottage06" unique_id=754662866]
+scale = Vector2(0.74, 0.74)
+position = Vector2(0, 15.08)
 polygon = PackedVector2Array(-79, -58, 79, -58, 79, 58, -79, 58)
-
-[node name="Roof" type="Polygon2D" parent="NavigationRegion2D/Buildings/Residential/Cottage06" unique_id=866910310]
-color = Color(0.3764706, 0.3372549, 0.30980393, 1)
-polygon = PackedVector2Array(74, -53, 74, 53, -74, 53, -74, -53)
-
-[node name="ShadedSlope" type="Polygon2D" parent="NavigationRegion2D/Buildings/Residential/Cottage06/Roof" unique_id=1725999690]
-color = Color(0.30494118, 0.2731765, 0.2509412, 1)
-polygon = PackedVector2Array(74, 53, -74, 53, -74, 0, 74, 0)
 
 [node name="Door" type="Polygon2D" parent="NavigationRegion2D/Buildings/Residential/Cottage06" unique_id=929587738]
 visible = false
@@ -1645,26 +1731,41 @@ position = Vector2(0, 54)
 color = Color(0.15686275, 0.17254902, 0.15686275, 1)
 polygon = PackedVector2Array(-8, -4, 8, -4, 8, 4, -8, 4)
 
+[node name="Exterior" type="Sprite2D" parent="NavigationRegion2D/Buildings/Residential/Cottage06"]
+self_modulate = Color(0.82, 0.865, 0.91, 1)
+texture_filter = 4
+position = Vector2(-57.2533286, -66.7853594)
+rotation = 0.13
+scale = Vector2(0.3674892, 0.3674892)
+texture = ExtResource("cottage_06")
+centered = false
+
+[node name="DoorPanel" type="Polygon2D" parent="NavigationRegion2D/Buildings/Residential/Cottage06/Exterior"]
+material = SubResource("ShaderMaterial_cottage_door")
+texture = ExtResource("cottage_door_wood")
+polygon = PackedVector2Array(177, 319, 177, 271, 220, 266, 220, 314)
+uv = PackedVector2Array(680, 550, 680, 438, 776, 438, 776, 550)
+script = ExtResource("43_church_door_visual")
+animates_light = false
+
 [node name="Cottage07" type="StaticBody2D" parent="NavigationRegion2D/Buildings/Residential" unique_id=475261291 groups=["simulation_houses", "simulation_solids"]]
 position = Vector2(1780, 1620)
 rotation = 0.17
 collision_mask = 0
 metadata/building_type = "large"
+metadata/fade_interior_with_roof = true
 
 [node name="Footprint" type="Polygon2D" parent="NavigationRegion2D/Buildings/Residential/Cottage07" unique_id=734226016]
+scale = Vector2(0.72, 0.72)
+position = Vector2(0, 14.56)
+visible = false
 color = Color(0.24313726, 0.2509804, 0.22352941, 1)
 polygon = PackedVector2Array(-85, -52, 85, -52, 85, 52, -85, 52)
 
 [node name="CollisionPolygon2D" type="CollisionPolygon2D" parent="NavigationRegion2D/Buildings/Residential/Cottage07" unique_id=994063577]
+scale = Vector2(0.72, 0.72)
+position = Vector2(0, 14.56)
 polygon = PackedVector2Array(-85, -52, 85, -52, 85, 52, -85, 52)
-
-[node name="Roof" type="Polygon2D" parent="NavigationRegion2D/Buildings/Residential/Cottage07" unique_id=229448647]
-color = Color(0.45882353, 0.40392157, 0.29411766, 1)
-polygon = PackedVector2Array(80, -47, 80, 47, -80, 47, -80, -47)
-
-[node name="ShadedSlope" type="Polygon2D" parent="NavigationRegion2D/Buildings/Residential/Cottage07/Roof" unique_id=9168999]
-color = Color(0.37164706, 0.32717648, 0.23823531, 1)
-polygon = PackedVector2Array(80, 47, -80, 47, -80, 0, 80, 0)
 
 [node name="Door" type="Polygon2D" parent="NavigationRegion2D/Buildings/Residential/Cottage07" unique_id=162114017]
 visible = false
@@ -1672,26 +1773,41 @@ position = Vector2(0, 48)
 color = Color(0.15686275, 0.17254902, 0.15686275, 1)
 polygon = PackedVector2Array(-8, -4, 8, -4, 8, 4, -8, 4)
 
+[node name="Exterior" type="Sprite2D" parent="NavigationRegion2D/Buildings/Residential/Cottage07"]
+self_modulate = Color(0.82, 0.865, 0.91, 1)
+texture_filter = 4
+position = Vector2(-80.6209006, -46.3121444)
+rotation = -0.17
+scale = Vector2(0.3926628, 0.3926628)
+texture = ExtResource("cottage_07")
+centered = false
+
+[node name="DoorPanel" type="Polygon2D" parent="NavigationRegion2D/Buildings/Residential/Cottage07/Exterior"]
+material = SubResource("ShaderMaterial_cottage_door")
+texture = ExtResource("cottage_door_wood")
+polygon = PackedVector2Array(139, 279, 139, 228, 181, 235, 181, 284)
+uv = PackedVector2Array(680, 550, 680, 438, 776, 438, 776, 550)
+script = ExtResource("43_church_door_visual")
+animates_light = false
+
 [node name="Cottage08" type="StaticBody2D" parent="NavigationRegion2D/Buildings/Residential" unique_id=261746540 groups=["simulation_houses", "simulation_solids"]]
 position = Vector2(860, 1110)
 rotation = -0.1
 collision_mask = 0
 metadata/building_type = "square"
+metadata/fade_interior_with_roof = true
 
 [node name="Footprint" type="Polygon2D" parent="NavigationRegion2D/Buildings/Residential/Cottage08" unique_id=328763285]
+scale = Vector2(0.79, 0.79)
+position = Vector2(0, 11.76)
+visible = false
 color = Color(0.24313726, 0.2509804, 0.22352941, 1)
 polygon = PackedVector2Array(-56, -56, 56, -56, 56, 56, -56, 56)
 
 [node name="CollisionPolygon2D" type="CollisionPolygon2D" parent="NavigationRegion2D/Buildings/Residential/Cottage08" unique_id=482508810]
+scale = Vector2(0.79, 0.79)
+position = Vector2(0, 11.76)
 polygon = PackedVector2Array(-56, -56, 56, -56, 56, 56, -56, 56)
-
-[node name="Roof" type="Polygon2D" parent="NavigationRegion2D/Buildings/Residential/Cottage08" unique_id=1723936060]
-color = Color(0.33333334, 0.34901962, 0.34509805, 1)
-polygon = PackedVector2Array(51, -51, 51, 51, -51, 51, -51, -51)
-
-[node name="ShadedSlope" type="Polygon2D" parent="NavigationRegion2D/Buildings/Residential/Cottage08/Roof" unique_id=525963711]
-color = Color(0.27, 0.2827059, 0.27952942, 1)
-polygon = PackedVector2Array(51, 51, -51, 51, -51, 0, 51, 0)
 
 [node name="Door" type="Polygon2D" parent="NavigationRegion2D/Buildings/Residential/Cottage08" unique_id=1476095592]
 visible = false
@@ -1699,32 +1815,41 @@ position = Vector2(0, 52)
 color = Color(0.15686275, 0.17254902, 0.15686275, 1)
 polygon = PackedVector2Array(-8, -4, 8, -4, 8, 4, -8, 4)
 
+[node name="Exterior" type="Sprite2D" parent="NavigationRegion2D/Buildings/Residential/Cottage08"]
+self_modulate = Color(0.82, 0.865, 0.91, 1)
+texture_filter = 4
+position = Vector2(-43.2915947, -66.2758113)
+rotation = 0.1
+scale = Vector2(0.4236209, 0.4236209)
+texture = ExtResource("cottage_08")
+centered = false
+
+[node name="DoorPanel" type="Polygon2D" parent="NavigationRegion2D/Buildings/Residential/Cottage08/Exterior"]
+material = SubResource("ShaderMaterial_cottage_door")
+texture = ExtResource("cottage_door_wood")
+polygon = PackedVector2Array(111, 279, 111, 233, 150, 229, 150, 275)
+uv = PackedVector2Array(680, 550, 680, 438, 776, 438, 776, 550)
+script = ExtResource("43_church_door_visual")
+animates_light = false
+
 [node name="Cottage09" type="StaticBody2D" parent="NavigationRegion2D/Buildings/Residential" unique_id=542739418 groups=["simulation_houses", "simulation_solids"]]
 position = Vector2(1850, 1100)
 rotation = 0.14
 collision_mask = 0
 metadata/building_type = "square"
+metadata/fade_interior_with_roof = true
 
 [node name="Footprint" type="Polygon2D" parent="NavigationRegion2D/Buildings/Residential/Cottage09" unique_id=1289470084]
-position = Vector2(-47.62671, -0.38240123)
-scale = Vector2(1.8649572, 0.9960166)
+visible = false
+position = Vector2(-28.576026, 23.5219972)
+scale = Vector2(1.1189743, 0.59761)
 color = Color(0.24313726, 0.2509804, 0.22352941, 1)
 polygon = PackedVector2Array(-60, -60, 60, -60, 60, 60, -6, 60, -6, 140, -60, 140)
 
 [node name="CollisionPolygon2D" type="CollisionPolygon2D" parent="NavigationRegion2D/Buildings/Residential/Cottage09" unique_id=2025615862]
-position = Vector2(-47.62671, -0.38240123)
-scale = Vector2(1.8649572, 0.9960166)
+position = Vector2(-28.576026, 23.5219972)
+scale = Vector2(1.1189743, 0.59761)
 polygon = PackedVector2Array(-60, -60, 60, -60, 60, 60, -6, 60, -6, 140, -60, 140)
-
-[node name="Roof" type="Polygon2D" parent="NavigationRegion2D/Buildings/Residential/Cottage09" unique_id=2012547213]
-position = Vector2(-47.62671, -0.38240123)
-scale = Vector2(1.8649572, 0.9960166)
-color = Color(0.3882353, 0.3372549, 0.27058825, 1)
-polygon = PackedVector2Array(-55, -55, 55, -55, 55, 55, -11, 55, -11, 135, -55, 135)
-
-[node name="ShadedSlope" type="Polygon2D" parent="NavigationRegion2D/Buildings/Residential/Cottage09/Roof" unique_id=939451386]
-color = Color(0.3144706, 0.2731765, 0.21917649, 1)
-polygon = PackedVector2Array(55, 55, -11, 55, -11, 135, -55, 135, -55, 40, 55, 40)
 
 [node name="Door" type="Polygon2D" parent="NavigationRegion2D/Buildings/Residential/Cottage09" unique_id=986630898]
 visible = false
@@ -1732,26 +1857,42 @@ position = Vector2(0, 56)
 color = Color(0.15686275, 0.17254902, 0.15686275, 1)
 polygon = PackedVector2Array(-8, -4, 8, -4, 8, 4, -8, 4)
 
+[node name="Exterior" type="Sprite2D" parent="NavigationRegion2D/Buildings/Residential/Cottage09"]
+self_modulate = Color(0.82, 0.865, 0.91, 1)
+texture_filter = 4
+position = Vector2(-126.259893, -46.0654465)
+rotation = -0.14
+scale = Vector2(0.3447204, 0.3447204)
+texture = ExtResource("cottage_09")
+centered = false
+
+[node name="DoorPanel" type="Polygon2D" parent="NavigationRegion2D/Buildings/Residential/Cottage09/Exterior"]
+material = SubResource("ShaderMaterial_cottage_door")
+texture = ExtResource("cottage_door_wood")
+polygon = PackedVector2Array(300, 352, 300, 304, 340, 308, 340, 356)
+uv = PackedVector2Array(680, 550, 680, 438, 776, 438, 776, 550)
+script = ExtResource("43_church_door_visual")
+animates_light = false
+
 [node name="Cottage10" type="StaticBody2D" parent="NavigationRegion2D/Buildings/Residential" unique_id=1427476945 groups=["simulation_houses", "simulation_solids"]]
 position = Vector2(1070, 890)
 rotation = -0.08
 collision_mask = 0
 metadata/building_type = "L"
+metadata/fade_interior_with_roof = true
+metadata/entrance_half_width = 19.32
 
 [node name="Footprint" type="Polygon2D" parent="NavigationRegion2D/Buildings/Residential/Cottage10" unique_id=1941317386]
+scale = Vector2(0.69, 0.69)
+position = Vector2(-14.756, 23.25)
+visible = false
 color = Color(0.24313726, 0.2509804, 0.22352941, 1)
 polygon = PackedVector2Array(-85, -75, 85, -75, 85, -8, 8, -8, 8, 75, -85, 75)
 
 [node name="CollisionPolygon2D" type="CollisionPolygon2D" parent="NavigationRegion2D/Buildings/Residential/Cottage10" unique_id=1350581762]
+scale = Vector2(0.69, 0.69)
+position = Vector2(-14.756, 23.25)
 polygon = PackedVector2Array(-85, -75, 85, -75, 85, -8, 8, -8, 8, 75, -85, 75)
-
-[node name="Roof" type="Polygon2D" parent="NavigationRegion2D/Buildings/Residential/Cottage10" unique_id=1371065474]
-color = Color(0.3764706, 0.3372549, 0.30980393, 1)
-polygon = PackedVector2Array(80, -70, 80, -13, 5.92893, -13, 3, -10.07107, 3, 70, -80, 70, -80, -70)
-
-[node name="ShadedSlope" type="Polygon2D" parent="NavigationRegion2D/Buildings/Residential/Cottage10/Roof" unique_id=1701503178]
-color = Color(0.30494118, 0.2731765, 0.2509412, 1)
-polygon = PackedVector2Array(3, 70, -80, 70, -80, 0, 3, 0)
 
 [node name="Door" type="Polygon2D" parent="NavigationRegion2D/Buildings/Residential/Cottage10" unique_id=1898239951]
 visible = false
@@ -1759,26 +1900,42 @@ position = Vector2(-47.6, 71)
 color = Color(0.15686275, 0.17254902, 0.15686275, 1)
 polygon = PackedVector2Array(-8, -4, 8, -4, 8, 4, -8, 4)
 
+[node name="Exterior" type="Sprite2D" parent="NavigationRegion2D/Buildings/Residential/Cottage10"]
+self_modulate = Color(0.82, 0.865, 0.91, 1)
+texture_filter = 4
+position = Vector2(-70.329713, -69.2263923)
+rotation = 0.08
+scale = Vector2(0.3598191, 0.3598191)
+texture = ExtResource("cottage_10")
+centered = false
+
+[node name="DoorPanel" type="Polygon2D" parent="NavigationRegion2D/Buildings/Residential/Cottage10/Exterior"]
+material = SubResource("ShaderMaterial_cottage_door")
+texture = ExtResource("cottage_door_wood")
+polygon = PackedVector2Array(73, 396, 73, 346, 117, 342, 117, 393)
+uv = PackedVector2Array(680, 550, 680, 438, 776, 438, 776, 550)
+script = ExtResource("43_church_door_visual")
+animates_light = false
+
 [node name="Cottage11" type="StaticBody2D" parent="NavigationRegion2D/Buildings/Residential" unique_id=787485496 groups=["simulation_houses", "simulation_solids"]]
 position = Vector2(1360, 1490)
 rotation = 0.12
 collision_mask = 0
 metadata/building_type = "L"
+metadata/fade_interior_with_roof = true
+metadata/entrance_half_width = 18.48
 
 [node name="Footprint" type="Polygon2D" parent="NavigationRegion2D/Buildings/Residential/Cottage11" unique_id=1127077395]
+scale = Vector2(0.66, 0.66)
+position = Vector2(-17.136, 25.16)
+visible = false
 color = Color(0.24313726, 0.2509804, 0.22352941, 1)
 polygon = PackedVector2Array(-90, -74, 90, -74, 90, -8, 8, -8, 8, 74, -90, 74)
 
 [node name="CollisionPolygon2D" type="CollisionPolygon2D" parent="NavigationRegion2D/Buildings/Residential/Cottage11" unique_id=880343634]
+scale = Vector2(0.66, 0.66)
+position = Vector2(-17.136, 25.16)
 polygon = PackedVector2Array(-90, -74, 90, -74, 90, -8, 8, -8, 8, 74, -90, 74)
-
-[node name="Roof" type="Polygon2D" parent="NavigationRegion2D/Buildings/Residential/Cottage11" unique_id=278600886]
-color = Color(0.45882353, 0.40392157, 0.29411766, 1)
-polygon = PackedVector2Array(85, -69, 85, -13, 5.92893, -13, 3, -10.07107, 3, 69, -85, 69, -85, -69)
-
-[node name="ShadedSlope" type="Polygon2D" parent="NavigationRegion2D/Buildings/Residential/Cottage11/Roof" unique_id=1803041153]
-color = Color(0.37164706, 0.32717648, 0.23823531, 1)
-polygon = PackedVector2Array(3, 69, -85, 69, -85, 0, 3, 0)
 
 [node name="Door" type="Polygon2D" parent="NavigationRegion2D/Buildings/Residential/Cottage11" unique_id=1824739856]
 visible = false
@@ -1786,32 +1943,64 @@ position = Vector2(-50.4, 70)
 color = Color(0.15686275, 0.17254902, 0.15686275, 1)
 polygon = PackedVector2Array(-8, -4, 8, -4, 8, 4, -8, 4)
 
+[node name="Exterior" type="Sprite2D" parent="NavigationRegion2D/Buildings/Residential/Cottage11"]
+self_modulate = Color(0.82, 0.865, 0.91, 1)
+texture_filter = 4
+position = Vector2(-95.3563838, -59.0262756)
+rotation = -0.12
+scale = Vector2(0.3479784, 0.3479784)
+texture = ExtResource("cottage_11")
+centered = false
+
+[node name="DoorPanel" type="Polygon2D" parent="NavigationRegion2D/Buildings/Residential/Cottage11/Exterior"]
+material = SubResource("ShaderMaterial_cottage_door")
+texture = ExtResource("cottage_door_wood")
+polygon = PackedVector2Array(60, 393, 60, 344, 105, 348, 105, 397)
+uv = PackedVector2Array(680, 550, 680, 438, 776, 438, 776, 550)
+script = ExtResource("43_church_door_visual")
+animates_light = false
+
 [node name="Farmhouse12" type="StaticBody2D" parent="NavigationRegion2D/Buildings/Residential" unique_id=302091408 groups=["simulation_houses", "simulation_solids"]]
 position = Vector2(680, 1600)
 rotation = -0.16
 collision_mask = 0
 metadata/building_type = "farmhouse"
+metadata/fade_interior_with_roof = true
 
 [node name="Footprint" type="Polygon2D" parent="NavigationRegion2D/Buildings/Residential/Farmhouse12" unique_id=96162745]
+scale = Vector2(0.68, 0.68)
+position = Vector2(0, 14.72)
+visible = false
 color = Color(0.24313726, 0.2509804, 0.22352941, 1)
 polygon = PackedVector2Array(-114, -46, 114, -46, 114, 46, -114, 46)
 
 [node name="CollisionPolygon2D" type="CollisionPolygon2D" parent="NavigationRegion2D/Buildings/Residential/Farmhouse12" unique_id=1899507141]
+scale = Vector2(0.68, 0.68)
+position = Vector2(0, 14.72)
 polygon = PackedVector2Array(-114, -46, 114, -46, 114, 46, -114, 46)
-
-[node name="Roof" type="Polygon2D" parent="NavigationRegion2D/Buildings/Residential/Farmhouse12" unique_id=1806086255]
-color = Color(0.33333334, 0.34901962, 0.34509805, 1)
-polygon = PackedVector2Array(109, -41, 109, 41, -109, 41, -109, -41)
-
-[node name="ShadedSlope" type="Polygon2D" parent="NavigationRegion2D/Buildings/Residential/Farmhouse12/Roof" unique_id=1467203656]
-color = Color(0.27, 0.2827059, 0.27952942, 1)
-polygon = PackedVector2Array(109, 41, -109, 41, -109, 0, 109, 0)
 
 [node name="Door" type="Polygon2D" parent="NavigationRegion2D/Buildings/Residential/Farmhouse12" unique_id=617868913]
 visible = false
 position = Vector2(0, 42)
 color = Color(0.15686275, 0.17254902, 0.15686275, 1)
 polygon = PackedVector2Array(-8, -4, 8, -4, 8, 4, -8, 4)
+
+[node name="Exterior" type="Sprite2D" parent="NavigationRegion2D/Buildings/Residential/Farmhouse12"]
+self_modulate = Color(0.82, 0.865, 0.91, 1)
+texture_filter = 4
+position = Vector2(-72.5276386, -66.9701707)
+rotation = 0.16
+scale = Vector2(0.3576827, 0.3576827)
+texture = ExtResource("cottage_12")
+centered = false
+
+[node name="DoorPanel" type="Polygon2D" parent="NavigationRegion2D/Buildings/Residential/Farmhouse12/Exterior"]
+material = SubResource("ShaderMaterial_cottage_door")
+texture = ExtResource("cottage_door_wood")
+polygon = PackedVector2Array(228, 282, 228, 233, 273, 226, 273, 277)
+uv = PackedVector2Array(680, 550, 680, 438, 776, 438, 776, 550)
+script = ExtResource("43_church_door_visual")
+animates_light = false
 
 [node name="Public" type="Node2D" parent="NavigationRegion2D/Buildings" unique_id=206446520]
 

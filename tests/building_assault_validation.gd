@@ -82,8 +82,14 @@ func run() -> void:
 		await converted_target_during_assault()
 		await finish()
 		return
+	if "--mission-shelter-only" in OS.get_cmdline_user_args():
+		await mission_shelter_placement()
+		await mission_home_reservations()
+		await finish()
+		return
 	await geometry_and_noise()
 	await mission_shelter_placement()
+	await mission_home_reservations()
 	await ordinary_warning()
 	await clear_and_convert()
 	await simultaneous_assaults()
@@ -221,6 +227,19 @@ func _shelter_settled(building: InteractiveBuilding) -> bool:
 			if other != resident and resident.global_position.distance_to(other.global_position) < 20.0:
 				return false
 	return true
+
+
+func mission_home_reservations() -> void:
+	await setup(SIMULATION_MAP)
+	for body in get_nodes_in_group("simulation_houses"):
+		var building := body.get_node("InteractiveBuilding") as InteractiveBuilding
+		check(building.shelter_approach().is_finite(), "Navigation reaches " + str(body.name))
+		var assigned := 0
+		for resident in mission.villagers:
+			if mission.shelter_buildings.get(resident.private_shelter_marker(true)) == building:
+				assigned += 1
+				check(building.request_shelter(resident), "%s reserves a shelter place in %s" % [resident.name, body.name])
+		check(building._rest.size() == assigned, "All %d assigned residents fit in %s" % [assigned, body.name])
 
 
 func ordinary_warning() -> void:
