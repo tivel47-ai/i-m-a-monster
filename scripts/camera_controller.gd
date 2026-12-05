@@ -22,7 +22,8 @@ func _ready() -> void:
 			if not InputMap.has_action(action):
 				SETTINGS.apply_key(action, SETTINGS.CAMERA_ZOOM[action].bindings)
 	get_viewport().size_changed.connect(_on_viewport_size_changed)
-	_set_zoom_level(zoom.x)
+	global_position = map_bounds.get_center() - offset
+	_set_zoom_level(min_zoom)
 
 
 func _input(event: InputEvent) -> void:
