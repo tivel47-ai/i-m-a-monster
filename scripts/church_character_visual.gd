@@ -15,7 +15,6 @@ const STANCE_ROW := 2
 const IDLE_ROW := 3
 const MOVEMENT_ROW := 5
 const SERMON_ROW := 21
-const BELL_ROW := 24
 const ACTION_ROW := 25
 const GUARD_ACTION_ROWS := 6
 const PRIEST_ACTION_ROWS := 3
@@ -27,7 +26,6 @@ const HURT_FRAMES := 6
 const SERMON_FRAMES := 8
 const SERMON_VARIANTS := 3
 const SERMON_FRAME_SECONDS := 0.20
-const BELL_FRAMES := 8
 const WALK_DISTANCE := 28.0
 const RUN_DISTANCE := 37.0
 
@@ -84,7 +82,6 @@ func _physics_process(delta: float) -> void:
 		return
 
 	_update_motion(displacement.length(), delta)
-	var bell_frame := _bell_frame()
 	var preaching: bool = (_motion == Motion.STOP and not is_escort
 		and not is_instance_valid(_actor.interior_building) and _actor.priest_routine.is_preaching)
 	if not preaching:
@@ -93,7 +90,7 @@ func _physics_process(delta: float) -> void:
 		_aim(opponent.global_position - _actor.global_position)
 	elif _motion != Motion.STOP:
 		_aim(displacement)
-	elif bell_frame >= 0 or preaching:
+	elif preaching:
 		_aim(Vector2(-1.0 if _is_west() else 1.0, 1.0))
 
 	if _advance_turn(delta):
@@ -102,8 +99,6 @@ func _physics_process(delta: float) -> void:
 		_show_combat(opponent)
 	elif _motion != Motion.STOP:
 		_show_locomotion()
-	elif bell_frame >= 0:
-		_show_frame(bell_frame, BELL_ROW, _is_west())
 	elif preaching:
 		_show_sermon(delta)
 	else:
@@ -263,13 +258,6 @@ func _show_idle() -> void:
 		_show_frame(step % 8, IDLE_ROW + int(step >= 24), _is_west())
 	else:
 		_show_turn(1.0 + sin(_idle_time * TAU / 1.8) * 0.012)
-
-
-func _bell_frame() -> int:
-	if is_escort or not is_instance_valid(_actor.defense):
-		return -1
-	var service: Node = _actor.defense.last_stand
-	return service.church_bell_visual_frame(_actor, BELL_FRAMES) if is_instance_valid(service) else -1
 
 
 func _show_sermon(delta: float) -> void:

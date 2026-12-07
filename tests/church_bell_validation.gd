@@ -2,7 +2,6 @@ extends SceneTree
 
 const MISSION = preload("res://scenes/village_simulation_map.tscn")
 const MONSTER = preload("res://scenes/zombie.tscn")
-const VISUAL = preload("res://scripts/church_character_visual.gd")
 
 var mission: Node2D
 var last: Node
@@ -75,13 +74,58 @@ func shelter(witness: bool) -> bool:
 		return false
 	return await wait_for(func(): return priest.interior_building == last.church, 180)
 
+func priest_steps_on_church_floor() -> bool:
+	var layout: BuildingInterior = last.church.layout
+	var feet := layout.to_local(priest.global_position + Vector2.DOWN * BuildingInterior.ACTOR_FEET_Y)
+	return Geometry2D.is_point_in_polygon(feet, layout.outline) and ChurchCutaway.FLOOR_OBSTACLES.all(
+		func(bounds: Rect2) -> bool: return not bounds.has_point(feet))
+
+
+func priest_walks_to_rest() -> void:
+	var target: Vector2 = last.church._rest.get(priest, Vector2.INF)
+	var floor_only := target.is_finite()
+	for frame in 660:
+		floor_only = floor_only and priest_steps_on_church_floor()
+		if priest.global_position.distance_to(target) <= 2.0:
+			break
+		await step()
+	check(floor_only and priest.global_position.distance_to(target) <= 2.0,
+		"Priest walks from the threshold to a valid resting place without stepping on masonry or furniture")
+
+
+func wing_roofs_and_facades_align() -> bool:
+	var body: Node = last.church.get_parent()
+	for name in ["WestWing", "EastWing"]:
+		var wing := body.find_child(name, true, false) as Sprite2D
+		var facade := body.find_child(name + "Facade", true, false) as Sprite2D
+		var eave := body.find_child(name + "Eave", true, false) as Sprite2D
+		var rear_slope := body.find_child(name + "RearSlope", true, false) as Polygon2D
+		if wing == null or facade == null or eave == null or rear_slope == null:
+			return false
+		if facade.modulate.a != 1.0 or eave.modulate.a > 0.01 or rear_slope.modulate.a > 0.01:
+			return false
+		if rear_slope.texture != wing.texture or not rear_slope.global_transform.is_equal_approx(wing.global_transform):
+			return false
+		var roof_edge := wing.to_global(wing.offset + facade.region_rect.position - wing.region_rect.position)
+		if not facade.to_global(facade.offset).is_equal_approx(roof_edge):
+			return false
+	return true
+
 func church_alarm_and_beacon() -> void:
 	await setup()
 	check(guards.all(func(actor): return last.church_search_route(actor).size() == 3),
 		"Every starting ordinary guard has three accessible church observation points")
 	check(await shelter(true), "Priest physically enters the church")
-	check(last.church.door_closed and last.church.door_hp == 500.0 and last.church.layout.barricade_ratio == 1.0, "Full crossing seals the 500 HP door in the same physics frame")
+	check(last.church.door_closed and last.church.door_hp == 500.0 and last.church.signal_sealed,
+		"Full crossing seals the 500 HP door in the same physics frame")
 	check(alert.level == alert.Level.NORMAL and is_finite(last.church_bell_ends_at), "Personal sighting starts a timer before any global alert")
+	var cutaway: ChurchCutaway = last.church.layout.church_cutaway
+	check(cutaway != null and cutaway.get_parent().modulate.a == 0.0, "The roof hides the authored interior without disabling the work positions")
+	var camera := mission.get_node("Camera2D") as Camera2D
+	camera._set_zoom_level(camera.max_zoom)
+	check(await wait_for(func(): return cutaway.get_parent().modulate.a > 0.99, 30), "Zoom reveal exposes the cutaway")
+	check(wing_roofs_and_facades_align(), "The rear slopes share the wing texture and registration and fade while the window facades stay visible")
+	check(priest.get_node_or_null("BellPullPose") == null, "The walk to the rope uses normal locomotion")
 	for actor in protectors:
 		actor.global_position = last.door_post(actor.priest_guard.slot) + Vector2(0, 22)
 		actor.autonomous_movement_enabled = true
@@ -97,17 +141,19 @@ func church_alarm_and_beacon() -> void:
 	guard.global_position = Vector2(1390, 669)
 	civilian.global_position = Vector2(1412, 665)
 	civilian.escort.courage = 1.0
+	check(await wait_for(func(): return last._bell_at_rope, 780), "The rope approach goes around church furnishings")
 	var ends_at: float = last.church_bell_ends_at
 	check(await wait_for(func(): return defense.elapsed >= ends_at - 0.1, 700), "Countdown uses mission time")
 	check(alert.level == alert.Level.NORMAL and not alert.activate_church_bell(priest), "An early call cannot complete the church bell")
-	check(await wait_for(func(): return alert.level == alert.Level.ALARM, 25), "Church bell raises the global level after ten game seconds")
+	check(last.church.resident_at_work(priest) and priest_steps_on_church_floor() and cutaway._rope.distance_to(ChurchCutaway.ROPE_REST) > 1.0,
+		"Priest reaches the role's work point and takes the rope before the first stroke")
+	check(await wait_for(func(): return alert.level == alert.Level.ALARM, 25), "Church bell raises the global level at the end of the pull")
 	check(alert.bell_source == alert.BellSource.CHURCH and alert.danger == 0.0, "Alarm identifies the church and starts the usual danger meter at zero")
 	check(alert.bell_audio.playing, "The church plays the shared bell sound on successful activation")
-	var priest_pose := priest.get_node_or_null("PriestVisual") as VISUAL
-	check(last.church_bell_visual_frame(priest, VISUAL.BELL_FRAMES) >= 0, "Successful sound exposes an animation phase while priest is sheltered")
-	check(priest_pose != null and await wait_for(func(): return priest_pose.region_rect.position.y == VISUAL.BELL_ROW * VISUAL.CELL.y, 24),
-		"Priest plays the authored bell rope row")
-	check(last.church_bell_visual_frame(protectors[0], VISUAL.BELL_FRAMES) == -1, "Church ringing pose is scoped to its priest")
+	var priest_pose := priest.get_node_or_null("BellPullPose") as Sprite2D
+	check(priest_pose != null and priest_pose.visible and priest_pose.region_rect.position.y == 2 * ChurchCutaway.BELL.CELL.y,
+		"Priest uses the five-frame shared rope clip over the tower audio")
+	check(protectors[0].get_node_or_null("BellPullPose") == null, "Church ringing pose is scoped to its priest")
 	check(guards.all(func(actor): return actor.guard_ai.church_inspection_until > defense.elapsed and not actor.guard_ai.mobilizing), "Ordinary guards receive church inspection instead of square mobilization")
 	check(protectors.all(func(actor): return actor.guard_ai == null), "Bodyguards stay assigned to the doorway")
 	guard.autonomous_movement_enabled = true
@@ -126,9 +172,27 @@ func church_alarm_and_beacon() -> void:
 	last.church._damage_entrance(410.0)
 	last.church.request_resident_exit(priest)
 	check(not last.church.departing.has(priest), "Early sheltered priest stays inside during organized defense after a breach")
-	check(await wait_for(func(): return last.beacon_lit, 615), "Beacon lights after preparation")
+	check(await wait_for(func(): return last.church.resident_at_work(priest), 220), "Priest physically approaches the separate hearth position")
+	check(priest_steps_on_church_floor(), "Hearth working pose is anchored to the floor in front of the fireplace")
+	check(last.signal_remaining >= 9.95, "The hearth countdown starts after arrival")
+	check(await wait_for(func(): return priest.get_node_or_null("HearthWorkPose") != null, 12), "Priest enters the hearth clip")
+	var remaining: float = last.signal_remaining
+	paused = true
+	for i in 4:
+		await step()
+	check(last.signal_remaining == remaining, "Tactical pause freezes the working clip and its timer")
+	paused = false
+	priest.global_position = last.church.layout.to_global(Vector2(-36, -66))
+	await step()
+	await step()
+	check(last.signal_remaining == 10.0 and not priest.get_node("HearthWorkPose").visible and cutaway._embers == 0.0,
+		"Leaving the hearth before contact releases the pose and resets the unlit hearth")
+	check(await wait_for(func(): return last.church.resident_at_work(priest), 220), "The interrupted operator walks back to retry")
+	check(await wait_for(func(): return last.beacon_lit, 615), "Hearth contact lights the beacon after preparation")
 	check(alert.level == alert.Level.LAST_STAND and last.wave == last.Wave.TRAVELING and is_equal_approx(last.travel_remaining, 90.0),
 		"The beacon starts the regular 90-second reinforcement timer")
+	check(await wait_for(func(): return not priest.get_node("HearthWorkPose").visible, 45), "The finite action releases the priest's pose")
+	check(cutaway._embers > 0.99 and not last.church.resident_at_work(priest), "The fire stays lit after the work position is released")
 
 func interrupted_bells() -> void:
 	await setup()
@@ -155,6 +219,7 @@ func interrupted_bells() -> void:
 	await setup()
 	check(await shelter(false), "Priest can shelter without a personal sighting")
 	check(last.church.door_hp == 500.0 and not is_finite(last.church_bell_ends_at), "Shelter and doorway posts do not require a sighting, but the bell does")
+	await priest_walks_to_rest()
 
 	await setup()
 	check(await shelter(true), "Priest starts preparation before transformation")

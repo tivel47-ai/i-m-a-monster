@@ -24,6 +24,7 @@ var _crossbow_visual: CROSSBOW_VISUAL
 var _church_visual: CHURCH_CHARACTER_VISUAL
 var _bell_pose: Sprite2D
 var _well_pose: Sprite2D
+var _hearth_pose: Sprite2D
 var _skip_well_once: SQUARE_WELL
 
 const MOVEMENT_STALL_TIMEOUT := 3.0
@@ -480,7 +481,7 @@ func _sprite_map(flag: StringName) -> Node:
 
 
 func body_visual_sprite() -> Sprite2D:
-	for pose in [_bell_pose, _well_pose]:
+	for pose in [_bell_pose, _well_pose, _hearth_pose]:
 		if pose != null and pose.visible:
 			return pose
 	return _body_sprite
@@ -509,6 +510,15 @@ func show_bell_pose(atlas: Texture2D, frame: Rect2, feet: Vector2, direction := 
 
 func show_well_pose(atlas: Texture2D, frame: Rect2, feet: Vector2) -> void:
 	_well_pose = _show_activity_pose(_well_pose, &"WellWorkPose", atlas, frame, feet, Vector2.RIGHT)
+
+
+func show_hearth_pose(atlas: Texture2D, frame: Rect2, feet: Vector2, mirrored := false) -> void:
+	_hearth_pose = _show_activity_pose(_hearth_pose, &"HearthWorkPose", atlas, frame, feet, Vector2(-1.0, -1.0))
+	_hearth_pose.flip_h = mirrored
+
+
+func clear_hearth_pose() -> void:
+	_clear_activity_pose(_hearth_pose)
 
 
 func _show_activity_pose(pose: Sprite2D, pose_name: StringName, atlas: Texture2D,
@@ -1356,6 +1366,7 @@ func _die(attacker: Node = null) -> void:
 	collision_layer = 0
 	collision_mask = 0
 	$CollisionShape2D.set_deferred("disabled", true)
+	clear_hearth_pose()
 	if _church_visual != null:
 		clear_bell_pose()
 		_church_visual.death_finished.connect(_leave_blood_pool, CONNECT_ONE_SHOT)
@@ -1550,6 +1561,7 @@ func _complete_conversion() -> void:
 	if infection_source == InfectionSource.ZOMBIE_COMBAT:
 		polygon.color = converted_color
 	clear_bell_pose()
+	clear_hearth_pose()
 	if _body_sprite != null:
 		_body_sprite.hide()
 		_body_sprite.set_physics_process(false)

@@ -255,7 +255,8 @@ func test_signal() -> void:
 	check(await until(func(): return protectors.all(func(actor): return actor.global_position.distance_to(last.door_post(actor.priest_guard.slot)) <= actor.arrival_tolerance), 75), "Both guards physically take different posts beside the actual doorway")
 	for protector in protectors:
 		protector.autonomous_movement_enabled = false
-	last._update_signal(9.9)
+	check(await until(func(): return church.resident_at_work(priest), 720), "Priest reaches the hearth via the interior navigation map")
+	last._update_signal(last.signal_remaining - 0.1)
 	check(not last.beacon_lit and last.wave == last.Wave.UNSENT and defense.alert.level == defense.alert.Level.ORGANIZED_DEFENSE, "A partial activation sends no wave and keeps organized defense")
 	last._update_signal(0.1)
 	check(last.beacon_lit and last.travel_remaining == 90.0, "Signal completion permanently lights the beacon and initializes 90 game seconds")
@@ -453,7 +454,7 @@ func test_replacement_signal() -> void:
 	last._assign_operator()
 	check(await until(func(): return substitute.interior_building == church, 150), "Replacement physically enters after the breach")
 	check(last.signal_remaining == 20.0 and church.door_hp == 0.0, "Villager activation takes 20 seconds and cannot reseal the door")
-	await frames(2)
+	check(await until(func(): return church.resident_at_work(substitute), 720), "Replacement reaches the same hearth position")
 	last._update_signal(20.0)
 	await frames(1)
 	check(last.wave == last.Wave.TRAVELING and last.travel_remaining == 90.0 and defense.alert.level == defense.alert.Level.LAST_STAND, "The substitute starts the same travel time and Last Stand stage")

@@ -63,6 +63,8 @@ var _elapsed := 0.0
 var _next_noise := 0.0
 var _roof_alpha := 1.0
 var _roof_target := 1.0
+var _work_actor: Node2D
+var _work_point := Vector2.ZERO
 
 
 func configure(owner_map: Node2D, config: BuildingRules, body: StaticBody2D, hint: Vector2) -> bool:
@@ -180,7 +182,30 @@ func request_resident_exit(resident: Node2D) -> void:
 
 func resident_at_rest(resident: Node2D) -> bool:
 	return residents.has(resident) and _crossing != resident and not departing.has(resident) \
-		and not workers.has(resident) and not battle_active and monsters.is_empty()
+		and not workers.has(resident) and _work_actor != resident and not battle_active and monsters.is_empty()
+
+
+func assign_resident_work(resident: Node2D, local_point: Vector2) -> void:
+	_work_actor = resident
+	_work_point = layout.to_global(local_point)
+	_paths.erase(resident)
+	set_physics_process(true)
+
+
+func release_resident_work(resident: Node2D) -> void:
+	if _work_actor == resident:
+		_work_actor = null
+		_paths.erase(resident)
+
+
+func _resident_work_available(resident: Node2D) -> bool:
+	return is_instance_valid(resident) and residents.has(resident) and resident == _work_actor \
+		and resident != _crossing and not departing.has(resident) and not battle_active and monsters.is_empty() \
+		and resident.is_available_for_infection() and not resident.threat_reaction.is_exposure_frozen()
+
+
+func resident_at_work(resident: Node2D) -> bool:
+	return _resident_work_available(resident) and resident.global_position.distance_to(_work_point) <= ARRIVAL
 
 
 func order_assault(zombie: CharacterBody2D) -> void:
@@ -299,6 +324,8 @@ func _remove_unavailable() -> void:
 
 
 func _clear_actor(actor: Variant) -> void:
+	if actor == _work_actor:
+		_work_actor = null
 	_paths.erase(actor)
 	_rest.erase(actor)
 	_worker_retry.erase(actor)
@@ -831,6 +858,9 @@ func _update_residents(delta: float) -> void:
 				continue
 			if not departing.has(resident) and _engage_visible_carrier(resident, delta):
 				continue
+			if _resident_work_available(resident):
+				_walk(resident, _work_point, resident.move_speed, delta, true)
+				continue
 			_idle_inside(resident, delta)
 	if at_work == 0:
 		return
@@ -860,14 +890,14 @@ func _update_residents(delta: float) -> void:
 func _assign_workers(working: bool) -> void:
 	for i in workers.size():
 		var current := workers[i]
-		if not working or not is_instance_valid(current) or not current.is_available_for_infection() or departing.has(current) or current.threat_reaction.is_exposure_frozen():
+		if not working or not is_instance_valid(current) or current == _work_actor or not current.is_available_for_infection() or departing.has(current) or current.threat_reaction.is_exposure_frozen():
 			workers[i] = null
 		if not working or workers[i] != null:
 			continue
 		var best := INF
 		var goal := layout.to_global(layout.repair_points[i])
 		for resident in residents:
-			if workers.has(resident) or departing.has(resident) or not resident.is_available_for_infection() or resident.threat_reaction.is_exposure_frozen() or _elapsed < float(_worker_retry.get(resident, 0.0)):
+			if workers.has(resident) or departing.has(resident) or resident == _work_actor or not resident.is_available_for_infection() or resident.threat_reaction.is_exposure_frozen() or _elapsed < float(_worker_retry.get(resident, 0.0)):
 				continue
 			var distance: float = resident.global_position.distance_squared_to(goal)
 			if distance < best and not _path(resident.global_position, goal, layout.map, 4.0).is_empty():

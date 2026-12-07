@@ -6,10 +6,13 @@ signal beacon_ignited(source: Node2D)
 const SECTION = preload("res://scripts/last_stand_barricade.gd")
 const SQUAD = preload("res://scripts/reinforcement_squad.gd")
 const CHURCH_BELL_SECONDS := 10.0
+const BELL_PULL_SECONDS := 0.9
+const BELL_RELEASE_SECONDS := 0.24
 const BELL_SWING_PERIOD := 1.25
 const BELL_SWING_ANGLE := 0.30
 const PRIEST_SIGNAL_SECONDS := 10.0
 const RESIDENT_SIGNAL_SECONDS := 20.0
+const HEARTH_RELEASE_SECONDS := 0.42
 const TRAVEL_SECONDS := 90.0
 
 enum Wave { UNSENT, TRAVELING, ARRIVED }
@@ -50,6 +53,9 @@ var door_posts := PackedVector2Array()
 var church_bell: Sprite2D
 var beacon_fire: AnimatedSprite2D
 var _ringing_audio: AudioStreamPlayer
+var _cutaway: ChurchCutaway
+var _bell_at_rope := false
+var _hearth_release_left := 0.0
 
 
 func initialize(owner_map: Node2D, service: Node) -> void:
@@ -78,6 +84,7 @@ func initialize(owner_map: Node2D, service: Node) -> void:
 	if church.layout.exterior_art != null:
 		church_bell = church.layout.exterior_art.get_node_or_null("ChurchBell") as Sprite2D
 		beacon_fire = church.layout.exterior_art.get_node_or_null("BeaconFire") as AnimatedSprite2D
+	_cutaway = church.layout.church_cutaway
 	church.signal_operator_entered.connect(_on_operator_entered)
 	church.resident_sheltered.connect(_on_church_sheltered)
 	defense.alert.level_changed.connect(_on_alert_changed)
@@ -229,6 +236,8 @@ func _on_church_sheltered(actor: Node2D, after_sighting: bool) -> void:
 	church_posts_active = true
 	if after_sighting and defense.alert.level < defense.alert.Level.ALARM:
 		church_bell_ends_at = defense.elapsed + CHURCH_BELL_SECONDS
+		if _cutaway != null:
+			church.assign_resident_work(actor, ChurchCutaway.BELL_POINT)
 		queue_redraw()
 
 
@@ -246,21 +255,13 @@ func _can_prepare_church_bell() -> bool:
 
 
 func church_bell_ready(actor: Node2D) -> bool:
-	return actor == sheltered_priest and defense.elapsed >= church_bell_ends_at and _can_prepare_church_bell()
+	return actor == sheltered_priest and defense.elapsed >= church_bell_ends_at and _can_prepare_church_bell() \
+		and (_cutaway == null or (_bell_at_rope and church.resident_at_work(actor)))
 
 func priest_has_church_duty(actor: Node2D) -> bool:
 	if actor == operator and not beacon_lit: return true
 	if actor != sheltered_priest: return false
 	return is_finite(church_bell_ends_at) or (is_instance_valid(_ringing_audio) and _ringing_audio.playing)
-
-
-func church_bell_visual_frame(actor: Node2D, frames: int) -> int:
-	if actor != sheltered_priest or not has_sheltered_priest() or not actor.is_available_for_infection():
-		return -1
-	if not is_instance_valid(_ringing_audio) or not _ringing_audio.playing:
-		return -1
-	var phase := fposmod(_ringing_audio.get_playback_position() / BELL_SWING_PERIOD, 1.0)
-	return mini(int(phase * frames), frames - 1)
 
 
 func _update_church_bell() -> void:
@@ -269,23 +270,59 @@ func _update_church_bell() -> void:
 	queue_redraw()
 	if not _can_prepare_church_bell():
 		church_bell_ends_at = INF
-	elif defense.elapsed >= church_bell_ends_at:
+		_release_bell_pull()
+		return
+	if _cutaway != null:
+		if not church.resident_at_work(sheltered_priest):
+			if _bell_at_rope:
+				church_bell_ends_at = INF
+				_release_bell_pull()
+			return
+		if not _bell_at_rope:
+			_bell_at_rope = true
+			church_bell_ends_at = maxf(church_bell_ends_at, defense.elapsed + BELL_PULL_SECONDS)
+		var progress: float = 1.0 - (church_bell_ends_at - defense.elapsed) / BELL_PULL_SECONDS
+		if progress >= 0.0:
+			_cutaway.bell_pose(sheltered_priest, mini(3, int(progress * 4.0)))
+			if church_bell != null:
+				church_bell.rotation = -BELL_SWING_ANGLE * smoothstep(0.22, 1.0, progress)
+	if defense.elapsed >= church_bell_ends_at:
 		if defense.alert.activate_church_bell(sheltered_priest) and church_bell != null:
 			_ringing_audio = defense.alert.bell_audio
+		else:
+			_release_bell_pull()
 		church_bell_ends_at = INF
+
+
+func _release_bell_pull() -> void:
+	if _cutaway != null:
+		_cutaway.release_bell()
+		if sheltered_priest != operator or signal_remaining <= 0.0:
+			church.release_resident_work(sheltered_priest)
+	if church_bell != null and _ringing_audio == null:
+		church_bell.rotation = 0.0
+	_bell_at_rope = false
 
 
 func _update_bell_swing() -> void:
 	if _ringing_audio == null:
 		return
 	if not _ringing_audio.playing or _ringing_audio.stream == null:
-		church_bell.rotation = 0.0
 		_ringing_audio = null
+		_release_bell_pull()
 		return
 	var position_in_clip := _ringing_audio.get_playback_position()
 	var time_left := _ringing_audio.stream.get_length() - position_in_clip
-	var strength := smoothstep(0.0, 0.18, position_in_clip) * smoothstep(0.0, 1.5, time_left)
-	church_bell.rotation = -sin(TAU * position_in_clip / BELL_SWING_PERIOD) * BELL_SWING_ANGLE * strength
+	var strength := smoothstep(0.0, 1.5, time_left)
+	var phase := cos(TAU * position_in_clip / BELL_SWING_PERIOD)
+	church_bell.rotation = -phase * BELL_SWING_ANGLE * strength
+	if _cutaway != null and _bell_at_rope:
+		if not church.resident_at_work(sheltered_priest):
+			_release_bell_pull()
+		elif time_left <= BELL_RELEASE_SECONDS:
+			_cutaway.bell_pose(sheltered_priest, 4)
+		else:
+			_cutaway.bell_pose(sheltered_priest, 2 + roundi(phase * strength))
 
 
 func _physics_process(delta: float) -> void:
@@ -456,12 +493,15 @@ func crossing_speed(actor: Node2D) -> float:
 func _assign_operator() -> void:
 	if beacon_lit:
 		return
-	if not living_resident(operator):
+	if not living_resident(operator) or (not operator.is_available_for_infection() and not operator.is_in_collision()):
+		if _cutaway != null:
+			church.release_resident_work(operator)
+			_cutaway.release_hearth()
 		operator = null
 		signal_remaining = 0.0
 		var nearest := INF
 		for actor in residents:
-			if not living_resident(actor):
+			if not living_resident(actor) or not actor.is_available_for_infection():
 				continue
 			if actor.priest_routine != null:
 				operator = actor
@@ -490,17 +530,47 @@ func _on_operator_entered(actor: Node2D) -> void:
 		church_posts_active = true
 	signal_remaining = PRIEST_SIGNAL_SECONDS if operator.priest_routine != null else RESIDENT_SIGNAL_SECONDS
 	signal_started_frame = Engine.get_physics_frames()
+	if _cutaway != null:
+		_release_bell_pull()
+		church.assign_resident_work(actor, ChurchCutaway.HEARTH_POINT)
 
 
 func _update_signal(delta: float) -> void:
-	if beacon_lit or not living_resident(operator) or operator.interior_building != church:
+	if beacon_lit:
+		_update_hearth_release(delta)
+		return
+	if not living_resident(operator) or operator.interior_building != church:
+		if _cutaway != null:
+			_cutaway.release_hearth()
+			_cutaway.set_embers(0.0)
+			church.release_resident_work(operator)
+		signal_remaining = 0.0
 		return
 	if signal_remaining <= 0.0 or signal_started_frame == Engine.get_physics_frames():
 		return
+	if _cutaway != null:
+		var duration := PRIEST_SIGNAL_SECONDS if operator.priest_routine != null else RESIDENT_SIGNAL_SECONDS
+		if not church.resident_at_work(operator):
+			_cutaway.release_hearth()
+			_cutaway.set_embers(0.0)
+			signal_remaining = duration
+			return
+		var spent := duration - signal_remaining
+		var pose := 1 + roundi((1.0 - cos(spent * TAU / 2.4)) * 0.5)
+		if spent < 0.35:
+			pose = 0
+		elif signal_remaining <= 0.45:
+			pose = 3
+		_cutaway.hearth_pose(operator, pose)
+		_cutaway.set_embers(clampf(1.0 - signal_remaining / 0.45, 0.0, 0.6))
 	signal_remaining = maxf(signal_remaining - delta, 0.0)
 	if signal_remaining > 0.000001:
 		return
 	beacon_lit = true
+	if _cutaway != null:
+		_cutaway.set_embers(1.0)
+		_cutaway.hearth_pose(operator, 3)
+		_hearth_release_left = HEARTH_RELEASE_SECONDS
 	if beacon_fire != null:
 		beacon_fire.show()
 		beacon_fire.play(&"burn")
@@ -511,9 +581,24 @@ func _update_signal(delta: float) -> void:
 	defense.alert.advance_level(defense.alert.Level.LAST_STAND)
 
 
+func _update_hearth_release(delta: float) -> void:
+	if _hearth_release_left <= 0.0:
+		return
+	_hearth_release_left = maxf(_hearth_release_left - delta, 0.0)
+	if _hearth_release_left == 0.0 or not church.resident_at_work(operator):
+		_hearth_release_left = 0.0
+		_cutaway.release_hearth()
+		church.release_resident_work(operator)
+	else:
+		_cutaway.hearth_pose(operator, 4 if _hearth_release_left > 0.18 else 5)
+
+
 func _draw() -> void:
 	if church_bell != null and is_finite(church_bell_ends_at):
 		var progress := clampf(1.0 - (church_bell_ends_at - defense.elapsed) / CHURCH_BELL_SECONDS, 0.0, 1.0)
-		var bar := Rect2(to_local(church_bell.global_position) + Vector2(-25, -26), Vector2(50, 6))
+		var position := church_bell.global_position
+		if _cutaway != null and church.layout.roof_alpha() < 0.5:
+			position = _cutaway.to_global(ChurchCutaway.ROPE_GUIDE)
+		var bar := Rect2(to_local(position) + Vector2(-25, -26), Vector2(50, 6))
 		draw_rect(bar.grow(1.0), Color("#211b16"))
 		draw_rect(Rect2(bar.position, Vector2(bar.size.x * progress, bar.size.y)), Color("#e6d38e"))

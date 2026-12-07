@@ -17,6 +17,7 @@
 [ext_resource type="Texture2D" uid="uid://cgnhoem16drfi" path="res://assets/maps/mission_01_terrain.png" id="36_terrain"]
 [ext_resource type="Script" uid="uid://diohn5xedi2x" path="res://scripts/mission_terrain.gd" id="37_terrain_render"]
 [ext_resource type="Texture2D" uid="uid://jrfq08yf8klj" path="res://assets/sprites/buildings/church/exterior.png" id="38_church_exterior"]
+[ext_resource type="Script" path="res://scripts/church_cutaway.gd" id="church_cutaway"]
 [ext_resource type="Texture2D" uid="uid://b518emgvftyyd" path="res://assets/sprites/buildings/church/door.png" id="39_church_door"]
 [ext_resource type="Texture2D" uid="uid://kl4fr82jh3x4" path="res://assets/sprites/buildings/church/bell.png" id="40_church_bell"]
 [ext_resource type="SpriteFrames" uid="uid://bvsalt133fxws" path="res://assets/sprites/buildings/church/beacon_fire_frames.tres" id="41_church_fire"]
@@ -2144,7 +2145,9 @@ position = Vector2(1420, 380)
 collision_mask = 0
 metadata/building_type = "church"
 metadata/fade_interior_with_roof = true
-metadata/inset_interior_walls = true
+
+[node name="ChurchCutaway" type="Node2D" parent="NavigationRegion2D/Buildings/Public/Church"]
+script = ExtResource("church_cutaway")
 
 [node name="Footprint" type="Polygon2D" parent="NavigationRegion2D/Buildings/Public/Church" unique_id=1030945931]
 visible = false
@@ -2207,6 +2210,28 @@ centered = false
 offset = Vector2(418, 0)
 region_enabled = true
 region_rect = Rect2(418, 0, 174, 698)
+metadata/ground_anchor = Vector2(55, 18)
+
+[node name="WestWingRearSlope" type="Polygon2D" parent="NavigationRegion2D/Buildings/Public/Church"]
+texture_filter = 1
+position = Vector2(-184, -218.9231)
+scale = Vector2(0.5, 0.49988985)
+texture = ExtResource("38_church_exterior")
+polygon = PackedVector2Array(10, 187, 174, 187, 174, 192, 174, 264, 0, 264, 9.35, 192)
+uv = PackedVector2Array(7, 401, 161, 401, 161, 394, 161, 283, 7, 283, 7, 394)
+vertex_colors = PackedColorArray(0.88, 0.88, 0.88, 1, 0.8, 0.8, 0.8, 1, 0.8, 0.8, 0.8, 1, 0.89, 0.89, 0.89, 1, 0.96, 0.96, 0.96, 1, 0.88, 0.88, 0.88, 1)
+polygons = [PackedInt32Array(0, 1, 2, 5), PackedInt32Array(5, 2, 3, 4)]
+metadata/ground_anchor = Vector2(-127, 18)
+
+[node name="EastWingRearSlope" type="Polygon2D" parent="NavigationRegion2D/Buildings/Public/Church"]
+texture_filter = 1
+position = Vector2(-184, -218.9231)
+scale = Vector2(0.5, 0.49988985)
+texture = ExtResource("38_church_exterior")
+polygon = PackedVector2Array(418, 187, 582, 187, 582.65, 192, 592, 264, 418, 264, 418, 192)
+uv = PackedVector2Array(433, 401, 586, 401, 586, 394, 586, 283, 433, 283, 433, 394)
+vertex_colors = PackedColorArray(0.8, 0.8, 0.8, 1, 0.88, 0.88, 0.88, 1, 0.88, 0.88, 0.88, 1, 0.96, 0.96, 0.96, 1, 0.89, 0.89, 0.89, 1, 0.8, 0.8, 0.8, 1)
+polygons = [PackedInt32Array(0, 1, 2, 5), PackedInt32Array(5, 2, 3, 4)]
 metadata/ground_anchor = Vector2(55, 18)
 
 [node name="Door" type="Polygon2D" parent="NavigationRegion2D/Buildings/Public/Church" unique_id=1099537039]

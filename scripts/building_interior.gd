@@ -26,6 +26,7 @@ var exterior_art: Node2D
 var exterior_door: ChurchDoorVisual
 var barricade_bar: Node2D
 var barricade_ratio := 0.0
+var church_cutaway: ChurchCutaway
 var map := RID()
 var region := RID()
 var _fade_interior_with_roof := false
@@ -60,6 +61,7 @@ func configure(body: StaticBody2D, door_hint: Vector2) -> bool:
 	_interior_art = Node2D.new()
 	_interior_art.name = &"InteriorArt"
 	add_child(_interior_art)
+	church_cutaway = body.get_node_or_null("ChurchCutaway") as ChurchCutaway
 	_build_walls(body, edge, floor)
 	if polygon != null:
 		polygon.disabled = true
@@ -67,6 +69,10 @@ func configure(body: StaticBody2D, door_hint: Vector2) -> bool:
 		shape.disabled = true
 	_create_navigation(floor)
 	_create_presentation(body)
+	if church_cutaway != null:
+		church_cutaway.reparent(_interior_art, false)
+		_interior_art.move_child(church_cutaway, 0)
+		_floor_visual.hide()
 	repair_points = PackedVector2Array([
 		_floor_point(entrance - outward * 22.0 - across * (half_width - 4.0), floor),
 		_floor_point(entrance - outward * 22.0 + across * (half_width - 4.0), floor),
@@ -102,7 +108,8 @@ func _choose_entrance(hint: Vector2, preferred_half_width: float) -> int:
 
 
 func _build_walls(body: StaticBody2D, edge: int, floor: PackedVector2Array) -> void:
-	var draw_segments: bool = not (body.get_meta(&"inset_interior_walls", false) and _create_inset_wall())
+	var draw_segments: bool = church_cutaway == null and not (
+		body.get_meta(&"inset_interior_walls", false) and _create_inset_wall())
 	for i in outline.size():
 		var a := outline[i]
 		var b := outline[(i + 1) % outline.size()]
@@ -112,6 +119,14 @@ func _build_walls(body: StaticBody2D, edge: int, floor: PackedVector2Array) -> v
 		else:
 			_wall(body, a, b, draw_segments)
 	_add_partition(body, floor)
+	if church_cutaway != null:
+		for bounds in ChurchCutaway.FLOOR_OBSTACLES:
+			var shape := RectangleShape2D.new()
+			shape.size = bounds.size
+			var collider := CollisionShape2D.new()
+			collider.shape = shape
+			collider.position = bounds.get_center()
+			body.add_child(collider)
 	threshold = StaticBody2D.new()
 	threshold.name = "EntranceAccess"
 	threshold.collision_layer = ACCESS_LAYER
@@ -131,6 +146,9 @@ func _build_walls(body: StaticBody2D, edge: int, floor: PackedVector2Array) -> v
 	door_shape.disabled = true
 	door_visual = _segment(a, b, Color("58402e"), WALL_WIDTH + 2.0)
 	door_visual.z_index = 4
+	if church_cutaway != null:
+		# Project a narrow band of the original wooden leaves into the cutaway.
+		door_visual.uv = _rectangle(Rect2(4.0, 46.0, 104.0, 21.0))
 	door_visual.hide()
 
 
@@ -236,12 +254,16 @@ func _create_presentation(body: StaticBody2D) -> void:
 		if child is Polygon2D or child is Sprite2D or child is Line2D or child is Label:
 			child.z_index = 5
 			roof.append(child)
+	if church_cutaway != null:
+		# Both presentations use the same masonry below the wing roofs.
+		church_cutaway.preserve_wing_facades(body, roof)
 	if footprint != null:
 		footprint.z_index = 4
 	# The painted facade shows the entrance while the exterior is visible.
 	var step := entrance + outward * 6.0
 	_entrance_marker = _segment(step - across * half_width, step + across * half_width, Color("b8a17e"), 4.0)
 	_entrance_marker.z_index = 3
+	_entrance_marker.visible = church_cutaway == null
 	if exterior_art != null:
 		_entrance_marker.modulate.a = 0.0
 	barricade_bar = Node2D.new()
@@ -323,8 +345,9 @@ func combat_fluid_layer() -> Node2D:
 	if _combat_fluid_decals == null:
 		_combat_fluid_decals = Node2D.new()
 		_combat_fluid_decals.name = &"CombatFluidDecals"
-		_floor_visual.clip_children = CanvasItem.CLIP_CHILDREN_AND_DRAW
+		_floor_visual.clip_children = CanvasItem.CLIP_CHILDREN_ONLY if church_cutaway != null else CanvasItem.CLIP_CHILDREN_AND_DRAW
 		_floor_visual.add_child(_combat_fluid_decals)
+		_floor_visual.show()
 	return _combat_fluid_decals
 
 
@@ -344,10 +367,19 @@ func _create_navigation(floor: PackedVector2Array) -> void:
 	NavigationServer2D.map_set_active(map, true)
 	region = NavigationServer2D.region_create()
 	var nav := NavigationPolygon.new()
-	nav.vertices = floor
-	var indices := Geometry2D.triangulate_polygon(floor)
-	for i in range(0, indices.size(), 3):
-		nav.add_polygon(PackedInt32Array([indices[i], indices[i + 1], indices[i + 2]]))
+	if church_cutaway != null:
+		# The shell is already inset. Expand the visible interior obstructions.
+		var source := NavigationMeshSourceGeometryData2D.new()
+		source.add_traversable_outline(floor)
+		for bounds in ChurchCutaway.FLOOR_OBSTACLES:
+			source.add_obstruction_outline(_rectangle(bounds.grow(10.0)))
+		nav.agent_radius = 0.0
+		NavigationServer2D.bake_from_source_geometry_data(nav, source)
+	else:
+		nav.vertices = floor
+		var indices := Geometry2D.triangulate_polygon(floor)
+		for i in range(0, indices.size(), 3):
+			nav.add_polygon(PackedInt32Array([indices[i], indices[i + 1], indices[i + 2]]))
 	NavigationServer2D.region_set_navigation_polygon(region, nav)
 	NavigationServer2D.region_set_transform(region, global_transform)
 	NavigationServer2D.region_set_map(region, map)
@@ -372,6 +404,8 @@ func _rest_positions(floor: PackedVector2Array) -> PackedVector2Array:
 	for y in range(ceili(bounds.position.y + 1), floori(bounds.end.y), 18):
 		for x in range(ceili(bounds.position.x + 1), floori(bounds.end.x), 18):
 			var point := Vector2(x, y)
+			if church_cutaway != null and not church_cutaway.permits_rest_at(point):
+				continue
 			if point.distance_to(entrance) > 33.0 and Geometry2D.is_point_in_polygon(point, floor):
 				candidates.append(point)
 	candidates.sort_custom(func(a: Vector2, b: Vector2): return a.distance_squared_to(entrance) > b.distance_squared_to(entrance))
@@ -418,6 +452,12 @@ func set_blocked(blocked: bool, color: Color, original_door_intact: bool) -> voi
 	door_shape.disabled = not blocked
 	door_visual.visible = blocked
 	door_visual.color = color
+	if church_cutaway != null:
+		if original_door_intact:
+			door_visual.texture = ChurchCutaway.DOOR_WOOD
+			door_visual.color = Color.WHITE
+		else:
+			door_visual.texture = null
 	if exterior_door != null:
 		exterior_door.update_door(blocked, original_door_intact)
 	if _fade_interior_with_roof and exterior_door != null:
