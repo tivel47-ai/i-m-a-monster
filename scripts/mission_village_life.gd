@@ -90,7 +90,7 @@ const YARDS := {
 		[Prop.TOOLS, Vector2(1510, 455)], [Prop.BARRELS, Vector2(1290, 493)],
 		[Prop.FIREWOOD, Vector2(2247, 1547)], [Prop.CRATES, Vector2(2524, 1600)],
 		[Prop.BARRELS, Vector2(2538, 1568)], [Prop.LANTERN, Vector2(2566, 1168)],
-		[Prop.CRATES, Vector2(2864, 723)], [Prop.BARRELS, Vector2(2930, 697)],
+		[Prop.CRATES, Vector2(2864, 723)], [Prop.BARRELS, Vector2(2943, 717)],
 		[Prop.WHEEL, Vector2(2918, 827)], [Prop.TOOLS, Vector2(2854, 1000)],
 		[Prop.FIREWOOD, Vector2(240, 904)], [Prop.WHEEL, Vector2(280, 912)],
 	],

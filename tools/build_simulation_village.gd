@@ -61,6 +61,7 @@ var road_preferences: Dictionary = {}
 var tavern_nodes: Dictionary = {}
 var authored_tree_positions: Dictionary = {}
 var authored_houses: Dictionary[StringName, StaticBody2D] = {}
+var authored_utility_buildings: Dictionary[StringName, StaticBody2D] = {}
 var authored_home_positions: Dictionary[StringName, Vector2] = {}
 var authored_last_stand: Node2D
 var authored_church: StaticBody2D
@@ -187,6 +188,11 @@ func marker(title: String, at: Vector2, social := false, shelter := false) -> Ma
 	return node
 
 func building(parent: Node, title: String, center: Vector2, size: Vector2, angle: float, kind: String, index := 0) -> StaticBody2D:
+	var authored: StaticBody2D = authored_utility_buildings.get(StringName(title))
+	if authored != null:
+		attach(parent, authored, title)
+		assign_owners(authored)
+		return authored
 	var footprint := rectangle(size)
 	if kind == "L":
 		footprint = PackedVector2Array([Vector2(-size.x/2, -size.y/2), Vector2(size.x/2, -size.y/2), Vector2(size.x/2, -8), Vector2(8, -8), Vector2(8, size.y/2), Vector2(-size.x/2, size.y/2)])
@@ -575,6 +581,14 @@ func read_npc_preferences() -> void:
 			if home != null:
 				authored_home_positions[home_name] = home.position
 			previous_residential.remove_child(house)
+	var previous_agricultural := previous.get_node_or_null("NavigationRegion2D/Buildings/Agricultural")
+	var utility_buildings := previous_agricultural.get_children() if previous_agricultural != null else []
+	utility_buildings.append(previous.get_node_or_null("NavigationRegion2D/River/RiverStore"))
+	for candidate in utility_buildings:
+		var utility := candidate as StaticBody2D
+		if utility != null and utility.has_node("Exterior"):
+			authored_utility_buildings[utility.name] = utility
+			utility.get_parent().remove_child(utility)
 	var previous_trees := previous.get_node_or_null("NavigationRegion2D/Trees") as Node2D
 	if previous_trees != null:
 		var previous_region := previous_trees.get_parent() as Node2D

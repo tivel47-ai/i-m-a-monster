@@ -46,6 +46,12 @@
 [ext_resource type="Texture2D" path="res://assets/sprites/buildings/cottages/cottage_10.png" id="cottage_10"]
 [ext_resource type="Texture2D" path="res://assets/sprites/buildings/cottages/cottage_11.png" id="cottage_11"]
 [ext_resource type="Texture2D" path="res://assets/sprites/buildings/cottages/cottage_12.png" id="cottage_12"]
+[ext_resource type="Texture2D" path="res://assets/sprites/buildings/utility/river-store.png" id="utility_river_store"]
+[ext_resource type="Texture2D" path="res://assets/sprites/buildings/utility/barn.png" id="utility_barn"]
+[ext_resource type="Texture2D" path="res://assets/sprites/buildings/utility/field-store.png" id="utility_field_store"]
+[ext_resource type="Texture2D" path="res://assets/sprites/buildings/utility/shed-01.png" id="utility_shed_01"]
+[ext_resource type="Texture2D" path="res://assets/sprites/buildings/utility/shed-06.png" id="utility_shed_06"]
+[ext_resource type="Texture2D" path="res://assets/sprites/buildings/utility/shed-11.png" id="utility_shed_11"]
 
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_cottage_door"]
 shader = ExtResource("cottage_door_shader")
@@ -2570,21 +2576,15 @@ position = Vector2(710, 710)
 rotation = 0.16
 collision_mask = 0
 metadata/building_type = "shed"
+metadata/fade_interior_with_roof = true
 
 [node name="Footprint" type="Polygon2D" parent="NavigationRegion2D/Buildings/Agricultural/HomeShed1" unique_id=192918957]
+visible = false
 color = Color(0.24313726, 0.2509804, 0.22352941, 1)
 polygon = PackedVector2Array(-24, -23, 24, -23, 24, 23, -24, 23)
 
 [node name="CollisionPolygon2D" type="CollisionPolygon2D" parent="NavigationRegion2D/Buildings/Agricultural/HomeShed1" unique_id=1099286299]
 polygon = PackedVector2Array(-24, -23, 24, -23, 24, 23, -24, 23)
-
-[node name="Roof" type="Polygon2D" parent="NavigationRegion2D/Buildings/Agricultural/HomeShed1" unique_id=1343762940]
-color = Color(0.3764706, 0.3372549, 0.30980393, 1)
-polygon = PackedVector2Array(19, -18, 19, 18, -19, 18, -19, -18)
-
-[node name="ShadedSlope" type="Polygon2D" parent="NavigationRegion2D/Buildings/Agricultural/HomeShed1/Roof" unique_id=1672261954]
-color = Color(0.30494118, 0.2731765, 0.2509412, 1)
-polygon = PackedVector2Array(19, 18, -19, 18, -19, 0, 19, 0)
 
 [node name="Door" type="Polygon2D" parent="NavigationRegion2D/Buildings/Agricultural/HomeShed1" unique_id=487675759]
 visible = false
@@ -2592,26 +2592,28 @@ position = Vector2(0, 19)
 color = Color(0.15686275, 0.17254902, 0.15686275, 1)
 polygon = PackedVector2Array(-8, -4, 8, -4, 8, 4, -8, 4)
 
+[node name="Exterior" type="Sprite2D" parent="NavigationRegion2D/Buildings/Agricultural/HomeShed1"]
+texture_filter = 4
+position = Vector2(-38.510385, -46.116508)
+rotation = -0.16
+scale = Vector2(0.25003858, 0.25003858)
+texture = ExtResource("utility_shed_01")
+centered = false
+
 [node name="HomeShed6" type="StaticBody2D" parent="NavigationRegion2D/Buildings/Agricultural" unique_id=1372306414 groups=["simulation_solids"]]
 position = Vector2(1635, 1585)
 rotation = 0.17
 collision_mask = 0
 metadata/building_type = "shed"
+metadata/fade_interior_with_roof = true
 
 [node name="Footprint" type="Polygon2D" parent="NavigationRegion2D/Buildings/Agricultural/HomeShed6" unique_id=1600433761]
+visible = false
 color = Color(0.24313726, 0.2509804, 0.22352941, 1)
 polygon = PackedVector2Array(-24, -23, 24, -23, 24, 23, -24, 23)
 
 [node name="CollisionPolygon2D" type="CollisionPolygon2D" parent="NavigationRegion2D/Buildings/Agricultural/HomeShed6" unique_id=1664873316]
 polygon = PackedVector2Array(-24, -23, 24, -23, 24, 23, -24, 23)
-
-[node name="Roof" type="Polygon2D" parent="NavigationRegion2D/Buildings/Agricultural/HomeShed6" unique_id=1423310417]
-color = Color(0.45882353, 0.40392157, 0.29411766, 1)
-polygon = PackedVector2Array(19, -18, 19, 18, -19, 18, -19, -18)
-
-[node name="ShadedSlope" type="Polygon2D" parent="NavigationRegion2D/Buildings/Agricultural/HomeShed6/Roof" unique_id=1968470889]
-color = Color(0.37164706, 0.32717648, 0.23823531, 1)
-polygon = PackedVector2Array(19, 18, -19, 18, -19, 0, 19, 0)
 
 [node name="Door" type="Polygon2D" parent="NavigationRegion2D/Buildings/Agricultural/HomeShed6" unique_id=288596715]
 visible = false
@@ -2619,26 +2621,28 @@ position = Vector2(0, 19)
 color = Color(0.15686275, 0.17254902, 0.15686275, 1)
 polygon = PackedVector2Array(-8, -4, 8, -4, 8, 4, -8, 4)
 
+[node name="Exterior" type="Sprite2D" parent="NavigationRegion2D/Buildings/Agricultural/HomeShed6"]
+texture_filter = 4
+position = Vector2(-38.720712, -44.380561)
+rotation = -0.17
+scale = Vector2(0.25006695, 0.25006695)
+texture = ExtResource("utility_shed_06")
+centered = false
+
 [node name="HomeShed11" type="StaticBody2D" parent="NavigationRegion2D/Buildings/Agricultural" unique_id=589947471 groups=["simulation_solids"]]
 position = Vector2(535, 1565)
 rotation = -0.16
 collision_mask = 0
 metadata/building_type = "shed"
+metadata/fade_interior_with_roof = true
 
 [node name="Footprint" type="Polygon2D" parent="NavigationRegion2D/Buildings/Agricultural/HomeShed11" unique_id=870709459]
+visible = false
 color = Color(0.24313726, 0.2509804, 0.22352941, 1)
 polygon = PackedVector2Array(-24, -23, 24, -23, 24, 23, -24, 23)
 
 [node name="CollisionPolygon2D" type="CollisionPolygon2D" parent="NavigationRegion2D/Buildings/Agricultural/HomeShed11" unique_id=185589454]
 polygon = PackedVector2Array(-24, -23, 24, -23, 24, 23, -24, 23)
-
-[node name="Roof" type="Polygon2D" parent="NavigationRegion2D/Buildings/Agricultural/HomeShed11" unique_id=1737817124]
-color = Color(0.33333334, 0.34901962, 0.34509805, 1)
-polygon = PackedVector2Array(19, -18, 19, 18, -19, 18, -19, -18)
-
-[node name="ShadedSlope" type="Polygon2D" parent="NavigationRegion2D/Buildings/Agricultural/HomeShed11/Roof" unique_id=1612793024]
-color = Color(0.27, 0.2827059, 0.27952942, 1)
-polygon = PackedVector2Array(19, 18, -19, 18, -19, 0, 19, 0)
 
 [node name="Door" type="Polygon2D" parent="NavigationRegion2D/Buildings/Agricultural/HomeShed11" unique_id=1070498876]
 visible = false
@@ -2646,26 +2650,28 @@ position = Vector2(0, 19)
 color = Color(0.15686275, 0.17254902, 0.15686275, 1)
 polygon = PackedVector2Array(-8, -4, 8, -4, 8, 4, -8, 4)
 
+[node name="Exterior" type="Sprite2D" parent="NavigationRegion2D/Buildings/Agricultural/HomeShed11"]
+texture_filter = 4
+position = Vector2(-22.218952, -46.786366)
+rotation = 0.16
+scale = Vector2(0.24961523, 0.24961523)
+texture = ExtResource("utility_shed_11")
+centered = false
+
 [node name="Barn" type="StaticBody2D" parent="NavigationRegion2D/Buildings/Agricultural" unique_id=784015491 groups=["simulation_solids"]]
 position = Vector2(545, 1200)
 rotation = -0.1
 collision_mask = 0
 metadata/building_type = "barn"
+metadata/fade_interior_with_roof = true
 
 [node name="Footprint" type="Polygon2D" parent="NavigationRegion2D/Buildings/Agricultural/Barn" unique_id=306739958]
+visible = false
 color = Color(0.24313726, 0.2509804, 0.22352941, 1)
 polygon = PackedVector2Array(-70, -50, 70, -50, 70, 50, -70, 50)
 
 [node name="CollisionPolygon2D" type="CollisionPolygon2D" parent="NavigationRegion2D/Buildings/Agricultural/Barn" unique_id=57704335]
 polygon = PackedVector2Array(-70, -50, 70, -50, 70, 50, -70, 50)
-
-[node name="Roof" type="Polygon2D" parent="NavigationRegion2D/Buildings/Agricultural/Barn" unique_id=1656674013]
-color = Color(0.45882353, 0.40392157, 0.29411766, 1)
-polygon = PackedVector2Array(65, -45, 65, 45, -65, 45, -65, -45)
-
-[node name="ShadedSlope" type="Polygon2D" parent="NavigationRegion2D/Buildings/Agricultural/Barn/Roof" unique_id=1960373076]
-color = Color(0.37164706, 0.32717648, 0.23823531, 1)
-polygon = PackedVector2Array(65, 45, -65, 45, -65, 0, 65, 0)
 
 [node name="Door" type="Polygon2D" parent="NavigationRegion2D/Buildings/Agricultural/Barn" unique_id=880547109]
 visible = false
@@ -2673,32 +2679,42 @@ position = Vector2(0, 46)
 color = Color(0.15686275, 0.17254902, 0.15686275, 1)
 polygon = PackedVector2Array(-8, -4, 8, -4, 8, 4, -8, 4)
 
+[node name="Exterior" type="Sprite2D" parent="NavigationRegion2D/Buildings/Agricultural/Barn"]
+texture_filter = 4
+position = Vector2(-66.150721, -97.729289)
+rotation = 0.1
+scale = Vector2(0.25011010, 0.25011010)
+texture = ExtResource("utility_barn")
+centered = false
+
 [node name="FieldStore" type="StaticBody2D" parent="NavigationRegion2D/Buildings/Agricultural" unique_id=1957821150 groups=["simulation_solids"]]
 position = Vector2(1100, 1810)
 rotation = 0.16
 collision_mask = 0
 metadata/building_type = "shed"
+metadata/fade_interior_with_roof = true
 
 [node name="Footprint" type="Polygon2D" parent="NavigationRegion2D/Buildings/Agricultural/FieldStore" unique_id=1141959965]
+visible = false
 color = Color(0.24313726, 0.2509804, 0.22352941, 1)
 polygon = PackedVector2Array(-36, -27, 36, -27, 36, 27, -36, 27)
 
 [node name="CollisionPolygon2D" type="CollisionPolygon2D" parent="NavigationRegion2D/Buildings/Agricultural/FieldStore" unique_id=1525343576]
 polygon = PackedVector2Array(-36, -27, 36, -27, 36, 27, -36, 27)
 
-[node name="Roof" type="Polygon2D" parent="NavigationRegion2D/Buildings/Agricultural/FieldStore" unique_id=1686156295]
-color = Color(0.3764706, 0.3372549, 0.30980393, 1)
-polygon = PackedVector2Array(31, -22, 31, 22, -31, 22, -31, -22)
-
-[node name="ShadedSlope" type="Polygon2D" parent="NavigationRegion2D/Buildings/Agricultural/FieldStore/Roof" unique_id=1477033615]
-color = Color(0.30494118, 0.2731765, 0.2509412, 1)
-polygon = PackedVector2Array(31, 22, -31, 22, -31, 0, 31, 0)
-
 [node name="Door" type="Polygon2D" parent="NavigationRegion2D/Buildings/Agricultural/FieldStore" unique_id=838770230]
 visible = false
 position = Vector2(0, 23)
 color = Color(0.15686275, 0.17254902, 0.15686275, 1)
 polygon = PackedVector2Array(-8, -4, 8, -4, 8, 4, -8, 4)
+
+[node name="Exterior" type="Sprite2D" parent="NavigationRegion2D/Buildings/Agricultural/FieldStore"]
+texture_filter = 4
+position = Vector2(-51.034715, -46.874096)
+rotation = -0.16
+scale = Vector2(0.24991520, 0.24991520)
+texture = ExtResource("utility_field_store")
+centered = false
 
 [node name="Trees" type="Node2D" parent="NavigationRegion2D" unique_id=1165942704]
 visible = false
@@ -3682,27 +3698,28 @@ polygon = PackedVector2Array(-79, -3, 79, -3, 79, 3, -79, 3)
 position = Vector2(2890, 670)
 collision_mask = 0
 metadata/building_type = "shed"
+metadata/fade_interior_with_roof = true
 
 [node name="Footprint" type="Polygon2D" parent="NavigationRegion2D/River/RiverStore" unique_id=1549455296]
+visible = false
 color = Color(0.24313726, 0.2509804, 0.22352941, 1)
 polygon = PackedVector2Array(-24, -25, 24, -25, 24, 25, -24, 25)
 
 [node name="CollisionPolygon2D" type="CollisionPolygon2D" parent="NavigationRegion2D/River/RiverStore" unique_id=689191772]
 polygon = PackedVector2Array(-24, -25, 24, -25, 24, 25, -24, 25)
 
-[node name="Roof" type="Polygon2D" parent="NavigationRegion2D/River/RiverStore" unique_id=1518669684]
-color = Color(0.45882353, 0.40392157, 0.29411766, 1)
-polygon = PackedVector2Array(19, -20, 19, 20, -19, 20, -19, -20)
-
-[node name="ShadedSlope" type="Polygon2D" parent="NavigationRegion2D/River/RiverStore/Roof" unique_id=929280258]
-color = Color(0.37164706, 0.32717648, 0.23823531, 1)
-polygon = PackedVector2Array(19, 20, -19, 20, -19, 0, 19, 0)
-
 [node name="Door" type="Polygon2D" parent="NavigationRegion2D/River/RiverStore" unique_id=1528191348]
 visible = false
 position = Vector2(0, 21)
 color = Color(0.15686275, 0.17254902, 0.15686275, 1)
 polygon = PackedVector2Array(-8, -4, 8, -4, 8, 4, -8, 4)
+
+[node name="Exterior" type="Sprite2D" parent="NavigationRegion2D/River/RiverStore"]
+texture_filter = 4
+position = Vector2(-25.776393, -43.293509)
+scale = Vector2(0.25039422, 0.25039422)
+texture = ExtResource("utility_river_store")
+centered = false
 
 [node name="Fences" type="Node2D" parent="NavigationRegion2D" unique_id=1116555035]
 visible = false

@@ -238,11 +238,11 @@ func _create_presentation(body: StaticBody2D) -> void:
 			roof.append(child)
 	if footprint != null:
 		footprint.z_index = 4
-	# Keep a visible entrance marker when the roof is opaque or the passage is open.
+	# The painted facade shows the entrance while the exterior is visible.
 	var step := entrance + outward * 6.0
 	_entrance_marker = _segment(step - across * half_width, step + across * half_width, Color("b8a17e"), 4.0)
 	_entrance_marker.z_index = 3
-	if exterior_door != null:
+	if exterior_art != null:
 		_entrance_marker.modulate.a = 0.0
 	barricade_bar = Node2D.new()
 	barricade_bar.name = "BarricadeHealth"
@@ -295,11 +295,11 @@ func set_roof_alpha(alpha: float) -> void:
 	_roof_alpha = alpha
 	for part in roof:
 		part.modulate.a = alpha
-	if exterior_door != null:
+	if exterior_art != null:
 		_entrance_marker.modulate.a = 1.0 - alpha
 	if _fade_interior_with_roof:
 		_interior_art.modulate.a = 1.0 - alpha
-		if _original_door_intact:
+		if _original_door_intact and exterior_door != null:
 			door_visual.modulate.a = _interior_art.modulate.a
 	if _airborne_effects != null:
 		_airborne_effects.modulate.a = 1.0 - alpha
@@ -420,7 +420,7 @@ func set_blocked(blocked: bool, color: Color, original_door_intact: bool) -> voi
 	door_visual.color = color
 	if exterior_door != null:
 		exterior_door.update_door(blocked, original_door_intact)
-	if _fade_interior_with_roof:
+	if _fade_interior_with_roof and exterior_door != null:
 		_original_door_intact = original_door_intact
 		door_visual.modulate.a = _interior_art.modulate.a if original_door_intact else 1.0
 
