@@ -21,6 +21,7 @@
 [ext_resource type="Texture2D" uid="uid://b518emgvftyyd" path="res://assets/sprites/buildings/church/door.png" id="39_church_door"]
 [ext_resource type="Texture2D" uid="uid://kl4fr82jh3x4" path="res://assets/sprites/buildings/church/bell.png" id="40_church_bell"]
 [ext_resource type="SpriteFrames" uid="uid://bvsalt133fxws" path="res://assets/sprites/buildings/church/beacon_fire_frames.tres" id="41_church_fire"]
+[ext_resource type="Texture2D" path="res://assets/sprites/buildings/church/beacon_tower.png" id="church_beacon_tower"]
 [ext_resource type="Shader" uid="uid://c05fgehl6kusl" path="res://assets/sprites/buildings/church/door.gdshader" id="42_church_door_shader"]
 [ext_resource type="Script" uid="uid://drdsjwob36s08" path="res://scripts/church_door_visual.gd" id="43_church_door_visual"]
 [ext_resource type="PackedScene" path="res://scenes/square_alarm_bell.tscn" id="44_square_alarm_bell"]
@@ -64,6 +65,9 @@ shader = ExtResource("cottage_smoke")
 
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_church_door"]
 shader = ExtResource("42_church_door_shader")
+
+[sub_resource type="CanvasItemMaterial" id="CanvasItemMaterial_beacon_light"]
+blend_mode = 1
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_mission"]
 content_margin_left = 3.0
@@ -2168,9 +2172,9 @@ position = Vector2(-184, -218.9231)
 scale = Vector2(0.5, 0.49988985)
 texture = ExtResource("38_church_exterior")
 centered = false
-offset = Vector2(174, 0)
+offset = Vector2(174, 112)
 region_enabled = true
-region_rect = Rect2(174, 0, 244, 698)
+region_rect = Rect2(174, 112, 244, 586)
 
 [node name="DoorPanel" type="Sprite2D" parent="NavigationRegion2D/Buildings/Public/Church/Exterior" unique_id=1689627716]
 material = SubResource("ShaderMaterial_church_door")
@@ -2184,12 +2188,33 @@ position = Vector2(297, 149)
 texture = ExtResource("40_church_bell")
 offset = Vector2(0, 31)
 
-[node name="BeaconFire" type="AnimatedSprite2D" parent="NavigationRegion2D/Buildings/Public/Church/Exterior" unique_id=1718449089]
+[node name="BeaconTower" type="Sprite2D" parent="NavigationRegion2D/Buildings/Public/Church/Exterior"]
+texture_filter = 2
+position = Vector2(174, -78)
+scale = Vector2(0.64893615, 0.64846414)
+texture = ExtResource("church_beacon_tower")
+centered = false
+region_enabled = true
+region_rect = Rect2(0, 0, 376, 293)
+region_filter_clip_enabled = true
+
+[node name="BeaconFire" type="AnimatedSprite2D" parent="NavigationRegion2D/Buildings/Public/Church/Exterior/BeaconTower" unique_id=1718449089]
 visible = false
-position = Vector2(259, 0)
+position = Vector2(188, 238)
 sprite_frames = ExtResource("41_church_fire")
 animation = &"burn"
 centered = false
+offset = Vector2(-38, -55)
+
+[node name="Firelight" type="Sprite2D" parent="NavigationRegion2D/Buildings/Public/Church/Exterior/BeaconTower/BeaconFire"]
+show_behind_parent = true
+material = SubResource("CanvasItemMaterial_beacon_light")
+position = Vector2(-188, -238)
+texture = ExtResource("church_beacon_tower")
+centered = false
+region_enabled = true
+region_rect = Rect2(0, 293, 376, 293)
+region_filter_clip_enabled = true
 
 [node name="WestWing" type="Sprite2D" parent="NavigationRegion2D/Buildings/Public/Church" unique_id=2088657913]
 texture_filter = 1

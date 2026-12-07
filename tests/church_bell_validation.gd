@@ -121,9 +121,19 @@ func church_alarm_and_beacon() -> void:
 	check(alert.level == alert.Level.NORMAL and is_finite(last.church_bell_ends_at), "Personal sighting starts a timer before any global alert")
 	var cutaway: ChurchCutaway = last.church.layout.church_cutaway
 	check(cutaway != null and cutaway.get_parent().modulate.a == 0.0, "The roof hides the authored interior without disabling the work positions")
+	var exterior: Sprite2D = last.church.layout.exterior_art
+	var tower := exterior.get_node_or_null("BeaconTower") as Sprite2D
+	var flame: AnimatedSprite2D = last.beacon_fire
+	var mission_audio := mission.get_node("MissionAudio")
+	var audio = mission_audio._audio
+	check(tower != null and flame != null and flame.get_parent() == tower and not flame.visible
+		and not audio.diagnostics().loops.has(&"beacon"), "The covered tower starts unlit and silent")
+	check(tower != null and tower.to_global(Vector2(0.0, tower.region_rect.size.y)).is_equal_approx(exterior.to_global(exterior.offset)),
+		"The covered tower joins the lower facade edge to edge without the old platform underneath")
 	var camera := mission.get_node("Camera2D") as Camera2D
 	camera._set_zoom_level(camera.max_zoom)
 	check(await wait_for(func(): return cutaway.get_parent().modulate.a > 0.99, 30), "Zoom reveal exposes the cutaway")
+	check(exterior.modulate.a < 0.01 and exterior.is_ancestor_of(tower), "The covered tower fades with the exterior when the church opens")
 	check(wing_roofs_and_facades_align(), "The rear slopes share the wing texture and registration and fade while the window facades stay visible")
 	check(priest.get_node_or_null("BellPullPose") == null, "The walk to the rope uses normal locomotion")
 	for actor in protectors:
@@ -153,6 +163,8 @@ func church_alarm_and_beacon() -> void:
 	var priest_pose := priest.get_node_or_null("BellPullPose") as Sprite2D
 	check(priest_pose != null and priest_pose.visible and priest_pose.region_rect.position.y == 2 * ChurchCutaway.BELL.CELL.y,
 		"Priest uses the five-frame shared rope clip over the tower audio")
+	check(await wait_for(func(): return absf(last.church_bell.rotation) > 0.01, 12)
+		and last._ringing_audio == alert.bell_audio, "The tower bell swings to the shared recording")
 	check(protectors[0].get_node_or_null("BellPullPose") == null, "Church ringing pose is scoped to its priest")
 	check(guards.all(func(actor): return actor.guard_ai.church_inspection_until > defense.elapsed and not actor.guard_ai.mobilizing), "Ordinary guards receive church inspection instead of square mobilization")
 	check(protectors.all(func(actor): return actor.guard_ai == null), "Bodyguards stay assigned to the doorway")
@@ -191,6 +203,13 @@ func church_alarm_and_beacon() -> void:
 	check(await wait_for(func(): return last.beacon_lit, 615), "Hearth contact lights the beacon after preparation")
 	check(alert.level == alert.Level.LAST_STAND and last.wave == last.Wave.TRAVELING and is_equal_approx(last.travel_remaining, 90.0),
 		"The beacon starts the regular 90-second reinforcement timer")
+	var voice = audio._loops.get(&"beacon")
+	check(voice != null and voice.event == &"environment.fire.loop" and voice.following.get_ref() == flame,
+		"Ignition starts the original positional fire loop at the upper brazier")
+	check(flame != null and flame.visible and flame.is_playing() and flame.animation == &"burn"
+		and flame.get_node("Firelight").is_visible_in_tree(), "The upper chamber lights with the original flame clip")
+	var ignition_frame := flame.frame
+	check(await wait_for(func(): return flame.frame != ignition_frame, 14), "The covered flame advances through its animation frames")
 	check(await wait_for(func(): return not priest.get_node("HearthWorkPose").visible, 45), "The finite action releases the priest's pose")
 	check(cutaway._embers > 0.99 and not last.church.resident_at_work(priest), "The fire stays lit after the work position is released")
 

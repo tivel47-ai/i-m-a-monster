@@ -83,7 +83,7 @@ func initialize(owner_map: Node2D, service: Node) -> void:
 		return
 	if church.layout.exterior_art != null:
 		church_bell = church.layout.exterior_art.get_node_or_null("ChurchBell") as Sprite2D
-		beacon_fire = church.layout.exterior_art.get_node_or_null("BeaconFire") as AnimatedSprite2D
+		beacon_fire = church.layout.exterior_art.get_node_or_null("BeaconTower/BeaconFire") as AnimatedSprite2D
 	_cutaway = church.layout.church_cutaway
 	church.signal_operator_entered.connect(_on_operator_entered)
 	church.resident_sheltered.connect(_on_church_sheltered)
