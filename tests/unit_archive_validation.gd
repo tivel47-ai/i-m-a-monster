@@ -35,6 +35,7 @@ func _esc() -> void:
 
 
 func _run() -> void:
+	root.size = Vector2i(1280, 720)
 	var old := ConfigFile.new()
 	var legacy := P._fresh_state()
 	legacy.erase("archive_humans")
@@ -176,6 +177,19 @@ func _check_zombie_portraits(app: Node) -> void:
 		and is_equal_approx(heights.zombie / heights[P.BRUTE], 24.192 / 33.6)
 		and is_equal_approx(heights[P.CARRIER] / heights[P.BRUTE], 27.0 / 33.6),
 		"Portrait scale uses the gameplay model ratios")
+	var carrier := archive._appearance as ZOMBIE_STAGE
+	_check(carrier._portrait.get_height() >= 720, "Carrier uses a high-resolution Archive portrait")
+	var scroll := archive._detail_scroll as ScrollContainer
+	var bar := scroll.get_v_scroll_bar()
+	_check(bar.is_visible_in_tree()
+		and bar.get_global_rect().position.x - archive._description.get_global_rect().end.x >= 10.0,
+		"The overflowing Carrier card leaves a gutter before the scrollbar")
+	scroll.scroll_vertical = int(bar.max_value)
+	_check(scroll.scroll_vertical > 0, "The overflowing Carrier card can scroll")
+	scroll.scroll_vertical = 0
+	root.size = Vector2i(840, 720)
+	await _capture("carrier_narrow")
+	root.size = Vector2i(1280, 720)
 	archive.back_button.pressed.emit()
 
 

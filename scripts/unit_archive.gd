@@ -63,8 +63,13 @@ func _ready() -> void:
 	_appearance_title.offset_bottom = 42
 
 	var detail_panel := _column(columns, 250, 28, 19)
+	detail_panel.get_theme_stylebox("panel").content_margin_right = 9
 	_detail_scroll = _scroll(detail_panel)
-	_description = _scroll_content(_detail_scroll, 8)
+	var detail_inset := MarginContainer.new()
+	detail_inset.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	detail_inset.add_theme_constant_override("margin_right", 10)
+	_detail_scroll.add_child(detail_inset)
+	_description = _scroll_content(detail_inset, 8)
 
 	var footer := PanelContainer.new()
 	footer.add_theme_stylebox_override("panel", THEME.surface(Color("151014"), THEME.EDGE, 6, 0))
@@ -334,7 +339,7 @@ func _scroll(parent: Container) -> ScrollContainer:
 	return scroll
 
 
-func _scroll_content(parent: ScrollContainer, separation: int) -> VBoxContainer:
+func _scroll_content(parent: Container, separation: int) -> VBoxContainer:
 	var box := VBoxContainer.new()
 	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	box.add_theme_constant_override("separation", separation)
