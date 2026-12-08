@@ -2,8 +2,12 @@ extends Sprite2D
 
 signal death_finished
 
-const CARRIER_SOUTH = preload("res://assets/sprites/characters/carrier/south.png")
-const CARRIER_NORTH = preload("res://assets/sprites/characters/carrier/north.png")
+const CARRIER_VIEWS := [
+	preload("res://assets/sprites/characters/carrier/south.png"),
+	preload("res://assets/sprites/characters/carrier/north.png"),
+	preload("res://assets/sprites/characters/carrier/north_west.png"),
+	preload("res://assets/sprites/characters/carrier/south_west.png"),
+]
 const RUNNER_SOUTH = preload("res://assets/sprites/characters/runner/south.png")
 const RUNNER_NORTH = preload("res://assets/sprites/characters/runner/north.png")
 const RUNNER_IDLE = preload("res://scripts/runner_idle.gdshader")
@@ -45,8 +49,7 @@ const CLIPS := {
 var is_runner := false
 var _actor: Node2D
 var _timer: Timer
-var _south: Texture2D
-var _north: Texture2D
+var _turn_atlas: Texture2D
 var _idle_material: ShaderMaterial
 var _direction := 2
 var _desired_direction := 2
@@ -68,8 +71,7 @@ func _ready() -> void:
 	_actor = get_parent() as Node2D
 	_timer = _actor.get_node("EncounterAttackTimer")
 	_previous_position = _actor.global_position
-	_south = RUNNER_SOUTH if is_runner else CARRIER_SOUTH
-	_north = RUNNER_NORTH if is_runner else CARRIER_NORTH
+	_turn_atlas = RUNNER_SOUTH if is_runner else CARRIER_VIEWS[0]
 	var variation := _actor.get_instance_id()
 	_next_attack += variation % _attack_count()
 	_death += variation % 2
@@ -83,7 +85,7 @@ func _ready() -> void:
 	offset.y = CELL.y * 0.5 - 92.0
 	position.y = FEET_Y
 	scale = Vector2.ONE * (body_height() / ART_HEIGHT)
-	_show(_south, _direction)
+	_show(_turn_atlas, _direction)
 
 
 func health_bar_y() -> float:
@@ -138,7 +140,7 @@ func _physics_process(delta: float) -> void:
 		if is_instance_valid(opponent):
 			_aim(opponent.global_position - _actor.global_position)
 		if _advance_turn(delta):
-			_show(_south, _direction)
+			_show(_turn_atlas, _direction)
 			return
 		_idle_elapsed += delta
 		_show_idle()
@@ -186,7 +188,7 @@ func cancel_pounce() -> void:
 	if _clip == Clip.POUNCE:
 		position.y = FEET_Y
 		_clip = Clip.FREE
-		_show(_south, _direction)
+		_show(_turn_atlas, _direction)
 
 
 func _attack_count() -> int:
@@ -264,20 +266,24 @@ func _show_idle() -> void:
 		var glance := sin(PI * clampf((phase - 24.0) / 8.0, 0.0, 1.0))
 		var facing := -1.0 if _direction >= 8 else 1.0
 		var motion := Vector2(facing * (0.8 * breath + 3.6 * glance), -2.2 * breath)
-		_show(_south, _direction, false, _idle_material)
+		_show(_turn_atlas, _direction, false, _idle_material)
 		_idle_material.set_shader_parameter("idle_motion", motion)
 		return
 	var frame := int(phase)
 	if _direction % 4 != 2:
-		_show(_south, _direction)
+		_show(_turn_atlas, _direction)
 		return
 	_show_clip(Clip.GLANCE if frame >= 24 else Clip.BREATH, frame % 8)
 
 
 func _show_clip(clip: Clip, frame: int) -> void:
 	var sector := _direction >> 2
-	var atlas := _south if sector == 0 or sector == 3 else _north
-	_show(atlas, CLIPS[clip].x + frame, sector >= 2)
+	var index: int = CLIPS[clip].x + frame
+	if is_runner:
+		var atlas := RUNNER_SOUTH if sector == 0 or sector == 3 else RUNNER_NORTH
+		_show(atlas, index, sector >= 2)
+	else:
+		_show(CARRIER_VIEWS[sector], index)
 
 
 func _show(atlas: Texture2D, frame: int, mirror := false, frame_material: Material = null) -> void:

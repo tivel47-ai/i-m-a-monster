@@ -30,8 +30,8 @@ const ENTRIES := {
 	},
 	PROGRESSION.CARRIER: {
 		"about": "Медленная форма зомби. Чаще заражает жителей при попадании в ближнем бою.",
-		"atlas": "carrier/south.png", "region": Rect2(296, 12, 48, 84),
-		"skins": [{"art": "carrier", "ground_x": 0.51}],
+		"atlas": "carrier/south.png", "region": Rect2(292, 18, 55, 82),
+		"skins": [{"art": "carrier", "ground_x": 0.52}],
 	},
 	"peasant": {
 		"about": "Житель деревни. Работает в поле и по хозяйству. При опасности ищет укрытие.",
