@@ -53,6 +53,7 @@ var developer_panel: PanelContainer
 var developer_tool_label: Label
 var developer_ability_popup: PopupMenu
 var developer_vision_toggle: CheckButton
+var developer_process_bars_toggle: CheckButton
 var developer_audio_panel: AUDIO_DEBUG
 var _armament_panel: PanelContainer
 var _armament_summary: Label
@@ -564,6 +565,11 @@ func _build_developer_tools() -> void:
 	developer_vision_toggle.visible = mission.get_meta("directional_unit_vision", false)
 	developer_vision_toggle.toggled.connect(mission.set_developer_vision)
 	box.add_child(developer_vision_toggle)
+	developer_process_bars_toggle = CheckButton.new()
+	developer_process_bars_toggle.text = "Полосы процессов"
+	developer_process_bars_toggle.visible = mission.get_meta(&"developer_process_bars", false)
+	developer_process_bars_toggle.toggled.connect(mission.set_developer_process_bars)
+	box.add_child(developer_process_bars_toggle)
 	_label(box, "Этап оповещения", 14)
 	var alert: Node = mission.get_node("VillageAlert")
 	var stages := OptionButton.new()
@@ -758,6 +764,7 @@ func set_developer_mode(enabled: bool) -> void:
 	close_audio_debug()
 	if is_instance_valid(_armament_panel): _armament_panel.hide()
 	developer_vision_toggle.set_pressed_no_signal(mission.developer_vision)
+	developer_process_bars_toggle.set_pressed_no_signal(mission.developer_process_bars)
 	if not enabled: _choose_developer_tool("")
 	if _zombie_skin:
 		mission.get_node("VillageAlert").set_debug_overlay_suppressed(not enabled)

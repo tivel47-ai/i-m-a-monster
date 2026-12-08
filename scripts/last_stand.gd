@@ -62,6 +62,7 @@ var _last_assembly_arrival := INF
 var _construction_by_timeout := false
 var _worker_sectors: Dictionary = {}
 var _posts_redistributed := false
+var _process_bars_visible := false
 
 
 func initialize(owner_map: Node2D, service: Node) -> void:
@@ -102,6 +103,13 @@ func initialize(owner_map: Node2D, service: Node) -> void:
 
 func living_resident(actor: Variant) -> bool:
 	return is_instance_valid(actor) and not actor.is_queued_for_deletion() and actor.is_alive()
+
+
+func set_process_bars_visible(enabled: bool) -> void:
+	_process_bars_visible = enabled
+	for section in sections:
+		section.set_health_bar_visible(enabled)
+	queue_redraw()
 
 
 func supports(actor: Node2D) -> bool:
@@ -245,7 +253,8 @@ func _on_church_sheltered(actor: Node2D, after_sighting: bool) -> void:
 		church_bell_ends_at = defense.elapsed + CHURCH_BELL_SECONDS
 		if _cutaway != null:
 			church.assign_resident_work(actor, ChurchCutaway.BELL_POINT)
-		queue_redraw()
+		if _process_bars_visible:
+			queue_redraw()
 
 
 func _on_alert_changed(previous: int, current: int) -> void:
@@ -281,7 +290,6 @@ func priest_has_church_duty(actor: Node2D) -> bool:
 func _update_church_bell() -> void:
 	if not is_finite(church_bell_ends_at):
 		return
-	queue_redraw()
 	if not _can_prepare_church_bell():
 		church_bell_ends_at = INF
 		_release_bell_pull()
@@ -342,6 +350,8 @@ func _update_bell_swing() -> void:
 func _physics_process(delta: float) -> void:
 	if church == null:
 		return
+	if _process_bars_visible and (is_finite(church_bell_ends_at) or (not beacon_lit and signal_remaining > 0.0)):
+		queue_redraw()
 	_update_church_bell()
 	_update_bell_swing()
 	_update_signal(delta)
@@ -585,11 +595,17 @@ func _on_operator_entered(actor: Node2D) -> void:
 		return
 	if church.signal_sealed and church.door_closed and church.door_hp > 0.0:
 		church_posts_active = true
-	signal_remaining = PRIEST_SIGNAL_SECONDS if operator.priest_routine != null else RESIDENT_SIGNAL_SECONDS
+	signal_remaining = _signal_duration()
 	signal_started_frame = Engine.get_physics_frames()
 	if _cutaway != null:
 		_release_bell_pull()
 		church.assign_resident_work(actor, ChurchCutaway.HEARTH_POINT)
+	if _process_bars_visible:
+		queue_redraw()
+
+
+func _signal_duration() -> float:
+	return PRIEST_SIGNAL_SECONDS if operator.priest_routine != null else RESIDENT_SIGNAL_SECONDS
 
 
 func _update_signal(delta: float) -> void:
@@ -606,7 +622,7 @@ func _update_signal(delta: float) -> void:
 	if signal_remaining <= 0.0 or signal_started_frame == Engine.get_physics_frames():
 		return
 	if _cutaway != null:
-		var duration := PRIEST_SIGNAL_SECONDS if operator.priest_routine != null else RESIDENT_SIGNAL_SECONDS
+		var duration := _signal_duration()
 		if not church.resident_at_work(operator):
 			_cutaway.release_hearth()
 			_cutaway.set_embers(0.0)
@@ -651,11 +667,20 @@ func _update_hearth_release(delta: float) -> void:
 
 
 func _draw() -> void:
+	if not _process_bars_visible or church == null:
+		return
+	var interior_visible := _cutaway != null and church.layout.roof_alpha() < 0.5
 	if church_bell != null and is_finite(church_bell_ends_at):
-		var progress := clampf(1.0 - (church_bell_ends_at - defense.elapsed) / CHURCH_BELL_SECONDS, 0.0, 1.0)
-		var position := church_bell.global_position
-		if _cutaway != null and church.layout.roof_alpha() < 0.5:
-			position = _cutaway.to_global(ChurchCutaway.ROPE_GUIDE)
-		var bar := Rect2(to_local(position) + Vector2(-25, -26), Vector2(50, 6))
-		draw_rect(bar.grow(1.0), Color("#211b16"))
-		draw_rect(Rect2(bar.position, Vector2(bar.size.x * progress, bar.size.y)), Color("#e6d38e"))
+		var position := _cutaway.to_global(ChurchCutaway.ROPE_GUIDE) if interior_visible else church_bell.global_position
+		_draw_process_bar(position, 1.0 - (church_bell_ends_at - defense.elapsed) / CHURCH_BELL_SECONDS)
+	if beacon_fire != null and not beacon_lit and signal_remaining > 0.0 and living_resident(operator) and operator.interior_building == church:
+		if _cutaway == null or church.resident_at_work(operator):
+			var position := _cutaway.to_global(ChurchCutaway.FIRE) if interior_visible else beacon_fire.global_position
+			_draw_process_bar(position, 1.0 - signal_remaining / _signal_duration())
+
+
+func _draw_process_bar(world_position: Vector2, progress: float) -> void:
+	var bar := Rect2(to_local(world_position) + Vector2(-25, -26), Vector2(50, 6))
+	draw_rect(bar.grow(1.0), Color("#211b16"))
+	bar.size.x *= clampf(progress, 0.0, 1.0)
+	draw_rect(bar, Color("#e6d38e"))

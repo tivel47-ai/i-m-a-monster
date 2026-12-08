@@ -586,8 +586,20 @@ func repair_without_breach() -> void:
 	resident.global_position = house.layout.exterior(46.0)
 	house.rules.damage_cooldown = 1.0
 	house.request_shelter(resident)
-	check(await until(func(): return house.layout.barricade_bar.visible and house.reinforcement > 0.01, 190),
-		"Barricade bar displays gradual initial reinforcement")
+	check(await until(func(): return house.reinforcement > 0.01, 190) and not house.layout.barricade_bar.visible,
+		"Initial reinforcement progresses with its bar hidden by default")
+	mission.set_developer_process_bars(true)
+	check(not house.layout.barricade_bar.visible, "The bar cannot be enabled outside developer mode")
+	mission.set_developer_mode(true)
+	var bars_toggle: CheckButton = mission.mission_hud.developer_process_bars_toggle
+	check(not bars_toggle.button_pressed and not house.layout.barricade_bar.visible,
+		"Developer mode starts with the process bars hidden")
+	bars_toggle.button_pressed = true
+	check(house.layout.barricade_bar.visible and house.layout.barricade_ratio > 0.0,
+		"The developer toggle immediately reveals ongoing reinforcement")
+	bars_toggle.button_pressed = false
+	check(not house.layout.barricade_bar.visible, "The developer toggle immediately hides the reinforcement bar")
+	bars_toggle.button_pressed = true
 	var attacker := spawn(house.layout.exterior(61.0))
 	attacker.attack_damage = 160.0
 	attacker.issue_player_building_order(house)
@@ -597,8 +609,12 @@ func repair_without_breach() -> void:
 		"The ruined entrance has zero HP and no bar while awaiting repairs")
 	check(await until(func(): return house.barricade_hp > 0.0, 240),
 		"A survivor rebuilds after an aborted breach with no interior battle")
-	check(is_equal_approx(house.layout.barricade_ratio, house.barricade_hp / house.rules.barricade_health),
+	check(house.layout.barricade_bar.visible
+		and is_equal_approx(house.layout.barricade_ratio, house.barricade_hp / house.rules.barricade_health),
 		"Temporary barricade fill directly reflects its current HP")
+	mission.set_developer_mode(false)
+	check(not bars_toggle.button_pressed and not house.layout.barricade_bar.visible and house.barricade_hp > 0.0,
+		"Leaving developer mode clears the toggle and hides the bar while preserving barricade HP")
 
 
 func crowded_assault() -> void:

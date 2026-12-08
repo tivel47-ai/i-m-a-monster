@@ -114,6 +114,7 @@ metadata/guard_sprites = true
 metadata/church_character_sprites = true
 metadata/guard_group_combat = true
 metadata/directional_unit_vision = true
+metadata/developer_process_bars = true
 metadata/building_depth_sort = true
 metadata/map_size = Vector2(3000, 2000)
 

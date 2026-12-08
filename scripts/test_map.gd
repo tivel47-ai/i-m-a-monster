@@ -46,6 +46,7 @@ var tactical_pause := false
 var menu_paused := false
 var developer_mode := false
 var developer_vision := false
+var developer_process_bars := false
 var developer_spawn := ""
 var _developer_build: ZOMBIE_MISSION_BUILD
 @export var building_rules := BuildingRules.new()
@@ -237,6 +238,8 @@ func _setup_buildings() -> void:
 		building.name = "InteractiveBuilding"
 		body.add_child(building)
 		if building.configure(self, building_rules, body, hint):
+			if get_meta(&"developer_process_bars", false):
+				building.layout.set_barricade_bar_visible(developer_process_bars)
 			if sort_building_depth:
 				building.layout.sort_exterior(body, self)
 			buildings.append(building)
@@ -479,6 +482,7 @@ func set_developer_mode(enabled: bool) -> void:
 	if not enabled:
 		developer_spawn = ""
 		set_developer_vision(false)
+		set_developer_process_bars(false)
 		var runtime := ability_runtime()
 		if runtime != null:
 			runtime.clear_developer_abilities()
@@ -494,6 +498,18 @@ func set_developer_mode(enabled: bool) -> void:
 func set_developer_vision(enabled: bool) -> void:
 	developer_vision = enabled and developer_mode and get_meta("directional_unit_vision", false)
 	command_overlay.queue_redraw()
+
+
+func set_developer_process_bars(enabled: bool) -> void:
+	enabled = enabled and developer_mode and get_meta(&"developer_process_bars", false)
+	if developer_process_bars == enabled:
+		return
+	developer_process_bars = enabled
+	for building in buildings:
+		building.layout.set_barricade_bar_visible(enabled)
+	var last_stand := get_node_or_null("LastStand")
+	if last_stand != null:
+		last_stand.set_process_bars_visible(enabled)
 
 
 func developer_add_ability(race: String, id: String) -> bool:

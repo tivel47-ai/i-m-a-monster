@@ -26,6 +26,7 @@ var exterior_art: Node2D
 var exterior_door: ChurchDoorVisual
 var barricade_bar: Node2D
 var barricade_ratio := 0.0
+var _barricade_bar_enabled := true
 var church_cutaway: ChurchCutaway
 var map := RID()
 var region := RID()
@@ -353,8 +354,18 @@ func combat_fluid_layer() -> Node2D:
 
 func set_barricade_health(current: float, maximum: float) -> void:
 	barricade_ratio = clampf(current / maxf(maximum, 0.01), 0.0, 1.0)
-	barricade_bar.visible = barricade_ratio > 0.0
-	barricade_bar.queue_redraw()
+	_refresh_barricade_bar()
+
+
+func set_barricade_bar_visible(enabled: bool) -> void:
+	_barricade_bar_enabled = enabled
+	_refresh_barricade_bar()
+
+
+func _refresh_barricade_bar() -> void:
+	barricade_bar.visible = _barricade_bar_enabled and barricade_ratio > 0.0
+	if barricade_bar.visible:
+		barricade_bar.queue_redraw()
 
 
 func _draw_barricade_bar() -> void:

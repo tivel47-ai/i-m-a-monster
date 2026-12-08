@@ -22,6 +22,7 @@ var work_points := PackedVector2Array()
 var occupants: Dictionary = {}
 var footprint := RectangleShape2D.new()
 var _built_hp := 0.0
+var _health_bar_enabled := false
 var _visual: VISUAL
 
 
@@ -88,7 +89,8 @@ func build(amount: float) -> bool:
 	_built_hp = maxf(_built_hp, hp)
 	_visual.update_condition(_built_hp / max_hp, hp / _built_hp)
 	health_changed.emit()
-	queue_redraw()
+	if _health_bar_enabled:
+		queue_redraw()
 	return true
 
 
@@ -102,11 +104,17 @@ func take_damage(amount: float) -> void:
 		occupants.clear()
 	_visual.update_condition(_built_hp / max_hp, hp / _built_hp)
 	health_changed.emit()
+	if _health_bar_enabled:
+		queue_redraw()
+
+
+func set_health_bar_visible(enabled: bool) -> void:
+	_health_bar_enabled = enabled
 	queue_redraw()
 
 
 func _draw() -> void:
-	if state != State.EXISTING or hp >= max_hp:
+	if not _health_bar_enabled or state != State.EXISTING or hp >= max_hp:
 		return
 	var visible_length := maxf(0.0, length - VISUAL_END_INSET * 2.0)
 	var bar := Rect2(-visible_length * 0.5, thickness * 0.5 + 4.0, visible_length, 1.5)

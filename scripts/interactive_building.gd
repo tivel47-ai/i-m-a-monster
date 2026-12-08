@@ -660,6 +660,12 @@ func _refresh_entrance() -> void:
 		for resident in residents:
 			_arm_sheltered_resident(resident)
 	_shelter_was_blocked = blocked
+	if signal_sealed:
+		layout.set_barricade_health(door_hp, signal_door_max_hp)
+	elif reinforcement_hp > 0.0:
+		layout.set_barricade_health(reinforcement_hp, rules.reinforcement_health)
+	else:
+		layout.set_barricade_health(barricade_hp, rules.barricade_health)
 
 
 func _arm_sheltered_resident(resident: Node2D) -> void:
@@ -669,12 +675,6 @@ func _arm_sheltered_resident(resident: Node2D) -> void:
 	# This list receives human occupants only through completed shelter crossings.
 	if is_instance_valid(resident) and resident.interior_building == self and residents.has(resident) and resident.escort != null:
 		resident.escort.arm_from(WEAPONS.Source.SHELTER)
-	if signal_sealed:
-		layout.set_barricade_health(door_hp, signal_door_max_hp)
-	elif reinforcement_hp > 0.0:
-		layout.set_barricade_health(reinforcement_hp, rules.reinforcement_health)
-	else:
-		layout.set_barricade_health(barricade_hp, rules.barricade_health)
 
 
 func _update_attackers(delta: float) -> void:
