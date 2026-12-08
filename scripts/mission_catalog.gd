@@ -48,6 +48,7 @@ const MISSIONS := {
 			"label_position": Vector2(650, 610),
 		},
 		"zombie_progression": true,
+		"unit_archive": true,
 		"races": ["zombie"],
 	},
 }

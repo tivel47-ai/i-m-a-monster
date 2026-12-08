@@ -4,6 +4,7 @@ const AUDIO = preload("res://scripts/audio/audio_manager.gd")
 
 signal mission_finished(outcome: String, summary: Dictionary)
 signal pause_requested
+signal resident_discovered(type_id: String)
 
 const TARGET_PERCENT := 80
 const SELECTION_DRAG_THRESHOLD := 8.0
@@ -174,6 +175,7 @@ func _ready() -> void:
 			var died_error := resident.connect("died", _on_resident_died)
 			if died_error != OK:
 				push_error("Could not connect resident death signal: %s" % error_string(died_error))
+		_track_archive_infection(resident)
 
 		if resident.call("is_converted"):
 			converted_resident_ids[resident.get_instance_id()] = true
@@ -557,6 +559,7 @@ func _developer_place_human(kind: String, point: Vector2) -> void:
 	villagers.append(resident)
 	resident.converted.connect(_on_resident_converted)
 	resident.died.connect(_on_resident_died)
+	_track_archive_infection(resident)
 	total_residents += 1
 	var added_residents: Array[Node] = [resident]
 	$VillageAlert.initialize(added_residents)
@@ -1011,10 +1014,25 @@ func _on_resident_died(resident: Node) -> void:
 	dead_resident_ids[resident_id] = true
 	if not original:
 		reinforcement_units.erase(resident)
-	if zombie_infection != null and resident.killed_by_player_monster:
-		zombie_infection.record_non_converting_kill()
-		mission_hud.refresh_infection()
+	if resident.killed_by_player_monster:
+		_discover_resident(resident)
+		if zombie_infection != null:
+			zombie_infection.record_non_converting_kill()
+			mission_hud.refresh_infection()
 	_refresh_mission_progress()
+
+
+func _track_archive_infection(resident: Node) -> void:
+	if resident_discovered.has_connections() and resident.has_signal(&"player_infected"):
+		resident.connect(&"player_infected", _discover_resident)
+
+
+func _discover_resident(resident: Node) -> void:
+	if not resident_discovered.has_connections():
+		return
+	var type_id := String(resident.get_meta(&"village_role", &"peasant"))
+	if CATALOG.HUMAN_TYPES.has(type_id):
+		resident_discovered.emit(type_id)
 
 
 func primary_objective_completed() -> bool:
@@ -1052,6 +1070,7 @@ func _spawn_reinforcement(variant: StringName, point: Vector2, squad: Node) -> N
 	soldier.guard_ai = guard
 	soldier.converted.connect(_on_resident_converted)
 	soldier.died.connect(_on_resident_died)
+	_track_archive_infection(soldier)
 	reinforcement_units.append(soldier)
 	return soldier
 

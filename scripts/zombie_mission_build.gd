@@ -93,11 +93,21 @@ func prepare_zombie(zombie: Node, converted: bool, selected_form: Variant = null
 	if converted and selected_form == null:
 		form = roll_conversion_form()
 	apply_form(zombie, form, _unit_balance_v03)
-	zombie.max_health *= 1.0 + PROGRESSION.NODES[PROGRESSION.FLESH].hp_per_level * PROGRESSION.level(build, PROGRESSION.FLESH)
-	zombie.speed_modifiers[PROGRESSION.TENDONS] = PROGRESSION.NODES[PROGRESSION.TENDONS].speed_per_level * PROGRESSION.level(build, PROGRESSION.TENDONS)
-	if not zombie.is_brute:
-		zombie.infection_chance += PROGRESSION.NODES[PROGRESSION.SALIVA].infection_per_level * PROGRESSION.level(build, PROGRESSION.SALIVA)
-	zombie.entrance_damage_bonus = PROGRESSION.NODES[PROGRESSION.GROWTHS].entrance_per_level * PROGRESSION.level(build, PROGRESSION.GROWTHS)
+	var bonuses := passive_bonuses(build, form)
+	zombie.max_health *= 1.0 + bonuses.health
+	zombie.speed_modifiers[PROGRESSION.TENDONS] = bonuses.speed
+	zombie.infection_chance += bonuses.infection
+	zombie.entrance_damage_bonus = bonuses.entrance
+
+
+static func passive_bonuses(saved_build: Dictionary, form: String) -> Dictionary:
+	return {
+		"health": PROGRESSION.NODES[PROGRESSION.FLESH].hp_per_level * PROGRESSION.level(saved_build, PROGRESSION.FLESH),
+		"speed": PROGRESSION.NODES[PROGRESSION.TENDONS].speed_per_level * PROGRESSION.level(saved_build, PROGRESSION.TENDONS),
+		"infection": 0.0 if form == PROGRESSION.BRUTE else (
+			PROGRESSION.NODES[PROGRESSION.SALIVA].infection_per_level * PROGRESSION.level(saved_build, PROGRESSION.SALIVA)),
+		"entrance": PROGRESSION.NODES[PROGRESSION.GROWTHS].entrance_per_level * PROGRESSION.level(saved_build, PROGRESSION.GROWTHS),
+	}
 
 
 static func apply_form(zombie: Node, id: String, unit_balance_v03 := false) -> void:

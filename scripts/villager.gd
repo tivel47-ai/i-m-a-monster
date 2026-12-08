@@ -39,6 +39,7 @@ var visual_ui_offset_y := 0.0
 
 signal converted(villager: Node)
 signal died(villager: Node)
+signal player_infected(villager: Node)
 signal interior_changed
 signal threat_recognized(zombie: Node2D)
 signal warning_attempted(villager: Node2D, threat_position: Vector2)
@@ -1244,6 +1245,7 @@ func apply_player_infection(duration: float) -> bool:
 		add_child(_infection_mark)
 	else:
 		queue_redraw()
+	player_infected.emit(self)
 	return true
 
 
@@ -1339,6 +1341,8 @@ func _start_transformation(zombie: Node2D = null, splash := false) -> void:
 	_stop_movement()
 	transformation_timer.wait_time = maxf(transformation_duration, 0.01)
 	transformation_timer.start()
+	if infected_by_player_zombie:
+		player_infected.emit(self)
 
 
 func _die(attacker: Node = null) -> void:

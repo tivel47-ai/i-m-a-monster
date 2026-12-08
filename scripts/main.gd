@@ -8,6 +8,7 @@ const SETTINGS = preload("res://scripts/game_settings.gd")
 const MISSION_PREVIEW = preload("res://scripts/mission_preview.gd")
 const MISSION_WORLD_MAP = preload("res://scripts/mission_world_map.gd")
 const DARK_THEME = preload("res://scripts/dark_fantasy_theme.gd")
+const UNIT_ARCHIVE = preload("res://scripts/unit_archive.gd")
 const PROGRESSION = preload("res://scripts/zombie_progression.gd")
 const DEVELOPMENT = preload("res://scripts/zombie_development.gd")
 const MENU_BACKGROUND = preload("res://assets/ui/undead_menu_background.png")
@@ -21,8 +22,8 @@ const SETTINGS_MOUSE_LABELS := {
 const RESET_HOLD_SECONDS := 2.0
 const RESET_MESSAGE_WIDTH := 580
 const RESET_BUTTON_HEIGHT := 44
-const RESET_WARNING := "Будут сброшены результаты миссий, статистика, развитие, назначения способностей и ресурсы. Это действие необратимо.\n\nУдерживайте «Подтвердить» левой кнопкой мыши 2 секунды."
-enum Screen { MAIN, SETTINGS, MISSIONS, RACES, GAMEPLAY, PAUSE, CONFIRM_LEAVE, RESULTS, DEVELOPMENT, ATTEMPT_SUMMARY }
+const RESET_WARNING := "Будут сброшены результаты миссий, статистика, развитие, открытия в архиве, назначения способностей и ресурсы. Это действие необратимо.\n\nУдерживайте «Подтвердить» левой кнопкой мыши 2 секунды."
+enum Screen { MAIN, SETTINGS, MISSIONS, RACES, GAMEPLAY, PAUSE, CONFIRM_LEAVE, RESULTS, DEVELOPMENT, ATTEMPT_SUMMARY, ARCHIVE }
 enum MissionView { WORLD, APPROACH, REVEAL, DETAILS, RETURN }
 var screen: Screen = Screen.MAIN
 var selected_mission := ""
@@ -62,6 +63,9 @@ var settings_speed_label: Label
 var settings_audio_sliders: Dictionary[StringName, HSlider] = {}
 var settings_audio_values: Dictionary[StringName, Label] = {}
 var settings_return_screen: Screen = Screen.MAIN
+var archive: UNIT_ARCHIVE
+var archive_return_screen: Screen = Screen.MAIN
+var archive_entry_buttons: Dictionary[Screen, Button] = {}
 var mission_world_map: MISSION_WORLD_MAP
 var mission_back_button: Button
 var test_map_button: Button
@@ -114,6 +118,7 @@ func _input(event: InputEvent) -> void:
 				return
 		match screen:
 			Screen.SETTINGS: _show(settings_return_screen)
+			Screen.ARCHIVE: _close_archive()
 			Screen.MISSIONS: _mission_back()
 			Screen.RACES: _show(Screen.MAIN)
 			Screen.DEVELOPMENT: development.request_exit()
@@ -148,6 +153,7 @@ func _show(next: Screen) -> void:
 	if next == Screen.MISSIONS and screen != Screen.MISSIONS and _mission_view != MissionView.WORLD:
 		_show_mission_world()
 	var returning_from_development := screen == Screen.DEVELOPMENT and next == Screen.RACES
+	var returning_from_archive := screen == Screen.ARCHIVE and next == archive_return_screen
 	if screen != Screen.RACES and next == Screen.RACES:
 		mission_world_map.prepare_regions()
 		if selected_race == "zombie" and (returning_from_development or _race_preview_appearances.is_empty()):
@@ -172,6 +178,10 @@ func _show(next: Screen) -> void:
 			preferred_button = development_button
 		elif screen == Screen.RACES:
 			preferred_button = race_back_button
+		elif screen == Screen.ARCHIVE:
+			preferred_button = archive.back_button
+		elif returning_from_archive:
+			preferred_button = archive_entry_buttons[screen]
 		_focus_page(screen, preferred_button)
 
 func _sync_menu_music() -> void:
@@ -289,6 +299,8 @@ func _build_ui() -> void:
 	_style_main_button(_button(main, "Начать игру", _open_race_selection))
 	_style_main_button(_button(main, "Настройки", func():
 		if screen == Screen.MAIN: _open_settings(Screen.MAIN)))
+	archive_entry_buttons[Screen.MAIN] = _button(main, "Архив", _open_archive.bind(Screen.MAIN))
+	_style_main_button(archive_entry_buttons[Screen.MAIN])
 	_style_main_button(_button(main, "Сбросить прогресс", _open_progress_reset))
 	_build_progress_reset_dialog()
 	developer_button = Button.new()
@@ -311,11 +323,19 @@ func _build_ui() -> void:
 	_build_mission_page()
 	_build_race_page()
 	_build_development_page()
+	archive = UNIT_ARCHIVE.new()
+	archive.name = "UnitArchive"
+	archive.back_requested.connect(_close_archive)
+	archive.interaction.connect(_menu_audio.play_click)
+	ui.add_child(archive)
+	archive.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 4)
+	pages[Screen.ARCHIVE] = archive
 	var pause := _page(Screen.PAUSE, "Пауза", true)
 	_button(pause, "Продолжить", func():
 		if screen == Screen.PAUSE: _resume())
 	finish_mission_button = _button(pause, "Завершить миссию", _finish_mission)
 	_button(pause, "Перезапустить миссию", _restart_mission)
+	archive_entry_buttons[Screen.PAUSE] = _button(pause, "Архив", _open_archive.bind(Screen.PAUSE))
 	_button(pause, "Настройки", func():
 		if screen == Screen.PAUSE: _open_settings(Screen.PAUSE))
 	_button(pause, "В главное меню", func():
@@ -860,6 +880,23 @@ func _clear_children(parent: Node) -> void:
 		parent.remove_child(child)
 		child.queue_free()
 
+
+func _open_archive(origin: Screen) -> void:
+	if screen != origin:
+		return
+	archive_return_screen = origin
+	var build: Dictionary = progression.state
+	if origin == Screen.PAUSE and is_instance_valid(mission) and mission.mission_build != null:
+		build = mission.mission_build.build
+	archive.show_profile(progression.state, build)
+	_show(Screen.ARCHIVE)
+
+
+func _close_archive() -> void:
+	if screen == Screen.ARCHIVE:
+		_show(archive_return_screen)
+
+
 func _select_mission(id: String) -> void:
 	if screen != Screen.MISSIONS or not CATALOG.MISSIONS.has(id):
 		return
@@ -1059,6 +1096,8 @@ func _start_mission() -> void:
 	mission.set_meta("race_id", selected_race)
 	if CATALOG.MISSIONS[selected_mission].get("zombie_progression", false):
 		mission.configure_progression(progression)
+	if CATALOG.MISSIONS[selected_mission].get("unit_archive", false):
+		mission.resident_discovered.connect(progression.discover_human)
 	mission.mission_finished.connect(_on_mission_finished)
 	mission.pause_requested.connect(_pause)
 	add_child(mission)

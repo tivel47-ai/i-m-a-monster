@@ -18,6 +18,7 @@ I’m a Monster — тактическая 2D-стратегия на Godot. О�
 | Приказы орде, бой, зрение и обращение | [Приказы](game_design.md#5-управление-армией), [бой и зрение в коде](combat_implementation.md) | [Команды орды](../scripts/zombie_horde_commands.gd), [зомби](../scripts/zombie.gd), [зрение](../scripts/unit_vision.gd) |
 | Инфицирование, Вирус и древо | [Расовые способности](racial_abilities.md), [метапрогрессия](metaprogression.md), [устройство древа](metaprogression_implementation.md) | [Билд миссии](../scripts/zombie_mission_build.gd), [определения перков](../scripts/zombie_progression.gd) |
 | Меню, HUD, ввод и камера | [Интерфейс и управление](interface.md) | [Главное меню](../scripts/main.gd), [HUD](../scripts/mission_hud.gd), [камера](../scripts/camera_controller.gd) |
+| Архив юнитов, открытия и облики | [Экран «Архив»](interface.md#экран-12-архив), [портреты](character_visuals.md#иллюстрации-архива) | [Экран](../scripts/unit_archive.gd), [данные карточек](../scripts/unit_archive_catalog.gd) |
 | Спрайты и эффекты | [Графика и референс-листы](character_visuals.md), [художественные соглашения](asset_guidelines.md) | [Графика форм зомби](../scripts/infected_form_visual.gd), [графика стражи](../scripts/guard_visual.gd), [боевые следы](../scripts/combat_fluids.gd) |
 | Звук и происхождение ассетов | [Звуковой дизайн](audio_design.md), [манифест записей](audio_asset_manifest.md), [происхождение](../assets/audio/PROVENANCE.md) | [Аудиосистема](../scripts/audio/audio_manager.gd), [реестр звуков](../scripts/audio/audio_registry.gd) |
 

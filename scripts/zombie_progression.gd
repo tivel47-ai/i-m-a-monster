@@ -119,6 +119,8 @@ func _init(save_path := SAVE_PATH) -> void:
 			if not NODES[id].has("unlock") and Draft.requirements_met(loaded, id):
 				loaded.revealed.append(id)
 	if version in [1, 2, 3] and _valid(loaded):
+		if not loaded.has("archive_humans"):
+			loaded.archive_humans = PackedStringArray()
 		state = loaded
 		_dirty = version != 3
 	else:
@@ -134,7 +136,8 @@ static func empty_slots() -> PackedStringArray:
 
 static func _fresh_state() -> Dictionary:
 	return {"virus": 0, "paid": {}, "slots": empty_slots(),
-		"initial_unlocked": false, "reveal_seen": false, "revealed": PackedStringArray()}
+		"initial_unlocked": false, "reveal_seen": false, "revealed": PackedStringArray(),
+		"archive_humans": PackedStringArray()}
 
 
 static func level(build: Dictionary, id: String) -> int:
@@ -188,6 +191,13 @@ func credit_conversion() -> bool:
 	state.initial_unlocked = true
 	_changed()
 	return revealed
+
+
+func discover_human(type_id: String) -> void:
+	if type_id.is_empty() or type_id in state.archive_humans:
+		return
+	state.archive_humans.append(type_id)
+	_changed()
 
 
 func mark_reveal_seen() -> void:
@@ -266,6 +276,8 @@ func _valid(profile: Variant) -> bool:
 	if not profile.get("slots") is PackedStringArray or profile.slots.size() != SLOT_COUNT:
 		return false
 	if not profile.get("revealed") is PackedStringArray:
+		return false
+	if not profile.get("archive_humans", PackedStringArray()) is PackedStringArray:
 		return false
 	var seen := {}
 	for id in profile.revealed:
