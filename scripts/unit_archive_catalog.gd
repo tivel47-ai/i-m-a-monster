@@ -11,22 +11,27 @@ const ENTRIES := {
 	"zombie": {
 		"about": "Медлительный боец ближнего боя. Может заразить жителя ударом. Опасен в составе орды.",
 		"atlas": "ordinary_zombie/plain-turn.png", "region": Rect2(384, 16, 41, 105),
-		"skins": [{"appearance": 0}, {"appearance": 1}, {"appearance": 2}, {"appearance": 3}],
+		"skins": [
+			{"art": "zombie-plain"},
+			{"art": "zombie-necrosis"},
+			{"art": "zombie-wounded"},
+			{"art": "zombie-bloom"},
+		],
 	},
 	PROGRESSION.BRUTE: {
 		"about": "Живучая форма зомби. Тяжёлый удар задевает соседние цели и отталкивает их.",
 		"atlas": "brute/south_east.png", "region": Rect2(448, 18, 65, 122),
-		"skins": [{"art": "brute"}],
+		"skins": [{"art": "brute", "ground_x": 0.46}],
 	},
 	PROGRESSION.HOUND: {
 		"about": "Быстрая форма для преследования. Может начать атаку прыжком снаружи здания.",
 		"atlas": "runner/south.png", "region": Rect2(298, 13, 44, 83),
-		"skins": [{"art": "runner"}],
+		"skins": [{"art": "runner", "ground_x": 0.41}],
 	},
 	PROGRESSION.CARRIER: {
 		"about": "Медленная форма зомби. Чаще заражает жителей при попадании в ближнем бою.",
 		"atlas": "carrier/south.png", "region": Rect2(296, 12, 48, 84),
-		"skins": [{"art": "carrier"}],
+		"skins": [{"art": "carrier", "ground_x": 0.51}],
 	},
 	"peasant": {
 		"about": "Житель деревни. Работает в поле и по хозяйству. При опасности ищет укрытие.",
@@ -59,8 +64,7 @@ const ENTRIES := {
 		"skins": [{"art": "priest-escort"}],
 	},
 }
-const ZOMBIE_PERKS := [PROGRESSION.FLESH, PROGRESSION.TENDONS, PROGRESSION.SALIVA,
-	PROGRESSION.GROWTHS, PROGRESSION.HUNGER, PROGRESSION.FORTITUDE, PROGRESSION.SPASM]
+const ZOMBIE_UNIT_PASSIVES := [PROGRESSION.FLESH, PROGRESSION.TENDONS, PROGRESSION.SALIVA, PROGRESSION.GROWTHS]
 
 
 static func unlocked(race: String, type_id: String, profile: Dictionary) -> bool:
@@ -103,7 +107,7 @@ static func stats(race: String, type_id: String, skin: Dictionary, build: Dictio
 static func learned_perks(race: String, type_id: String, build: Dictionary) -> Array[String]:
 	var learned: Array[String] = []
 	if race == "zombie":
-		for id in ZOMBIE_PERKS:
+		for id in ZOMBIE_UNIT_PASSIVES:
 			if PROGRESSION.level(build, id) > 0 and not (id == PROGRESSION.SALIVA and type_id == PROGRESSION.BRUTE):
 				learned.append(id)
 	return learned

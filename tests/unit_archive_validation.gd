@@ -3,6 +3,7 @@ extends SceneTree
 
 const MAIN = preload("res://scenes/main.tscn")
 const DATA = preload("res://scripts/unit_archive_catalog.gd")
+const ZOMBIE_STAGE = preload("res://scripts/unit_archive_zombie_stage.gd")
 const P = DATA.PROGRESSION
 
 var _failures := 0
@@ -65,7 +66,10 @@ func _run() -> void:
 	var appearances := {}
 	for attempt in 32:
 		archive._unit_buttons.zombie.pressed.emit()
-		appearances[archive._selected_skin.appearance] = true
+		var art: String = archive._selected_skin.art
+		if not appearances.has(art):
+			appearances[art] = true
+			await _capture(art)
 	_check(appearances.size() == 4, "Repeated selection can show all four ordinary-zombie skins")
 	_esc()
 	_check(app.screen == app.Screen.MAIN and not paused, "Esc returns to main menu")
@@ -77,21 +81,35 @@ func _run() -> void:
 		for level in 5:
 			draft.purchase(id)
 	draft.purchase(P.BRUTE)
-	draft.purchase(P.HUNGER)
+	for level in 3:
+		draft.purchase(P.HUNGER)
+	draft.purchase(P.FORTITUDE)
+	draft.purchase(P.SPASM)
+	draft.purchase(P.TENDONS)
+	draft.purchase(P.GROWTHS)
+	draft.assign(P.HUNGER, 0)
 	_check(app.progression.apply(draft) == OK, "Development is saved through the normal profile API")
+	_check(P.level(app.progression.state, P.HUNGER) == 3 and P.level(app.progression.state, P.FORTITUDE) == 1
+		and P.level(app.progression.state, P.SPASM) == 1 and app.progression.state.slots[0] == P.HUNGER,
+		"The fixture learns all three player abilities and equips one")
 	app.archive_entry_buttons[app.Screen.MAIN].pressed.emit()
 	_check(not archive._unit_buttons.brute.disabled and archive._unit_buttons.hound.disabled
 		and archive._unit_buttons.carrier.disabled, "Only purchased special forms are unlocked")
 	_check(_has_label(archive._description, "180") and _has_label(archive._description, "(225)")
 		and _has_label(archive._description, "(13%)"), "The card shows base and developed stats")
-	_check(_has_label(archive._description, "Зов голода I") and _has_label(archive._description, "Заразная слюна V")
-		and not _has_label(archive._description, "Мёртвая стойкость I"), "Only learned perks appear, including unassigned abilities")
+	_check(_has_label(archive._description, "Крепкая плоть V") and _has_label(archive._description, "Заразная слюна V")
+		and _has_label(archive._description, "Цепкие сухожилия I") and _has_label(archive._description, "Костяные наросты I"),
+		"All four purchased passives that affect the unit appear")
+	_check(not _has_label(archive._description, "Зов голода III") and not _has_label(archive._description, "Мёртвая стойкость I")
+		and not _has_label(archive._description, "Голодная судорога I"),
+		"Learned race abilities are excluded whether assigned or unassigned")
 	archive._unit_buttons.brute.pressed.emit()
 	_check(_has_label(archive._description, "(2%)") and not _has_label(archive._description, "Заразная слюна V"),
 		"The Brute keeps its infection chance and omits the inapplicable perk")
 	archive._unit_buttons.zombie.pressed.emit()
 	await _capture("zombie")
 	archive.back_button.pressed.emit()
+	await _check_zombie_portraits(app)
 
 	app.selected_race = "zombie"
 	app.selected_mission = "mission_1"
@@ -124,6 +142,41 @@ func _run() -> void:
 	DirAccess.remove_absolute(_save_path)
 	print("Unit archive: %d/%d checks passed." % [_checks - _failures, _checks])
 	quit(0 if _failures == 0 else 1)
+
+
+func _check_zombie_portraits(app: Node) -> void:
+	var draft: P.Draft = app.progression.begin_edit()
+	draft.purchase(P.TENDONS)
+	draft.purchase(P.HOUND)
+	draft.purchase(P.CARRIER)
+	_check(app.progression.apply(draft) == OK, "All zombie portraits can be opened through the saved build")
+	app.archive_entry_buttons[app.Screen.MAIN].pressed.emit()
+	var archive = app.archive
+	var heights := {}
+	var first_ground := Vector2.ZERO
+	await process_frame
+	for type_id in ["zombie", P.BRUTE, P.HOUND, P.CARRIER]:
+		archive._unit_buttons[type_id].pressed.emit()
+		await process_frame
+		var stage := archive._appearance as ZOMBIE_STAGE
+		var bounds := stage._portrait_rect()
+		heights[type_id] = bounds.size.y
+		if type_id == "zombie":
+			first_ground = stage._ground_point()
+		_check(stage._portrait.get_image().detect_alpha() != Image.ALPHA_NONE,
+			"%s uses a transparent portrait over the shared cemetery" % type_id)
+		_check(stage._ground_point().is_equal_approx(first_ground)
+			and is_equal_approx(bounds.end.y, first_ground.y) and not stage.is_processing(),
+			"%s is static and aligned to the same ground point" % type_id)
+		if type_id != "zombie":
+			await _capture(type_id)
+	_check(heights[P.HOUND] < heights.zombie and heights.zombie < heights[P.CARRIER]
+		and heights[P.CARRIER] < heights[P.BRUTE], "Portrait sizes follow the four standing heights")
+	_check(is_equal_approx(heights[P.HOUND] / heights[P.BRUTE], 22.5 / 33.6)
+		and is_equal_approx(heights.zombie / heights[P.BRUTE], 24.192 / 33.6)
+		and is_equal_approx(heights[P.CARRIER] / heights[P.BRUTE], 27.0 / 33.6),
+		"Portrait scale uses the gameplay model ratios")
+	archive.back_button.pressed.emit()
 
 
 func _check_mission(app: Node, mission: Node) -> void:
@@ -165,6 +218,9 @@ func _check_mission(app: Node, mission: Node) -> void:
 		profiles_match = profiles_match and _has_label(archive._description, String.num(guard_profile.health, 0))
 	_check(profiles_match, "Selected guard art and baseline use the same loadout")
 	_check(variants.size() == 4 and archive._unit_buttons.has("guard"), "All four guard loadouts share one unit entry")
+	var portrait := archive._appearance as TextureRect
+	_check(portrait != null and not portrait.is_processing() and portrait.material == null,
+		"A human portrait is a static illustration during the mission pause")
 	await _capture("guard")
 	_esc()
 	_check(app.screen == app.Screen.PAUSE and paused and mission.tactical_pause,
@@ -176,6 +232,8 @@ func _check_mission(app: Node, mission: Node) -> void:
 	app.archive_entry_buttons[app.Screen.PAUSE].pressed.emit()
 	_check(not archive._unit_buttons.priest_guard.disabled, "Personal escort unlocks its own type")
 	archive._unit_buttons.priest_guard.pressed.emit()
+	_check(not _has_label(archive._description, "Способности и перки"),
+		"The human card omits the section when the unit has no learned abilities or passives")
 	if not _capture_dir.is_empty():
 		await _capture("escort")
 		root.size = Vector2i(840, 720)

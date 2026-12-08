@@ -5,7 +5,7 @@ signal interaction
 
 const DATA = preload("res://scripts/unit_archive_catalog.gd")
 const THEME = preload("res://scripts/dark_fantasy_theme.gd")
-const ZOMBIE_STAGE = preload("res://scripts/zombie_race_stage.gd")
+const ZOMBIE_STAGE = preload("res://scripts/unit_archive_zombie_stage.gd")
 const RANKS := ["I", "II", "III", "IV", "V"]
 
 var back_button: Button
@@ -212,17 +212,17 @@ func _select_unit(race: String, type_id: String) -> void:
 	_selected_skin = skins[_appearance_rng.randi_range(0, skins.size() - 1)]
 	for id in _unit_buttons:
 		_unit_buttons[id].set_pressed_no_signal(id == type_id)
-	_show_appearance(_selected_skin)
+	_show_appearance(race, type_id, _selected_skin)
 	_show_details(race, type_id, definition, data.about, _selected_skin)
 
 
-func _show_appearance(skin: Dictionary) -> void:
+func _show_appearance(race: String, type_id: String, skin: Dictionary) -> void:
 	if is_instance_valid(_appearance):
 		_stage.remove_child(_appearance)
 		_appearance.queue_free()
-	if skin.has("appearance"):
+	if race == "zombie":
 		var portrait := ZOMBIE_STAGE.new()
-		portrait.appearances.assign([skin.appearance])
+		portrait.setup(type_id, skin)
 		_appearance = portrait
 	else:
 		var portrait := TextureRect.new()

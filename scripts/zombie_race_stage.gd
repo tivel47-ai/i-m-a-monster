@@ -46,9 +46,8 @@ func _ready() -> void:
 	_shadow_texture.width = 128
 	_shadow_texture.height = 64
 
-	if appearances.size() == 3:
-		_add_actor("Distant", appearances[2], 12.1, 0.90, Color("b8a5a9"), 0.16, true)
-		_add_actor("Near", appearances[1], 5.4, 0.95, Color("c4afa7"), 0.06)
+	_add_actor("Distant", appearances[2], 12.1, 0.90, Color("b8a5a9"), 0.16, true)
+	_add_actor("Near", appearances[1], 5.4, 0.95, Color("c4afa7"), 0.06)
 	_add_actor("Foreground", appearances[0], 0.0, 1.0, Color("dfccbd"), 0.0)
 	resized.connect(_layout_actors)
 	_layout_actors()
@@ -86,11 +85,6 @@ func _layout_actors() -> void:
 	var art_scale := maxf(size.x / _cemetery_size.x, size.y / _cemetery_size.y)
 	var drawn_size := _cemetery_size * art_scale
 	var background_origin := (size - drawn_size) * 0.5
-	if _actors.size() == 1:
-		var actor := _actors[0]
-		actor.scale = Vector2.ONE * portrait_height / actor.portrait_height
-		actor.position = Vector2(size.x * 0.5, size.y * 0.86)
-		return
 	for index in _actors.size():
 		var actor := _actors[index]
 		actor.scale = Vector2.ONE * portrait_height * RELATIVE_HEIGHTS[index] / actor.portrait_height
