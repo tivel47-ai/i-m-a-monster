@@ -13,10 +13,24 @@ class SiteButton:
 const CATALOG = preload("res://scripts/mission_catalog.gd")
 const THEME = preload("res://scripts/dark_fantasy_theme.gd")
 const SETTINGS = preload("res://scripts/game_settings.gd")
+const REGION_SIZE := Vector2(1672, 941)
+const REGION_PIXELS_PER_UNIT := 4096.0 / REGION_SIZE.x
 const REGIONS := [
 	{
-		"frame": Rect2(0, 0, 1672, 941),
-		"texture": preload("res://assets/maps/world/atlas.png"),
+		"frame": Rect2(Vector2.ZERO, REGION_SIZE),
+		"path": "res://assets/maps/world/atlas.png",
+	},
+	{
+		"frame": Rect2(Vector2(0, -REGION_SIZE.y), REGION_SIZE),
+		"path": "res://assets/maps/world/north-fjords.png",
+	},
+	{
+		"frame": Rect2(Vector2(REGION_SIZE.x, -REGION_SIZE.y), REGION_SIZE),
+		"path": "res://assets/maps/world/lake-kingdom.png",
+	},
+	{
+		"frame": Rect2(Vector2(REGION_SIZE.x, 0), REGION_SIZE),
+		"path": "res://assets/maps/world/eastern-march.png",
 	},
 ]
 const LANDMARKS := {
@@ -29,21 +43,32 @@ const LANDMARKS := {
 	"Дальняя башня": Vector2(1558, 292),
 	"Мельница": Vector2(719, 816),
 	"Затопленное аббатство": Vector2(1328, 724),
+	"Рыбацкие острова": Vector2(415, -222),
+	"Каменные ворота": Vector2(930, -286),
+	"Крепость у фьорда": Vector2(1030, -600),
+	"Озёрная столица": Vector2(2690, -435),
+	"Мельничные поля": Vector2(2090, -380),
+	"Башня у ущелья": Vector2(3210, -208),
+	"Пограничный форт": Vector2(3100, 179),
+	"Мостовой посад": Vector2(2510, 457),
+	"Деревня на сваях": Vector2(2585, 830),
 }
-const INITIAL_CENTER := Vector2(836, 452)
-const INITIAL_ZOOM := 1.11
+const INITIAL_ZOOM := 1.0
 const MIN_ZOOM := 0.72
-const MAX_ZOOM := 3.30
-const APPROACH_ZOOM := 2.85
-const LANDMARK_LABEL_ZOOM := 1.32
+const MAX_ZOOM := 6.60
+const APPROACH_ZOOM := 5.70
+const BROWSE_PIXELS_PER_TEXEL := 1.04
+const APPROACH_PIXELS_PER_TEXEL := 1.12
+const LANDMARK_LABEL_ZOOM := 2.64
 
 var camera_speed := 500.0
-var camera_center := INITIAL_CENTER
+var camera_center := Vector2.ZERO
 var camera_zoom := INITIAL_ZOOM
 var _bounds := Rect2()
 var _browsing := false
 var _markers: Dictionary = {}
 var _landmark_labels: Dictionary = {}
+var _region_textures: Dictionary[String, Texture2D] = {}
 var _departure := Vector3.ZERO
 var _approached := false
 
@@ -100,6 +125,24 @@ func _add_marker(id: String, mission: Dictionary) -> void:
 func marker_button(id: String) -> Button:
 	return _markers.get(id, {}).get("plaque")
 
+func prepare_regions() -> void:
+	for region in REGIONS:
+		var path: String = region.path
+		if not _region_textures.has(path) and ResourceLoader.load_threaded_get_status(path) == ResourceLoader.THREAD_LOAD_INVALID_RESOURCE:
+			ResourceLoader.load_threaded_request(path, "Texture2D")
+
+func _region_texture(path: String) -> Texture2D:
+	if not _region_textures.has(path):
+		var status := ResourceLoader.load_threaded_get_status(path)
+		var texture: Texture2D
+		if status == ResourceLoader.THREAD_LOAD_IN_PROGRESS or status == ResourceLoader.THREAD_LOAD_LOADED:
+			texture = ResourceLoader.load_threaded_get(path) as Texture2D
+		else:
+			texture = load(path) as Texture2D
+		if texture != null:
+			_region_textures[path] = texture
+	return _region_textures.get(path)
+
 func set_browsing(enabled: bool) -> void:
 	_browsing = enabled
 	_refresh()
@@ -109,8 +152,7 @@ func is_approached() -> bool:
 
 func reset_camera() -> void:
 	_approached = false
-	var cover_scale := maxf(size.x / _bounds.size.x, size.y / _bounds.size.y)
-	_set_browse_view(INITIAL_CENTER, maxf(INITIAL_ZOOM, cover_scale / _base_scale()))
+	_set_browse_view(_bounds.get_center(), INITIAL_ZOOM)
 
 func cancel_approach() -> void:
 	if not _approached:
@@ -128,8 +170,9 @@ func enqueue_approach(tween: Tween, site: Dictionary) -> void:
 
 func enqueue_return(tween: Tween) -> void:
 	var from := Vector3(camera_center.x, camera_center.y, camera_zoom)
-	var center := _clamp_center(Vector2(_departure.x, _departure.y), _departure.z)
-	var to := Vector3(center.x, center.y, _departure.z)
+	var zoom := minf(_departure.z, _max_browse_zoom())
+	var center := _clamp_center(Vector2(_departure.x, _departure.y), zoom)
+	var to := Vector3(center.x, center.y, zoom)
 	tween.tween_method(_set_view, from, to, 0.65).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	tween.tween_callback(cancel_approach)
 
@@ -153,7 +196,7 @@ func _handle_zoom(event: InputEvent, anchor: Vector2) -> bool:
 		- int(event.is_action_pressed(SETTINGS.CAMERA_ZOOM_OUT))
 	if direction == 0:
 		return false
-	var zoom := clampf(camera_zoom * pow(1.18, direction), MIN_ZOOM, MAX_ZOOM)
+	var zoom := clampf(camera_zoom * pow(1.18, direction), MIN_ZOOM, _max_browse_zoom())
 	var point := (anchor - size * 0.5) / _base_scale()
 	_set_browse_view(camera_center + point * (1.0 / camera_zoom - 1.0 / zoom), zoom)
 	return true
@@ -162,16 +205,16 @@ func _on_resize() -> void:
 	if not _approached:
 		_set_browse_view(camera_center, camera_zoom)
 	else:
-		_refresh()
+		_set_view(Vector3(camera_center.x, camera_center.y, camera_zoom))
 
 func _set_browse_view(center: Vector2, zoom: float) -> void:
-	zoom = clampf(zoom, MIN_ZOOM, MAX_ZOOM)
+	zoom = clampf(zoom, MIN_ZOOM, _max_browse_zoom())
 	var clamped := _clamp_center(center, zoom)
 	_set_view(Vector3(clamped.x, clamped.y, zoom))
 
 func _set_view(view: Vector3) -> void:
 	camera_center = Vector2(view.x, view.y)
-	camera_zoom = view.z
+	camera_zoom = minf(view.z, _texel_zoom_limit(APPROACH_PIXELS_PER_TEXEL)) if _approached else view.z
 	_refresh()
 
 func _clamp_center(center: Vector2, zoom: float) -> Vector2:
@@ -181,6 +224,14 @@ func _clamp_center(center: Vector2, zoom: float) -> Vector2:
 func _base_scale() -> float:
 	return maxf(0.001, minf(size.x / _bounds.size.x, size.y / _bounds.size.y))
 
+func _texel_zoom_limit(pixels_per_texel: float) -> float:
+	var stretch := get_window().get_stretch_transform().get_scale()
+	var window_scale := maxf(maxf(stretch.x, stretch.y), 0.001)
+	return maxf(MIN_ZOOM, REGION_PIXELS_PER_UNIT * pixels_per_texel / (_base_scale() * window_scale))
+
+func _max_browse_zoom() -> float:
+	return minf(MAX_ZOOM, _texel_zoom_limit(BROWSE_PIXELS_PER_TEXEL))
+
 func _scale() -> float:
 	return _base_scale() * camera_zoom
 
@@ -188,7 +239,8 @@ func _screen_point(point: Vector2) -> Vector2:
 	return size * 0.5 + (point - camera_center) * _scale()
 
 func _screen_rect(rect: Rect2) -> Rect2:
-	return Rect2(_screen_point(rect.position), rect.size * _scale())
+	var start := _screen_point(rect.position)
+	return Rect2(start, _screen_point(rect.end) - start)
 
 func _refresh() -> void:
 	queue_redraw()
@@ -214,12 +266,13 @@ func _refresh() -> void:
 		plaque.size = plaque.get_combined_minimum_size()
 		plaque.position = label_point - Vector2(plaque.size.x * 0.5, 0.0)
 		plaque.visible = _browsing and viewport_rect.encloses(Rect2(plaque.position, plaque.size))
+	var landmark_zoom := minf(LANDMARK_LABEL_ZOOM, _max_browse_zoom())
 	for location: String in _landmark_labels:
 		var label: Label = _landmark_labels[location]
 		var position_on_map := _screen_point(LANDMARKS[location])
 		label.size = label.get_combined_minimum_size()
 		label.position = position_on_map - Vector2(label.size.x * 0.5, 0.0)
-		label.visible = _browsing and camera_zoom >= LANDMARK_LABEL_ZOOM \
+		label.visible = _browsing and camera_zoom >= landmark_zoom - 0.0001 \
 			and viewport_rect.encloses(Rect2(label.position, label.size))
 
 func _draw() -> void:
@@ -227,7 +280,9 @@ func _draw() -> void:
 	for region in REGIONS:
 		var rect := _screen_rect(region.frame)
 		if rect.intersects(Rect2(Vector2.ZERO, size)):
-			draw_texture_rect(region.texture, rect, false)
+			var texture := _region_texture(region.path)
+			if texture != null:
+				draw_texture_rect(texture, rect, false)
 	if _browsing:
 		for marker: Dictionary in _markers.values():
 			var picture: SiteButton = marker.picture

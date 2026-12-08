@@ -177,17 +177,42 @@ func run() -> void:
 		and app.test_map_button.visible, "Only the campaign mission has a world marker")
 	click("Начать миссию")
 	check(app.screen == app.Screen.MISSIONS and app.mission == null, "Cannot launch without selecting a mission")
-	var atlas: Texture2D = world.REGIONS[0].texture
 	var atlas_frame: Rect2 = world.REGIONS[0].frame
+	var atlas_path: String = world.REGIONS[0].path
+	var atlas: Texture2D = world._region_texture(atlas_path)
 	var viewport_rect := Rect2(Vector2.ZERO, world.size)
+	var north: Rect2 = world.REGIONS[1].frame
+	var east: Rect2 = world.REGIONS[3].frame
+	var all_regions := atlas_frame.merge(north).merge(east).merge(world.REGIONS[2].frame)
+	var region_textures: Array[Texture2D] = []
+	for region in world.REGIONS:
+		region_textures.append(world._region_texture(region.path))
+	check(world.REGIONS.size() == 4 and all_regions == world._bounds
+		and north.end.y == atlas_frame.position.y and east.position.x == atlas_frame.end.x
+		and world.REGIONS[2].frame.position == Vector2(east.position.x, north.position.y)
+		and viewport_rect.grow(0.01).encloses(world._screen_rect(all_regions)),
+		"Opening the atlas frames four neighboring regions around the unchanged mission coordinates")
+	var distinct_textures := {}
+	for texture in region_textures:
+		if texture != null and texture.get_size() == Vector2(4096, 2305):
+			distinct_textures[texture.resource_path] = true
+	check(distinct_textures.size() == 4, "Each region loads its own full-resolution artwork")
 	for i in range(10):
 		wheel_at(viewport_rect.get_center(), MOUSE_BUTTON_WHEEL_DOWN)
-	check(is_equal_approx(world.camera_zoom, 0.72) and viewport_rect.encloses(world._screen_rect(atlas_frame)),
-		"Minimum zoom exposes the whole atlas with space around it")
-	for i in range(12):
+	check(is_equal_approx(world.camera_zoom, world.MIN_ZOOM) and viewport_rect.encloses(world._screen_rect(all_regions)),
+		"Minimum zoom exposes the whole connected world with space around it")
+	for i in range(18):
 		wheel_at(viewport_rect.get_center())
-	check(is_equal_approx(world.camera_zoom, 3.30) and atlas.get_width() >= 4096,
-		"Manual zoom reaches a detailed view of the same high-resolution atlas")
+	check(is_equal_approx(world.camera_zoom, world._max_browse_zoom()) and atlas.get_width() >= 4096,
+		"Manual zoom reaches the display-aware limit with the same full-resolution atlas")
+	for region in world.REGIONS:
+		var frame: Rect2 = region.frame
+		world._set_browse_view(frame.get_center(), world.MAX_ZOOM)
+		var artwork_rect: Rect2 = world._screen_rect(frame)
+		var screen_scale := root.get_stretch_transform().get_scale()
+		check(world.camera_center.is_equal_approx(frame.get_center()) and artwork_rect.encloses(viewport_rect)
+			and artwork_rect.size.x * screen_scale.x <= 4096 * world.BROWSE_PIXELS_PER_TEXEL + 0.1,
+			"Every region is reachable at a close zoom within the texture sampling limit")
 	world.reset_camera()
 	var site: Dictionary = app.CATALOG.MISSIONS.mission_1.world_site
 	var village: Button = world._markers.mission_1.picture
@@ -197,7 +222,7 @@ func run() -> void:
 	move_pointer(village.global_position + Vector2(2, 2))
 	await frames()
 	check(not village.is_hovered(), "The corner outside the village outline does not highlight it")
-	var pointer := world.size * Vector2(0.54, 0.46)
+	var pointer := world.size * Vector2(0.54, 0.58)
 	var anchor: Vector2 = world.camera_center + (pointer - world.size * 0.5) / world._scale()
 	var old_zoom: float = world.camera_zoom
 	wheel_at(pointer)
@@ -228,7 +253,8 @@ func run() -> void:
 		if app._mission_view == app.MissionView.REVEAL: break
 		await frames(1)
 	check(app._mission_view == app.MissionView.REVEAL and world.camera_center.is_equal_approx(site.target)
-		and world.REGIONS[0].texture == atlas and world.camera_zoom >= world.APPROACH_ZOOM - 0.0001
+		and world._region_texture(atlas_path) == atlas
+		and world.camera_zoom >= minf(world.APPROACH_ZOOM, world._texel_zoom_limit(world.APPROACH_PIXELS_PER_TEXEL)) - 0.0001
 		and app.mission_preview.visible,
 		"Camera arrives over the settlement on the same atlas before reveal")
 	check(app.mission_start_button.disabled and not app.mission_details.visible, "Details remain hidden during the fog reveal")

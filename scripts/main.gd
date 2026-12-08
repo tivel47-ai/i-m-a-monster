@@ -149,6 +149,7 @@ func _show(next: Screen) -> void:
 		_show_mission_world()
 	var returning_from_development := screen == Screen.DEVELOPMENT and next == Screen.RACES
 	if screen != Screen.RACES and next == Screen.RACES:
+		mission_world_map.prepare_regions()
 		if selected_race == "zombie" and (returning_from_development or _race_preview_appearances.is_empty()):
 			_roll_race_preview_appearances()
 		_update_preview()
