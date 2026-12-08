@@ -14,6 +14,8 @@ const PRIEST_SIGNAL_SECONDS := 10.0
 const RESIDENT_SIGNAL_SECONDS := 20.0
 const HEARTH_RELEASE_SECONDS := 0.42
 const TRAVEL_SECONDS := 90.0
+const ASSEMBLY_PERCENT := 30
+const ASSEMBLY_IDLE_SECONDS := 10.0
 
 enum Wave { UNSENT, TRAVELING, ARRIVED }
 
@@ -56,6 +58,10 @@ var _ringing_audio: AudioStreamPlayer
 var _cutaway: ChurchCutaway
 var _bell_at_rope := false
 var _hearth_release_left := 0.0
+var _last_assembly_arrival := INF
+var _construction_by_timeout := false
+var _worker_sectors: Dictionary = {}
+var _posts_redistributed := false
 
 
 func initialize(owner_map: Node2D, service: Node) -> void:
@@ -88,6 +94,7 @@ func initialize(owner_map: Node2D, service: Node) -> void:
 	church.signal_operator_entered.connect(_on_operator_entered)
 	church.resident_sheltered.connect(_on_church_sheltered)
 	defense.alert.level_changed.connect(_on_alert_changed)
+	formation.resident_arrived.connect(_on_resident_arrived)
 	_configure_defense_bounds()
 	defense.last_stand = self
 	process_physics_priority = -5
@@ -242,11 +249,18 @@ func _on_church_sheltered(actor: Node2D, after_sighting: bool) -> void:
 
 
 func _on_alert_changed(previous: int, current: int) -> void:
+	if previous < defense.alert.Level.ORGANIZED_DEFENSE and current >= defense.alert.Level.ORGANIZED_DEFENSE:
+		_last_assembly_arrival = defense.elapsed
 	if previous < defense.alert.Level.ORGANIZED_DEFENSE and current == defense.alert.Level.ORGANIZED_DEFENSE \
 		and has_sheltered_priest() and not beacon_lit:
 		signal_ready = true
 		operator = sheltered_priest
 		_on_operator_entered(operator)
+
+
+func _on_resident_arrived(actor: Node2D) -> void:
+	if not construction_enabled and residents.has(actor):
+		_last_assembly_arrival = defense.elapsed
 
 
 func _can_prepare_church_bell() -> bool:
@@ -344,13 +358,18 @@ func _physics_process(delta: float) -> void:
 	for actor in assignments.keys():
 		if not living_resident(actor) or not actor.is_available_for_infection() or is_instance_valid(actor.building_task):
 			stop_work(actor)
-	if not construction_enabled and formation.active():
-		_check_assembly()
+	if formation.active():
+		if not construction_enabled:
+			_check_assembly()
+		elif _construction_by_timeout and not _posts_redistributed and sections.all(func(section): return not section.needs_work()):
+			_posts_redistributed = formation.redistribute_rank_posts()
 	if signal_ready and not beacon_lit:
 		_assign_operator()
 
 
 func _check_assembly() -> void:
+	if construction_enabled or not formation.active():
+		return
 	var nav := get_world_2d().navigation_map
 	if NavigationServer2D.map_get_iteration_id(nav) == 0:
 		return
@@ -363,8 +382,12 @@ func _check_assembly() -> void:
 			clearance = maxf(clearance, actor.navigation_agent.radius)
 			if formation.arrived(actor):
 				assembled += 1
-	if population == 0 or assembled * 2 < population:
+	if population == 0:
 		return
+	if assembled * 100 < population * ASSEMBLY_PERCENT:
+		if defense.elapsed - _last_assembly_arrival < ASSEMBLY_IDLE_SECONDS or not residents.any(_worker_at_post):
+			return
+		_construction_by_timeout = true
 	construction_enabled = true
 	for actor in residents:
 		if living_resident(actor):
@@ -376,6 +399,15 @@ func _check_assembly() -> void:
 			if inside_defenses(point):
 				valid.append(point)
 		section.work_points = valid
+
+
+func _worker_at_post(actor: Variant) -> bool:
+	if not living_resident(actor) or actor == operator or formation.central_role(actor) or not formation.arrived(actor):
+		return false
+	if not actor.is_available_for_infection() or is_instance_valid(actor.building_task) or is_instance_valid(actor.interior_building):
+		return false
+	var post: Vector2 = formation.places.get(actor.get_instance_id(), Vector2.INF)
+	return inside_defenses(actor.global_position) and actor.global_position.distance_to(post) <= actor.arrival_tolerance
 
 
 func _section_changed(section: StaticBody2D) -> void:
@@ -401,31 +433,37 @@ func update_work(behavior: RefCounted, delta: float) -> bool:
 	var actor: CharacterBody2D = behavior.actor
 	if not construction_enabled or actor == operator or formation.central_role(actor) or not formation.arrived(actor):
 		return false
-	if not residents.has(actor) or not actor.is_available_for_infection() or is_instance_valid(actor.building_task):
+	if not residents.has(actor) or not actor.is_available_for_infection() or is_instance_valid(actor.building_task) or is_instance_valid(actor.interior_building):
 		return false
 	if not assignments.has(actor):
+		var side: int = formation.sector(behavior.home())
+		if _construction_by_timeout:
+			if not inside_defenses(actor.global_position):
+				return false
+			var id := actor.get_instance_id()
+			if not _worker_sectors.has(id):
+				if not _worker_at_post(actor):
+					return false
+				_worker_sectors[id] = side
+			side = _worker_sectors[id]
 		if defense.elapsed < float(worker_retry.get(actor, 0.0)):
 			return false
 		worker_retry[actor] = defense.elapsed + retry_seconds
-		var job := _find_work(actor, formation.sector(behavior.home()))
+		var job := _find_work(behavior, side)
 		if job.is_empty():
 			return false
 		assignments[actor] = job
+		if _construction_by_timeout:
+			_worker_sectors[actor.get_instance_id()] = job.section.side
 	var assignment: Dictionary = assignments[actor]
 	var section: StaticBody2D = assignment.section
 	var index: int = assignment.index
 	var point: Vector2 = section.work_points[index]
 	# The AI just checked its individual combat priorities. A worker can leave
 	# a section it sees is unsafe without changing anyone else's assignment.
-	if not section.needs_work() or section.occupants.get(index, actor) != actor:
+	if not section.needs_work() or section.occupants.get(index, actor) != actor or not _work_approach_safe(behavior, section, point):
 		stop_work(actor)
 		return false
-	for enemy in behavior.enemies:
-		if not is_instance_valid(enemy) or not enemy.is_alive() or actor.threat_detection.knows_exposure(enemy) or formation.sector(enemy.global_position) != section.side: continue
-		var approach := Geometry2D.get_closest_point_to_segment(enemy.global_position, actor.global_position, point)
-		if approach.distance_to(enemy.global_position) <= enemy.INFECTION_DISTANCE + actor.navigation_agent.radius:
-			stop_work(actor)
-			return false
 	var at_work := actor.global_position.distance_to(point) <= work_reach
 	var result: int = behavior.move_in_formation(point, delta, work_reach)
 	if result == actor.NavigationResult.FAILED:
@@ -441,30 +479,48 @@ func update_work(behavior: RefCounted, delta: float) -> bool:
 	return true
 
 
-func _find_work(actor: Node2D, side: int) -> Dictionary:
+func _work_approach_safe(behavior: RefCounted, section: StaticBody2D, point: Vector2) -> bool:
+	var actor: CharacterBody2D = behavior.actor
+	for enemy in behavior.enemies:
+		if not is_instance_valid(enemy) or not enemy.is_alive() or actor.threat_detection.knows_exposure(enemy): continue
+		if not _construction_by_timeout and formation.sector(enemy.global_position) != section.side: continue
+		var approach := Geometry2D.get_closest_point_to_segment(enemy.global_position, actor.global_position, point)
+		if approach.distance_to(enemy.global_position) <= enemy.INFECTION_DISTANCE + actor.navigation_agent.radius:
+			return false
+	return true
+
+
+func _find_work(behavior: RefCounted, side: int) -> Dictionary:
+	var actor: CharacterBody2D = behavior.actor
 	var best := {}
 	var best_distance := INF
+	var best_local := false
 	var reserved: Dictionary = {}
+	var local_work_reserved := false
 	for job in assignments.values():
 		if not reserved.has(job.section): reserved[job.section] = []
 		reserved[job.section].append(job.index)
+		local_work_reserved = local_work_reserved or job.section.side == side
 	var query := PhysicsShapeQueryParameters2D.new()
 	query.shape = actor.get_node("CollisionShape2D").shape
 	query.collision_mask = 8
 	query.exclude = [actor.get_rid()]
 	var space := actor.get_world_2d().direct_space_state
 	for section in sections:
-		if section.side != side or not section.needs_work(): continue
+		var local: bool = section.side == side
+		if not section.needs_work() or (not local and (not _construction_by_timeout or local_work_reserved or best_local)): continue
 		var booked: Array = reserved.get(section, [])
 		for i in section.work_points.size():
 			if section.occupants.has(i) or booked.has(i): continue
 			var point: Vector2 = section.work_points[i]
 			var distance := actor.global_position.distance_squared_to(point)
-			if distance >= best_distance: continue
+			if local == best_local and distance >= best_distance: continue
 			query.transform = Transform2D(actor.global_rotation, point)
 			if not space.intersect_shape(query, 1).is_empty() or not defense.reachable(actor, point): continue
+			if _construction_by_timeout and (behavior.failed_point(point) or not _work_approach_safe(behavior, section, point)): continue
 			best = {"section": section, "index": i}
 			best_distance = distance
+			best_local = local
 	return best
 
 
@@ -481,6 +537,7 @@ func stop_work(actor: Variant) -> void:
 func remove_worker(actor: Node) -> void:
 	stop_work(actor)
 	worker_retry.erase(actor)
+	_worker_sectors.erase(actor.get_instance_id())
 
 
 func crossing_speed(actor: Node2D) -> float:

@@ -83,6 +83,13 @@ func run() -> void:
 	await setup()
 	await test_construction()
 	await test_worker_ai()
+	if "--barricade-construction" in OS.get_cmdline_user_args():
+		await setup()
+		await test_construction_timeout()
+		await setup()
+		await test_arrivals_at_barricade_line()
+		await finish()
+		return
 	await test_signal()
 	await test_wave_and_squad()
 	await setup()
@@ -99,9 +106,15 @@ func run() -> void:
 	await setup()
 	await test_arrivals_at_barricade_line()
 	await setup()
+	await test_construction_timeout()
+	await setup()
 	await test_fortified_flanks()
 	await setup()
 	await test_converted_melee_support()
+	await finish()
+
+
+func finish() -> void:
 	mission.queue_free()
 	await frames(2)
 	print("IDEA-005: ", checks - failures, "/", checks, " checks passed")
@@ -119,18 +132,18 @@ func test_construction() -> void:
 	check(formation.build_slots(last.residents[0], 400.0) == positions, "Population pressure cannot expand posts outside the barricades")
 	activate_defense()
 	check(formation.active(), "Uses the existing alert escalation")
-	for actor in last.residents.slice(0, 21):
+	for actor in last.residents.slice(0, 13):
 		assemble(actor)
 	last._check_assembly()
-	check(not last.construction_enabled, "21 of 44 residents is below the assembly threshold")
+	check(not last.construction_enabled, "13 of 44 living residents is below 30 percent")
 	var hidden: Node = last.residents[0]
 	check(hidden.apply_player_infection(1000.0), "A hidden infection can coexist with assembly")
-	var casualty: Node = last.residents[21]
-	var converted: Node = last.residents[22]
+	var casualty: Node = last.residents[13]
+	var converted: Node = last.residents[14]
 	casualty._die()
 	converted._complete_conversion()
 	last._check_assembly()
-	check(last.construction_enabled, "21 of 42 living residents counts hidden infection and excludes the killed and converted")
+	check(last.construction_enabled, "13 of 42 living residents clears 30 percent, counting hidden infection and excluding the killed and converted")
 	var limits: Array[Node] = last.residents.duplicate()
 	last.residents.clear()
 	last._check_assembly()
@@ -183,7 +196,7 @@ func test_construction() -> void:
 	var guard: Node2D = mission.get_node("Villagers/Guard25")
 	assemble(guard)
 	guard.global_position = west.work_points[0]
-	var side_job: Dictionary = last._find_work(guard, west.side)
+	var side_job: Dictionary = last._find_work(formation.controller(guard), west.side)
 	check(not side_job.is_empty() and side_job.section == west, "A late ordinary guard selects the closest available section on its flank")
 	last.assignments[guard] = {"section": west, "index": 0}
 	last.update_work(formation.controller(guard), 0.5)
@@ -639,8 +652,8 @@ func stage_ordinary_posts(count: int, spread_front := false) -> Array[Node]:
 
 func test_arrivals_at_barricade_line() -> void:
 	activate_defense()
-	var actors := stage_ordinary_posts(21, true)
-	var late := actors[21] as Node2D
+	var actors := stage_ordinary_posts(13, true)
+	var late := actors[13] as Node2D
 	late.global_position = Vector2(1417, 725)
 	last._check_assembly()
 	check(not last.construction_enabled and not formation.arrived(late), "An occupied front rank still needs the actual next arrival before construction")
@@ -648,14 +661,63 @@ func test_arrivals_at_barricade_line() -> void:
 	check(await until(func(): return formation.arrived(late), 270), "A newcomer crosses the occupied southern rank and is counted at the inner perimeter")
 	check(formation.center.distance_to(late.global_position) > formation.arrival_radius, "The resident does not need to reach the former central arrival circle")
 	last._check_assembly()
-	check(last.construction_enabled, "The newcomer unlocks barricade work at exactly half the village")
-	for actor in actors.slice(0, 22): actor.autonomous_movement_enabled = true
+	check(last.construction_enabled, "The fourteenth of 44 living residents unlocks barricade work as soon as they arrive")
+	for actor in actors.slice(0, 14): actor.autonomous_movement_enabled = true
 	check(await until(func(): return last.sections.all(func(section): return section.hp > 0.0), 375), "Workers reach their assigned points and start all nine sections with the front rank already present")
 	var used := {}
 	for job in last.assignments.values():
 		var key := Vector2i(job.section.get_instance_id(), job.index)
 		used[key] = true
 	check(used.size() == last.assignments.size(), "Each work position is reserved by at most one traveling or active builder")
+
+
+func test_construction_timeout() -> void:
+	var actors := stage_ordinary_posts(0)
+	activate_defense()
+	var started: float = defense.elapsed
+	defense.elapsed = started + 10.0
+	last._check_assembly()
+	check(not last.construction_enabled, "Ten seconds without anyone at the church cannot start construction")
+	var first := actors[0] as Node2D
+	var second := actors[1] as Node2D
+	var west: StaticBody2D = last.get_node("Barricades/West")
+	var west_posts: Array[Vector2] = formation.build_slots(first, formation.radius)
+	west_posts = west_posts.filter(func(point): return formation._slot_ranks.get(point) == 0 and formation.sector(point) == west.side)
+	check(west_posts.size() >= 2, "The west flank has two front posts for the short garrison")
+	if west_posts.size() < 2: return
+	first.global_position = west_posts[0]
+	formation.check_arrival(first)
+	formation.places[first.get_instance_id()] = west_posts[0]
+	defense.elapsed = started + 18.0
+	second.global_position = west_posts[1]
+	formation.check_arrival(second)
+	formation.places[second.get_instance_id()] = west_posts[1]
+	defense.elapsed = started + 27.9
+	last._check_assembly()
+	check(not last.construction_enabled, "A new arrival restarts the full ten seconds even when an earlier defender is on post")
+	first.global_position = formation.center
+	second.global_position = formation.center + Vector2(20, 0)
+	defense.elapsed = started + 28.1
+	last._check_assembly()
+	check(not last.construction_enabled, "Two arrivals still walking to their posts cannot start construction by timeout")
+	first.global_position = west_posts[0]
+	last._physics_process(0.016)
+	check(last.construction_enabled, "One defender on post unlocks construction after ten seconds without arrivals below 30 percent")
+	last.worker_hp_per_second = 200.0
+	first.autonomous_movement_enabled = true
+	second.autonomous_movement_enabled = true
+	last.set_physics_process(true)
+	check(await until(func(): return last.assignments.has(first), 150), "The first free defender takes a construction assignment through their normal AI")
+	if not last.assignments.has(first): return
+	check(last.assignments[first].section.side == west.side, "The small garrison prioritizes the sections beside its posts")
+	var first_remote_work := await until(func(): return last.sections.any(func(section): return section.side != west.side and section.hp > 0.0), 650)
+	check(first_remote_work and last.sections.all(func(section): return section.side != west.side or not section.needs_work()), "The small garrison completes nearby sections before building beyond its flank")
+	check(await until(func(): return last.sections.all(func(section): return section.hp == section.max_hp), 1200), "Two defenders reach and finish every remaining section across the perimeter")
+	check(await until(func(): return last._posts_redistributed, 90), "Completing the line triggers redistribution through the normal clock")
+	var first_post: Vector2 = formation.places.get(first.get_instance_id(), Vector2.INF)
+	var second_post: Vector2 = formation.places.get(second.get_instance_id(), Vector2.INF)
+	check(first_post.is_finite() and second_post.is_finite() and formation.sector(first_post) != formation.sector(second_post), "The two defenders receive posts on different flanks after finishing construction")
+	check(await until(func(): return first.global_position.distance_to(first_post) <= first.arrival_tolerance and second.global_position.distance_to(second_post) <= second.arrival_tolerance, 420), "Both defenders physically occupy their distributed posts")
 
 func test_fortified_flanks() -> void:
 	activate_defense()

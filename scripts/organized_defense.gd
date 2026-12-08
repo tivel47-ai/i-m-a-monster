@@ -1,4 +1,6 @@
 extends Node2D
+
+signal resident_arrived(actor: Node2D)
 ## Shared geometry and capacity. This component never distributes enemy coordinates.
 const DEFENDER = preload("res://scripts/organized_defender.gd")
 @export var arrival_radius: float = 65.0
@@ -166,6 +168,7 @@ func check_arrival(actor: Node2D) -> void:
 	var id = actor.get_instance_id()
 	members[id] = weakref(actor)
 	settling[id] = true
+	resident_arrived.emit(actor)
 	if fortified:
 		controller(actor).next_position_retry = service.elapsed + decision_interval * float(id % 23) / 23.0
 	if actor.escort != null:
@@ -342,14 +345,44 @@ func central_slot(point: Vector2) -> bool:
 	var width := post_spacing()
 	return Rect2(-width * 1.5, -width * 0.5, width * 3.0, width).has_point(formation_local(point))
 
-func assign_rank_posts() -> void:
+func redistribute_rank_posts() -> bool:
+	var released := false
+	for actor in residents:
+		if not ready_for_rank_post(actor) or not inside(actor.global_position): continue
+		var behavior := controller(actor)
+		if behavior.transfer_sector >= 0 or behavior.mode in ["combat", "assist", "hold_contact", "local_rescue"]: continue
+		released = places.erase(actor.get_instance_id()) or released
+	if released:
+		assign_rank_posts(true)
+	return released
+
+
+func ready_for_rank_post(actor: Variant) -> bool:
+	return (eligible(actor) and arrived(actor) and not central_role(actor) and actor.is_available_for_infection()
+		and not is_instance_valid(actor.building_task) and not is_instance_valid(actor.interior_building)
+		and controller(actor).next_position_retry <= service.elapsed)
+
+
+func assign_rank_posts(spread := false) -> void:
 	var waiting: Array[Node2D] = []
 	for actor in residents:
-		if not eligible(actor): continue
-		if arrived(actor) and not central_role(actor) and not places.has(actor.get_instance_id()) and actor.is_available_for_infection() and not is_instance_valid(actor.building_task) and not is_instance_valid(actor.interior_building) and controller(actor).next_position_retry <= service.elapsed:
+		if ready_for_rank_post(actor) and not places.has(actor.get_instance_id()):
 			waiting.append(actor)
 	if waiting.is_empty(): return
 	var occupied: Array = places.values()
+	var section_demand := {}
+	var spread_weight := 0.0
+	if spread:
+		# Distribute the available defenders along the ordered sections, accounting for occupied posts.
+		var section_count: int = service.last_stand.sections.size()
+		var population := waiting.size() + occupied.filter(func(point): return _slot_sections.has(point)).size()
+		for i in population:
+			var section := floori((i + 0.5) * section_count / population)
+			section_demand[section] = int(section_demand.get(section, 0)) + 1
+		for point in occupied:
+			var section: int = _slot_sections.get(point, -1)
+			section_demand[section] = maxi(int(section_demand.get(section, 0)) - 1, 0)
+		spread_weight = service.last_stand.defense_bounds.size.length()
 	var assigned: Array[Node2D] = []
 	# Reserve existing rear positions for arriving ranged specialists.
 	var ranged_waiting := waiting.filter(func(actor): return ranged_post_priority(actor) == 2)
@@ -362,6 +395,7 @@ func assign_rank_posts() -> void:
 			var rank: int = _slot_ranks.get(point, -1)
 			if rank < 1 or occupied.has(point) or behavior.failed_point(point): continue
 			var score := actor.global_position.distance_to(point) + (2 - rank) * post_spacing()
+			if spread: score -= int(section_demand.get(_slot_sections[point], 0)) * spread_weight
 			if score < nearest:
 				nearest = score
 				selected = point
@@ -370,6 +404,9 @@ func assign_rank_posts() -> void:
 		assigned.append(actor)
 		occupied.append(selected)
 		waiting.erase(actor)
+		if spread:
+			var section: int = _slot_sections[selected]
+			section_demand[section] = maxi(int(section_demand.get(section, 0)) - 1, 0)
 	for rank in range(3):
 		var options: Array[Vector2] = []
 		var capacity: Dictionary = {}
@@ -390,6 +427,7 @@ func assign_rank_posts() -> void:
 			for j in options.size():
 				var section: int = _slot_sections[options[j]]
 				var fill := float(filled.get(section, 0)) / int(capacity[section])
+				if spread: fill -= int(section_demand.get(section, 0))
 				if fill > lowest_fill: continue
 				for i in waiting.size():
 					var actor := waiting[i]
@@ -406,6 +444,8 @@ func assign_rank_posts() -> void:
 			filled[section] = int(filled.get(section, 0)) + 1
 			places[actor.get_instance_id()] = point
 			assigned.append(actor)
+			if spread:
+				section_demand[section] = maxi(int(section_demand.get(section, 0)) - 1, 0)
 		if waiting.is_empty(): break
 	# Uncross routes within the new batch before anyone starts moving.
 	# Keep ranged specialists behind the front rank where possible.
