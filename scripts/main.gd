@@ -245,7 +245,7 @@ func _page(id: Screen, title: String, centered := false) -> VBoxContainer:
 		var panel := PanelContainer.new()
 		panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		var style := DARK_THEME.surface(Color("100c10ed"), DARK_THEME.EDGE, 24)
+		var style := DARK_THEME.background(Color("100c10ed"), 24, 3)
 		if id == Screen.SETTINGS:
 			style.bg_color.a = 1.0
 			style.set_corner_radius_all(0)
@@ -282,7 +282,7 @@ func _build_ui() -> void:
 	layer.add_child(ui)
 	ui.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	ui.theme = DARK_THEME.build(DARK_THEME.BODY_SIZE, 8)
-	ui.add_theme_stylebox_override("panel", DARK_THEME.surface(DARK_THEME.INK, DARK_THEME.INK, 0))
+	ui.add_theme_stylebox_override("panel", DARK_THEME.background(DARK_THEME.INK, 0))
 	menu_background = TextureRect.new()
 	menu_background.texture = MENU_BACKGROUND
 	menu_background.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
@@ -450,7 +450,7 @@ func _style_mission_button(button: Button, emphasized: bool) -> void:
 
 func _build_race_page() -> void:
 	var page := PanelContainer.new()
-	page.add_theme_stylebox_override("panel", DARK_THEME.surface(Color("100c10"), DARK_THEME.EDGE, 1, 0))
+	page.add_theme_stylebox_override("panel", DARK_THEME.background(Color("100c10"), 1))
 	ui.add_child(page)
 	page.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 4)
 	pages[Screen.RACES] = page
@@ -471,7 +471,9 @@ func _build_race_page() -> void:
 	race_columns.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	races.add_child(race_columns)
 	var list_panel := PanelContainer.new()
-	list_panel.add_theme_stylebox_override("panel", DARK_THEME.surface(Color("100d10"), DARK_THEME.EDGE, 12, 0))
+	var list_style := DARK_THEME.surface(Color("100d10"), DARK_THEME.EDGE, 12, 0)
+	list_style.border_width_left = 0
+	list_panel.add_theme_stylebox_override("panel", list_style)
 	list_panel.custom_minimum_size.x = 208
 	list_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	list_panel.size_flags_stretch_ratio = 2.0
@@ -501,7 +503,10 @@ func _build_race_page() -> void:
 	race_preview.clip_contents = true
 	race_columns.add_child(race_preview)
 	var details_panel := PanelContainer.new()
-	details_panel.add_theme_stylebox_override("panel", DARK_THEME.surface(Color("100d10"), DARK_THEME.EDGE, 18, 0))
+	var details_style := DARK_THEME.surface(Color("100d10"), DARK_THEME.EDGE, 18, 0)
+	details_style.border_width_right = 0
+	details_style.content_margin_right = 8
+	details_panel.add_theme_stylebox_override("panel", details_style)
 	details_panel.custom_minimum_size.x = 266
 	details_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	details_panel.size_flags_stretch_ratio = 3.2
@@ -509,12 +514,19 @@ func _build_race_page() -> void:
 	var details_scroll := ScrollContainer.new()
 	details_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	details_panel.add_child(details_scroll)
+	var details_inset := MarginContainer.new()
+	details_inset.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	details_inset.add_theme_constant_override("margin_right", 10)
+	details_scroll.add_child(details_inset)
 	race_details = VBoxContainer.new()
 	race_details.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	race_details.add_theme_constant_override("separation", 12)
-	details_scroll.add_child(race_details)
+	details_inset.add_child(race_details)
 	var footer_panel := PanelContainer.new()
-	footer_panel.add_theme_stylebox_override("panel", DARK_THEME.surface(Color("100d10"), DARK_THEME.EDGE, 10, 0))
+	var footer_style := DARK_THEME.background(Color("100d10"), 10)
+	footer_style.border_color = DARK_THEME.EDGE
+	footer_style.border_width_top = 1
+	footer_panel.add_theme_stylebox_override("panel", footer_style)
 	races.add_child(footer_panel)
 	var race_footer := HBoxContainer.new()
 	race_footer.add_theme_constant_override("separation", 24)

@@ -25,7 +25,7 @@ var _appearance_rng := RandomNumberGenerator.new()
 
 
 func _ready() -> void:
-	add_theme_stylebox_override("panel", THEME.surface(Color("100c10"), THEME.EDGE, 10, 0))
+	add_theme_stylebox_override("panel", THEME.background(Color("100c10"), 10))
 	var layout := VBoxContainer.new()
 	layout.add_theme_constant_override("separation", 8)
 	add_child(layout)

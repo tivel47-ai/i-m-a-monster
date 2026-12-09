@@ -17,13 +17,18 @@ const EDGE := Color("50454a")
 const ACCENT := Color("a53c4a")
 
 
-static func surface(fill: Color, border: Color, padding: float, radius := 3) -> StyleBoxFlat:
+static func background(fill: Color, padding: float, radius := 0) -> StyleBoxFlat:
 	var style := StyleBoxFlat.new()
 	style.bg_color = fill
-	style.border_color = border
-	style.set_border_width_all(1)
 	style.set_corner_radius_all(radius)
 	style.set_content_margin_all(padding)
+	return style
+
+
+static func surface(fill: Color, border: Color, padding: float, radius := 3) -> StyleBoxFlat:
+	var style := background(fill, padding, radius)
+	style.border_color = border
+	style.set_border_width_all(1)
 	return style
 
 
