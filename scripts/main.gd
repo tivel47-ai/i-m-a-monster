@@ -80,7 +80,6 @@ var mission_start_button: Button
 var developer_mode := false
 var quit_button: Button
 var developer_button: Button
-var pause_developer_button: Button
 var progress_reset_dialog: AcceptDialog
 var progress_reset_message: Label
 var progress_reset_confirm: Button
@@ -169,7 +168,7 @@ func _show(next: Screen) -> void:
 	ui.visible = screen != Screen.GAMEPLAY
 	menu_background.modulate = Color.WHITE if screen == Screen.MAIN else Color(0.42, 0.42, 0.42)
 	quit_button.visible = screen == Screen.MAIN
-	if is_instance_valid(developer_button): developer_button.visible = screen == Screen.MAIN
+	developer_button.visible = screen == Screen.MAIN or screen == Screen.PAUSE
 	if ui.visible:
 		var preferred_button: Button
 		if screen == Screen.DEVELOPMENT:
@@ -316,18 +315,6 @@ func _build_ui() -> void:
 	reset_button.focus_neighbor_bottom = reset_button.get_path_to(quit_button)
 	quit_button.focus_neighbor_top = quit_button.get_path_to(reset_button)
 	_build_progress_reset_dialog()
-	developer_button = Button.new()
-	developer_button.text = "🔧"
-	developer_button.tooltip_text = "Включить режим разработки"
-	developer_button.custom_minimum_size = Vector2(48, 48)
-	developer_button.add_theme_font_size_override("font_size", 28)
-	developer_button.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
-	developer_button.offset_left = -64
-	developer_button.offset_top = -64
-	developer_button.offset_right = -16
-	developer_button.offset_bottom = -16
-	ui.add_child(developer_button)
-	developer_button.pressed.connect(_toggle_developer_mode)
 	_build_settings_page()
 	_build_mission_page()
 	_build_race_page()
@@ -347,8 +334,6 @@ func _build_ui() -> void:
 	archive_entry_buttons[Screen.PAUSE] = _button(pause, "Архив", _open_archive.bind(Screen.PAUSE))
 	_button(pause, "Настройки", func():
 		if screen == Screen.PAUSE: _open_settings(Screen.PAUSE))
-	pause_developer_button = _button(pause, "", _toggle_developer_mode)
-	_update_developer_buttons()
 	_button(pause, "В главное меню", func():
 		if screen == Screen.PAUSE: _show(Screen.CONFIRM_LEAVE))
 	var confirm := _page(Screen.CONFIRM_LEAVE, "Покинуть миссию?", true)
@@ -365,6 +350,19 @@ func _build_ui() -> void:
 	var attempt := _page(Screen.ATTEMPT_SUMMARY, "Попытка завершена", true)
 	attempt_text = _text(attempt, "")
 	_button(attempt, "В главное меню", func(): _show(Screen.MAIN))
+	developer_button = Button.new()
+	developer_button.text = "🔧"
+	developer_button.custom_minimum_size = Vector2(48, 48)
+	developer_button.add_theme_font_size_override("font_size", 28)
+	developer_button.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+	developer_button.offset_left = -64
+	developer_button.offset_top = -64
+	developer_button.offset_right = -16
+	developer_button.offset_bottom = -16
+	ui.add_child(developer_button)
+	developer_button.pressed.connect(_menu_audio.play_click)
+	developer_button.pressed.connect(_toggle_developer_mode)
+	_update_developer_button()
 
 func _build_mission_page() -> void:
 	var page := Control.new()
@@ -900,7 +898,7 @@ func _confirm_progress_reset() -> void:
 		return
 	progress_reset_dialog.hide()
 	developer_mode = false
-	_update_developer_buttons()
+	_update_developer_button()
 	selected_race = ""
 	_show_mission_world()
 	mission_world_map.reset_camera()
@@ -1109,14 +1107,12 @@ func _open_development() -> void:
 
 func _toggle_developer_mode() -> void:
 	developer_mode = not developer_mode
-	_update_developer_buttons()
+	_update_developer_button()
 	if is_instance_valid(mission):
 		mission.set_developer_mode(developer_mode)
 
-func _update_developer_buttons() -> void:
-	var action := "Выключить режим разработчика" if developer_mode else "Включить режим разработчика"
-	developer_button.tooltip_text = action
-	pause_developer_button.text = action
+func _update_developer_button() -> void:
+	developer_button.tooltip_text = "Выключить режим разработчика" if developer_mode else "Включить режим разработчика"
 	developer_button.add_theme_color_override("font_color",
 		DARK_THEME.HEADING if developer_mode else DARK_THEME.MUTED)
 	if developer_mode:

@@ -3,6 +3,7 @@
 [ext_resource type="Script" uid="uid://dkqm3e22tn4dj" path="res://scripts/test_map.gd" id="1_4nt34"]
 [ext_resource type="NavigationPolygon" uid="uid://cu53vdlvx3ayt" path="res://scenes/village_simulation_navigation.tres" id="2_v68d6"]
 [ext_resource type="PackedScene" path="res://scenes/village_alert.tscn" id="3_mtxfa"]
+[ext_resource type="PackedScene" path="res://scenes/mission_one_windmill.tscn" id="windmill"]
 [ext_resource type="Script" uid="uid://w0xlc1ks717q" path="res://scripts/camera_controller.gd" id="5_htiqp"]
 [ext_resource type="PackedScene" path="res://scenes/activity_zone_2d.tscn" id="6_58qfh"]
 [ext_resource type="Script" uid="uid://dgfka70jpwf2q" path="res://scripts/guard_patrol_route_2d.gd" id="8_aki2m"]
@@ -862,6 +863,14 @@ polygon = PackedVector2Array(561.67993, 1256.219, 561.6851, 1256.2756, 561.98236
 metadata/centerline = PackedVector2Array(550.49084, 1254.7252, 550.72833, 1257.2494, 551.0256, 1260.5941, 551.3776, 1264.5752, 551.7795, 1269.0074, 552.2262, 1273.7069, 552.7127, 1278.4885, 553.23413, 1283.168, 553.7854, 1287.5605, 553.78534, 1287.5603, 554.42487, 1292.0009, 555.18256, 1296.8085, 556.0103, 1301.7758, 556.8602, 1306.6946, 557.68445, 1311.3567, 558.43494, 1315.5542, 559.0639, 1319.0795, 559.52325, 1321.7241)
 metadata/road_width = 22.0
 metadata/entrance = "NavigationRegion2D/Buildings/Agricultural/Barn"
+
+[node name="WindmillPath0" type="Polygon2D" parent="Roads"]
+color = Color(0.39215687, 0.3647059, 0.2784314, 1)
+polygon = PackedVector2Array(432.52414, 1293.496, 429.03168, 1295.4843, 424.23398, 1298.3364, 418.4162, 1301.8069, 418.35565, 1301.8427, 411.96085, 1305.5898, 411.83438, 1305.6626, 405.23648, 1309.3865, 405.02148, 1309.504, 398.59033, 1312.9064, 398.22437, 1313.0895, 392.33014, 1315.8726, 391.64096, 1316.1636, 386.65353, 1318.0294, 385.27863, 1318.1976, 385.32324, 1318.4132, 381.00684, 1319.3062, 379.5783, 1319.4841, 375.47955, 1319.6641, 374.24994, 1319.6339, 370.41232, 1319.2764, 369.45004, 1319.1339, 365.9171, 1318.414, 365.24982, 1318.2512, 362.0651, 1317.3445, 361.71838, 1317.2382, 358.9586, 1316.3308, 357.0305, 1315.7136, 355.5566, 1315.3877, 359.4434, 1297.8123, 361.3223, 1298.2278, 362.12247, 1298.4438, 364.48016, 1299.1985, 364.5478, 1299.2205, 367.16867, 1300.0822, 369.84818, 1300.8451, 372.56714, 1301.3992, 375.30594, 1301.6543, 378.0675, 1301.5331, 380.9975, 1300.927, 384.98328, 1299.4359, 390.35397, 1296.9, 396.49564, 1293.6508, 402.92368, 1290.0228, 409.2251, 1286.3303, 415.01654, 1282.8756, 415.02817, 1282.8687, 419.90677, 1279.9684, 420.0531, 1279.8833, 423.61868, 1277.8534)
+metadata/centerline = PackedVector2Array(357.5, 1306.6, 359.3789, 1307.0155, 361.7366, 1307.7701, 364.52957, 1308.6885, 367.7143, 1309.5952, 371.24722, 1310.3152, 375.08484, 1310.6727, 379.1836, 1310.4928, 383.5, 1309.5999, 383.5, 1309.6, 388.48743, 1307.7341, 394.38165, 1304.951, 400.8128, 1301.5487, 407.4107, 1297.8248, 413.8055, 1294.0776, 419.62723, 1290.6049, 424.50583, 1287.7046, 428.0714, 1285.6747)
+metadata/road_width = 18.0
+metadata/entrance = "Windmill"
+metadata/preserve_decoration_layout = true
 
 [node name="FieldWestPath0" type="Polygon2D" parent="Roads" unique_id=779319905]
 color = Color(0.39215687, 0.3647059, 0.2784314, 1)
@@ -2814,6 +2823,9 @@ rotation = -0.16
 scale = Vector2(0.24991520, 0.24991520)
 texture = ExtResource("utility_field_store")
 centered = false
+
+[node name="Windmill" parent="NavigationRegion2D/Buildings/Agricultural" instance=ExtResource("windmill")]
+position = Vector2(285, 1295)
 
 [node name="Trees" type="Node2D" parent="NavigationRegion2D" unique_id=1165942704]
 visible = false

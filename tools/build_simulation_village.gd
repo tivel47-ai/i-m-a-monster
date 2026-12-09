@@ -10,6 +10,7 @@ const SQUARE_ALARM_BELL := preload("res://scenes/square_alarm_bell.tscn")
 const SQUARE_WELL := preload("res://scenes/square_well.tscn")
 const GUARD_POST := preload("res://scenes/mission_one_guard_post.tscn")
 const TAVERN := preload("res://scenes/mission_one_tavern.tscn")
+const WINDMILL := preload("res://scenes/mission_one_windmill.tscn")
 const ROAD := Color("71654f")
 const PATH := Color("645d47")
 const DOOR_APPROACHES := {
@@ -66,6 +67,7 @@ var authored_utility_buildings: Dictionary[StringName, StaticBody2D] = {}
 var authored_home_positions: Dictionary[StringName, Vector2] = {}
 var authored_last_stand: Node2D
 var authored_church: StaticBody2D
+var authored_windmill: StaticBody2D
 var guard_post: StaticBody2D
 
 func _initialize() -> void:
@@ -408,6 +410,7 @@ func build() -> void:
 	var barn := building(agricultural,"Barn",Vector2(545,1200),Vector2(140,100),-0.10,"barn",2)
 	entrance_path(barn,"BarnPath",Vector2(560,1320))
 	building(agricultural,"FieldStore",Vector2(1100,1810),Vector2(72,54),0.16,"shed",1)
+	build_windmill(agricultural)
 	marker("FieldsWest",Vector2(270,1510))
 	marker("FieldsEast",Vector2(940,1540))
 	marker("FieldsSouth",Vector2(930,1850))
@@ -596,6 +599,13 @@ func read_npc_preferences() -> void:
 				authored_home_positions[home_name] = home.position
 			previous_residential.remove_child(house)
 	var previous_agricultural := previous.get_node_or_null("NavigationRegion2D/Buildings/Agricultural")
+	if previous_agricultural != null:
+		var windmill := previous_agricultural.get_node_or_null("Windmill") as StaticBody2D
+		if windmill != null and windmill.scene_file_path == WINDMILL.resource_path:
+			authored_windmill = windmill
+			var saved_transform := windmill.global_transform
+			previous_agricultural.remove_child(windmill)
+			windmill.transform = saved_transform
 	var utility_buildings := previous_agricultural.get_children() if previous_agricultural != null else []
 	utility_buildings.append(previous.get_node_or_null("NavigationRegion2D/River/RiverStore"))
 	var previous_workshops := previous.get_node_or_null("NavigationRegion2D/Buildings/Workshops")
@@ -687,6 +697,18 @@ func read_npc_preferences() -> void:
 	if previous_defense != null: defense_preferences = exported_values(previous_defense)
 	previous.placement.free()
 	previous.free()
+
+func build_windmill(agricultural: Node2D) -> void:
+	var windmill := authored_windmill
+	if windmill == null:
+		windmill = WINDMILL.instantiate() as StaticBody2D
+		windmill.position = Vector2(290, 1290)
+	attach(agricultural, windmill, "Windmill")
+	var stair := windmill.get_node("StairFoot") as Marker2D
+	var foot := stair.global_position
+	road("WindmillPath", [foot, foot + Vector2(26, 3), nearest_street(foot + Vector2(70, -21))],
+			18.0, PATH, true, "Windmill")
+	roads.get_node("WindmillPath0").set_meta(&"preserve_decoration_layout", true)
 
 func build_tavern_approach(tavern: StaticBody2D) -> void:
 	if tavern_nodes.has("yard"):

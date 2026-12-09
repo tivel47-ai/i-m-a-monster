@@ -73,6 +73,7 @@ var _boundary_fog: ShaderMaterial
 var _edge_fade: GradientTexture2D
 var _tree_shadow: GradientTexture2D
 var _blocked_ground: Array[Dictionary] = []
+var _decoration_clearances: Array[Dictionary] = []
 var _non_meadow_surfaces: Array[Dictionary] = []
 var _motion_time := 0.0
 
@@ -109,6 +110,7 @@ func _ready() -> void:
 	decals.name = &"CombatFluidDecals"
 	add_child(decals)
 	_non_meadow_surfaces.assign(_blocked_ground)
+	_non_meadow_surfaces.append_array(_decoration_clearances)
 	_add_vegetation(region, map_bounds, water_outline, roads, environment)
 	_add_boundary_fog(map_bounds)
 
@@ -236,11 +238,12 @@ func _feather(points: PackedVector2Array, surface: ShaderMaterial, width: float)
 	add_child(edge)
 
 
-func _exclude(points: PackedVector2Array) -> void:
+func _exclude(points: PackedVector2Array, preserve_decoration_layout := false) -> void:
 	var bounds := Rect2(points[0], Vector2.ZERO)
 	for point in points:
 		bounds = bounds.expand(point)
-	_blocked_ground.append({"bounds": bounds, "points": points})
+	var exclusions := _decoration_clearances if preserve_decoration_layout else _blocked_ground
+	exclusions.append({"bounds": bounds, "points": points})
 
 
 func _add_roads(roads: Node2D, yard: Polygon2D, map_bounds: Rect2, guard_surface: Sprite2D) -> void:
@@ -255,7 +258,7 @@ func _add_roads(roads: Node2D, yard: Polygon2D, map_bounds: Rect2, guard_surface
 		if not road is Polygon2D or road.name in [&"RiverBanks", &"RiverWater"]:
 			continue
 		var points := _outline(road)
-		_exclude(points)
+		_exclude(points, road.get_meta(&"preserve_decoration_layout", false))
 		var contour := _extend_to_map_edge(points, map_bounds, Vector2.AXIS_X, 0.1)
 		contours.append(contour)
 		_add_audio_dirt(contour)
@@ -374,7 +377,7 @@ func _add_vegetation(region: Node2D, map_bounds: Rect2, water_outline: PackedVec
 	rng.seed = 20261119
 	var map := get_parent() as Node2D
 	for building in region.get_node("Buildings").find_children("Footprint", "Polygon2D"):
-		_exclude(_outline(building))
+		_exclude(_outline(building), building.get_meta(&"preserve_decoration_layout", false))
 	for group in [region.get_node("Trees"), region.get_node("Fences"), region.get_node("Boundaries"),
 			region.get_node("River/BridgeRails"), region.get_node("River/RiverStore")]:
 		for footprint in group.find_children("Footprint", "Polygon2D"):
@@ -430,6 +433,7 @@ func _add_vegetation(region: Node2D, map_bounds: Rect2, water_outline: PackedVec
 
 	_add_ground_details(region, map_bounds, ground_vegetation, puddles)
 	_blocked_ground.clear()
+	_decoration_clearances.clear()
 
 
 func _add_ground_details(region: Node2D, bounds: Rect2, vegetation: Node2D, puddles: Node2D) -> void:
@@ -521,7 +525,11 @@ func _place_detail(kind: Detail, layer: Node2D, anchor: Vector2, bounds: Rect2,
 		sprite.offset.y = -cell.size.y * (0.12 if flat else 0.29)
 	if kind == Detail.BUSH or kind == Detail.THICKET or (kind == Detail.WILD_GROWTH and not flat):
 		sprite.material = _bush_wind
-	layer.add_child(sprite)
+	# Reserve the seeded slot even when a new building or path clears its decoration.
+	if _outside_surfaces(_decoration_clearances, anchor, clearance):
+		layer.add_child(sprite)
+	else:
+		sprite.free()
 	placed.append(Vector3(anchor.x, anchor.y, clearance))
 	return true
 
@@ -547,6 +555,8 @@ func _add_reeds(water_outline: PackedVector2Array, rng: RandomNumberGenerator) -
 
 
 func _tuft(anchor: Vector2, size: float, shade: float) -> void:
+	if not _outside_surfaces(_decoration_clearances, anchor, 0.0):
+		return
 	var tuft := Sprite2D.new()
 	tuft.texture = GRASS
 	tuft.material = _grass_wind
@@ -559,7 +569,11 @@ func _tuft(anchor: Vector2, size: float, shade: float) -> void:
 
 
 func _plantable(anchor: Vector2, clearance := 0.0) -> bool:
-	for shape in _blocked_ground:
+	return _outside_surfaces(_blocked_ground, anchor, clearance)
+
+
+func _outside_surfaces(surfaces: Array[Dictionary], anchor: Vector2, clearance: float) -> bool:
+	for shape in surfaces:
 		var bounds: Rect2 = shape.bounds
 		if not bounds.grow(clearance).has_point(anchor):
 			continue
