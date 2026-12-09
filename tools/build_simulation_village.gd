@@ -16,6 +16,7 @@ const DOOR_APPROACHES := {
 	"HomePath9": [Vector2(1857, 1181), Vector2(1918, 1197), Vector2(2000, 1202), Vector2(2054, 1193)],
 	"HomePath10": [Vector2(1009, 983), Vector2(938, 990), Vector2(867, 986), Vector2(790, 960)],
 	"HomePath11": [Vector2(1277, 1574), Vector2(1235, 1580), Vector2(1188, 1580)],
+	"SmithPath": [Vector2(2210, 771), Vector2(2232, 819), Vector2(2256, 857), Vector2(2250, 940)],
 	"WeaverPath": [Vector2(2166, 1171), Vector2(2125, 1199), Vector2(2060, 1238)],
 }
 const HOUSES := [
@@ -187,11 +188,16 @@ func marker(title: String, at: Vector2, social := false, shelter := false) -> Ma
 	if shelter: node.add_to_group("civilian_shelter_points", true)
 	return node
 
-func building(parent: Node, title: String, center: Vector2, size: Vector2, angle: float, kind: String, index := 0) -> StaticBody2D:
+func restore_authored_utility_building(parent: Node, title: String) -> StaticBody2D:
 	var authored: StaticBody2D = authored_utility_buildings.get(StringName(title))
 	if authored != null:
 		attach(parent, authored, title)
 		assign_owners(authored)
+	return authored
+
+func building(parent: Node, title: String, center: Vector2, size: Vector2, angle: float, kind: String, index := 0) -> StaticBody2D:
+	var authored := restore_authored_utility_building(parent, title)
+	if authored != null:
 		return authored
 	var footprint := rectangle(size)
 	if kind == "L":
@@ -418,15 +424,22 @@ func build() -> void:
 	var carpenter := building(workshops,"Carpenter",Vector2(2420,795),Vector2(145,110),0.12,"workshop",2)
 	var weaver := building(workshops,"Weaver",Vector2(2175,1090),Vector2(130,102),-0.17,"workshop",0)
 	var storage := building(workshops,"Storage",Vector2(2440,1090),Vector2(120,80),0.08,"storage",3)
-	patch(details,"WorkYard",Vector2(2260,815),Vector2(155,110),Color("5a5543")).hide()
-	var anvil := solid(workshops,"Anvil",Vector2(2295,795),rectangle(Vector2(26,16)),Color("727772"))
-	patch(anvil,"Neck",Vector2.ZERO,Vector2(12,10),Color("444a45"))
+	var work_yard := polygon(details, "WorkYard", PackedVector2Array([
+		Vector2(-77.5, -55), Vector2(-58, -86), Vector2(-14, -91), Vector2(57, -86),
+		Vector2(77.5, -55), Vector2(77.5, 55), Vector2(-77.5, 55),
+	]), Color("5a5543"))
+	work_yard.position = Vector2(2260, 815)
+	work_yard.hide()
+	if restore_authored_utility_building(workshops, "Anvil") == null:
+		var anvil := solid(workshops,"Anvil",Vector2(2295,795),rectangle(Vector2(26,16)),Color("727772"))
+		patch(anvil,"Neck",Vector2.ZERO,Vector2(12,10),Color("444a45"))
+	restore_authored_utility_building(workshops, "QuenchTub")
 	solid(workshops,"Timber",Vector2(2470,875),rectangle(Vector2(60,22)),Color("746344"),0.08)
 	marker("SmithYard",Vector2(2230,805))
 	marker("Carpenter",Vector2(2400,910))
 	marker("Weaver",Vector2(2180,1190))
 	marker("Storage",Vector2(2435,1180))
-	label_at(details,"SmithLabel","Кузница",Vector2(2205,580))
+	label_at(details,"SmithLabel","Кузница",Vector2(2220,544))
 	entrance_path(smith,"SmithPath",Vector2(2250,940))
 	entrance_path(carpenter,"WorkshopPath",Vector2(2400,970))
 	entrance_path(weaver,"WeaverPath",Vector2(2060,1200))
@@ -585,6 +598,10 @@ func read_npc_preferences() -> void:
 	var previous_agricultural := previous.get_node_or_null("NavigationRegion2D/Buildings/Agricultural")
 	var utility_buildings := previous_agricultural.get_children() if previous_agricultural != null else []
 	utility_buildings.append(previous.get_node_or_null("NavigationRegion2D/River/RiverStore"))
+	var previous_workshops := previous.get_node_or_null("NavigationRegion2D/Buildings/Workshops")
+	if previous_workshops != null:
+		for title in [&"Blacksmith", &"Anvil", &"QuenchTub"]:
+			utility_buildings.append(previous_workshops.get_node_or_null(NodePath(title)))
 	for candidate in utility_buildings:
 		var utility := candidate as StaticBody2D
 		if utility != null and utility.has_node("Exterior"):

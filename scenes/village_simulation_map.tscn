@@ -54,6 +54,9 @@
 [ext_resource type="Texture2D" path="res://assets/sprites/buildings/utility/shed-01.png" id="utility_shed_01"]
 [ext_resource type="Texture2D" path="res://assets/sprites/buildings/utility/shed-06.png" id="utility_shed_06"]
 [ext_resource type="Texture2D" path="res://assets/sprites/buildings/utility/shed-11.png" id="utility_shed_11"]
+[ext_resource type="Texture2D" path="res://assets/sprites/buildings/blacksmith/exterior.png" id="smithy_exterior"]
+[ext_resource type="Texture2D" path="res://assets/sprites/buildings/blacksmith/anvil.png" id="smithy_anvil"]
+[ext_resource type="Texture2D" path="res://assets/sprites/buildings/blacksmith/quench-tub.png" id="smithy_tub"]
 
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_cottage_door"]
 shader = ExtResource("cottage_door_shader")
@@ -886,8 +889,8 @@ metadata/road_width = 22.0
 
 [node name="SmithPath0" type="Polygon2D" parent="Roads" unique_id=964513090]
 color = Color(0.39215687, 0.3647059, 0.2784314, 1)
-polygon = PackedVector2Array(2268.9778, 747.148, 2269.1194, 747.11664, 2269.2961, 747.91486, 2269.4812, 748.3604, 2270.1582, 749.8925, 2270.5518, 750.91974, 2271.3093, 753.2369, 2271.6396, 754.49396, 2272.335, 757.964, 2272.4883, 758.9682, 2273.028, 764.0718, 2273.08, 764.7852, 2273.3713, 772.003, 2273.3801, 772.5029, 2273.3298, 782.3157, 2273.2825, 782.3154, 2273.3237, 782.6382, 2272.8425, 796.599, 2272.837, 796.73737, 2271.9746, 815.0542, 2271.9712, 815.1224, 2270.8447, 836.2578, 2270.8425, 836.2967, 2269.568, 858.7135, 2269.567, 858.73566, 2268.2622, 880.8965, 2268.2617, 880.90717, 2267.0427, 901.27277, 2266.0269, 918.2967, 2265.3303, 930.45294, 2243.3665, 929.1945, 2244.0637, 917.02527, 2244.0652, 916.99927, 2245.0818, 899.96234, 2245.082, 899.9604, 2246.3003, 879.6035, 2247.6042, 857.45325, 2248.877, 835.06665, 2250.0005, 813.98535, 2250.858, 795.7719, 2251.331, 782.05, 2251.3792, 772.64, 2251.1125, 766.02985, 2250.6638, 761.78784, 2250.1963, 759.45465, 2249.8123, 758.27985, 2249.3079, 757.1385, 2249.2104, 756.9111, 2248.607, 755.4575, 2248.0266, 753.6194, 2247.6404, 751.8765, 2268.2107, 747.318, 2268.9253, 747.0213)
-metadata/centerline = PackedVector2Array(2258.38, 749.4966, 2258.766, 751.23944, 2259.3696, 752.693, 2260.0964, 754.338, 2260.854, 756.65515, 2261.5493, 760.1252, 2262.089, 765.22876, 2262.3804, 772.44653, 2262.33, 782.2593, 2262.3303, 782.2593, 2261.849, 796.2201, 2260.9868, 814.5369, 2259.8604, 835.67236, 2258.586, 858.0892, 2257.2813, 880.25, 2256.0623, 900.61755, 2255.0457, 917.6545, 2254.3484, 929.8237)
+polygon = PackedVector2Array(2217.3093, 734.274, 2217.325, 734.56494, 2217.4868, 738.59937, 2217.4875, 738.62195, 2217.6682, 743.3652, 2217.9219, 748.5143, 2218.3027, 753.82465, 2218.8577, 759.0316, 2219.6157, 763.834, 2220.6057, 768.04724, 2221.927, 772.13995, 2223.6104, 776.50806, 2225.5742, 780.9871, 2227.7522, 785.4849, 2230.0789, 789.9198, 2232.486, 794.2133, 2234.9063, 798.29047, 2237.1594, 801.8999, 2239.2646, 804.86774, 2241.5027, 807.52106, 2244, 810.1456, 2246.7231, 812.8236, 2249.513, 815.5468, 2249.731, 815.76575, 2252.384, 818.50525, 2252.846, 819.01306, 2255.2644, 821.8442, 2255.924, 822.6977, 2258.0234, 825.7088, 2258.5544, 826.549, 2260.3733, 829.73706, 2260.6626, 830.2789, 2262.298, 833.55835, 2262.5369, 834.0692, 2263.9917, 837.4047, 2264.19, 837.88995, 2265.4675, 841.24646, 2265.6323, 841.71063, 2266.7358, 845.05273, 2266.8745, 845.50525, 2267.8066, 848.7977, 2267.923, 849.2449, 2268.6873, 852.45245, 2268.7854, 852.90625, 2269.3845, 855.9937, 2269.567, 858.73566, 2268.2622, 880.8965, 2268.2617, 880.90717, 2267.0427, 901.27277, 2267.0427, 901.27277, 2266.0269, 918.2967, 2265.3303, 930.45294, 2243.3665, 929.1945, 2244.0637, 917.02527, 2244.0652, 916.99927, 2245.0818, 899.96234, 2245.082, 899.9604, 2246.3003, 879.6035, 2247.5234, 858.82513, 2247.2324, 857.325, 2246.5757, 854.56824, 2245.771, 851.7257, 2244.8188, 848.8425, 2243.7222, 845.96094, 2242.4846, 843.1243, 2241.1123, 840.37225, 2239.6921, 837.88306, 2238.186, 835.72296, 2236.3416, 833.56366, 2234.035, 831.1819, 2231.342, 828.55334, 2231.313, 828.52484, 2228.4438, 825.7033, 2228.1877, 825.443, 2225.3376, 822.4477, 2224.8982, 821.9571, 2222.151, 818.6999, 2221.5876, 817.9723, 2219.0283, 814.3645, 2218.669, 813.8249, 2216.1787, 809.8357, 2216.0505, 809.6254, 2213.4985, 805.3259, 2213.363, 805.0909, 2210.8145, 800.54535, 2210.6682, 800.27606, 2208.1882, 795.5489, 2208.0288, 795.2328, 2205.6829, 790.38824, 2205.509, 790.0109, 2203.3618, 785.1134, 2203.1719, 784.65216, 2201.2888, 779.766, 2201.085, 779.1899, 2199.532, 774.3795, 2199.2917, 773.5163, 2198.1057, 768.469, 2197.9485, 767.66785, 2197.0835, 762.1882, 2197.011, 761.6388, 2196.4065, 755.96716, 2196.3726, 755.5884, 2195.9692, 749.9655, 2195.9546, 749.7196, 2195.692, 744.3857, 2195.6865, 744.263, 2195.5042, 739.4719, 2195.3484, 735.5923, 2195.1565, 732.7139, 2217.1077, 731.25006)
+metadata/centerline = PackedVector2Array(2206.132, 731.982, 2206.3337, 735.0059, 2206.4956, 739.04034, 2206.6785, 743.8446, 2206.9412, 749.1785, 2207.3445, 754.8014, 2207.949, 760.473, 2208.814, 765.9527, 2210, 771, 2211.553, 775.81036, 2213.436, 780.69653, 2215.5833, 785.59406, 2217.9292, 790.4386, 2220.4092, 795.1658, 2222.9578, 799.7113, 2225.5098, 804.0108, 2228, 808, 2230.5593, 811.6078, 2233.3066, 814.86505, 2236.1567, 817.86035, 2239.026, 820.6819, 2241.829, 823.4183, 2244.4822, 826.1578, 2246.9006, 828.9889, 2249, 832, 2250.8188, 835.18805, 2252.4543, 838.4675, 2253.9094, 841.80304, 2255.187, 845.15955, 2256.2905, 848.50165, 2257.2227, 851.7941, 2257.9868, 855.0017, 2258.586, 858.0892, 2257.2813, 880.25, 2256.0623, 900.61755, 2255.0457, 917.6545, 2254.3484, 929.8237)
 metadata/road_width = 22.0
 metadata/entrance = "NavigationRegion2D/Buildings/Workshops/Blacksmith"
 
@@ -1400,13 +1403,13 @@ text = "Поля"
 visible = false
 position = Vector2(2260, 815)
 color = Color(0.3529412, 0.33333334, 0.2627451, 1)
-polygon = PackedVector2Array(-77.5, -55, 77.5, -55, 77.5, 55, -77.5, 55)
+polygon = PackedVector2Array(-77.5, -55, -58, -86, -14, -91, 57, -86, 77.5, -55, 77.5, 55, -77.5, 55)
 
 [node name="SmithLabel" type="Label" parent="Environment" unique_id=482725940]
-offset_left = 2205.0
-offset_top = 580.0
-offset_right = 2205.0
-offset_bottom = 580.0
+offset_left = 2220.0
+offset_top = 544.0
+offset_right = 2220.0
+offset_bottom = 544.0
 theme_override_colors/font_color = Color(0.78039217, 0.74509805, 0.627451, 1)
 theme_override_font_sizes/font_size = 14
 text = "Кузница"
@@ -2486,31 +2489,53 @@ position = Vector2(2375, 1520)
 [node name="Workshops" type="Node2D" parent="NavigationRegion2D/Buildings" unique_id=609821945]
 
 [node name="Blacksmith" type="StaticBody2D" parent="NavigationRegion2D/Buildings/Workshops" unique_id=295836967 groups=["simulation_solids"]]
-position = Vector2(2250, 680)
-rotation = -0.12
+position = Vector2(2244.8955, 675.343)
+rotation = -0.1
 collision_mask = 0
 metadata/building_type = "blacksmith"
+metadata/entrance_half_width = 10.1
+metadata/fade_interior_with_roof = true
+metadata/inset_interior_walls = true
 
 [node name="Footprint" type="Polygon2D" parent="NavigationRegion2D/Buildings/Workshops/Blacksmith" unique_id=475053734]
+visible = false
 color = Color(0.24313726, 0.2509804, 0.22352941, 1)
-polygon = PackedVector2Array(-90, -65, 90, -65, 90, 65, -90, 65)
+polygon = PackedVector2Array(-94, -47, -4, -47, -4, -23, 77, -23, 77, 50, -94, 50)
 
-[node name="CollisionPolygon2D" type="CollisionPolygon2D" parent="NavigationRegion2D/Buildings/Workshops/Blacksmith" unique_id=1538733531]
-polygon = PackedVector2Array(-90, -65, 90, -65, 90, 65, -90, 65)
-
-[node name="Roof" type="Polygon2D" parent="NavigationRegion2D/Buildings/Workshops/Blacksmith" unique_id=709358092]
-color = Color(0.3764706, 0.3372549, 0.30980393, 1)
-polygon = PackedVector2Array(85, -60, 85, 60, -85, 60, -85, -60)
-
-[node name="ShadedSlope" type="Polygon2D" parent="NavigationRegion2D/Buildings/Workshops/Blacksmith/Roof" unique_id=1127591252]
-color = Color(0.30494118, 0.2731765, 0.2509412, 1)
-polygon = PackedVector2Array(85, 60, -85, 60, -85, 0, 85, 0)
+[node name="CollisionPolygon2D" type="CollisionPolygon2D" parent="NavigationRegion2D/Buildings/Workshops/Blacksmith" unique_id=1538533531]
+polygon = PackedVector2Array(-94, -47, -4, -47, -4, -23, 77, -23, 77, 50, -94, 50)
 
 [node name="Door" type="Polygon2D" parent="NavigationRegion2D/Buildings/Workshops/Blacksmith" unique_id=1734534723]
 visible = false
-position = Vector2(0, 61)
+position = Vector2(-49, 50)
 color = Color(0.15686275, 0.17254902, 0.15686275, 1)
 polygon = PackedVector2Array(-8, -4, 8, -4, 8, 4, -8, 4)
+
+[node name="Apron" type="Node2D" parent="NavigationRegion2D/Buildings/Workshops/Blacksmith"]
+position = Vector2(-101.7809, -117.6066)
+rotation = 0.1
+scale = Vector2(0.16666667, 0.16666667)
+
+[node name="StonePaving" type="Polygon2D" parent="NavigationRegion2D/Buildings/Workshops/Blacksmith/Apron"]
+texture_filter = 4
+texture = ExtResource("smithy_exterior")
+polygon = PackedVector2Array(0, 1009, 1312, 886, 1312, 1199, 0, 1199)
+
+[node name="Exterior" type="Polygon2D" parent="NavigationRegion2D/Buildings/Workshops/Blacksmith"]
+texture_filter = 4
+position = Vector2(-101.7809, -117.6066)
+rotation = 0.1
+scale = Vector2(0.16666667, 0.16666667)
+texture = ExtResource("smithy_exterior")
+polygon = PackedVector2Array(0, 0, 1312, 0, 1312, 886, 0, 1009)
+
+[node name="DoorPanel" type="Polygon2D" parent="NavigationRegion2D/Buildings/Workshops/Blacksmith/Exterior"]
+material = SubResource("ShaderMaterial_cottage_door")
+texture = ExtResource("cottage_door_wood")
+polygon = PackedVector2Array(359, 975, 359, 869, 368, 843, 384, 827, 403, 820, 430, 818, 451, 826, 466, 843, 472, 863, 472, 963)
+uv = PackedVector2Array(680, 550, 680, 474.38, 687.65, 456.51, 701.24, 446.31, 717.38, 442.75, 740.32, 443.37, 758.16, 450.66, 770.9, 463.93, 776, 478.65, 776, 550)
+script = ExtResource("43_church_door_visual")
+animates_light = false
 
 [node name="Carpenter" type="StaticBody2D" parent="NavigationRegion2D/Buildings/Workshops" unique_id=1237980745 groups=["simulation_solids"]]
 position = Vector2(2420, 795)
@@ -2594,19 +2619,42 @@ color = Color(0.15686275, 0.17254902, 0.15686275, 1)
 polygon = PackedVector2Array(-8, -4, 8, -4, 8, 4, -8, 4)
 
 [node name="Anvil" type="StaticBody2D" parent="NavigationRegion2D/Buildings/Workshops" unique_id=1169805425 groups=["simulation_solids"]]
+z_index = 1
 position = Vector2(2295, 795)
 collision_mask = 0
 
 [node name="Footprint" type="Polygon2D" parent="NavigationRegion2D/Buildings/Workshops/Anvil" unique_id=2102724323]
-color = Color(0.44705883, 0.46666667, 0.44705883, 1)
-polygon = PackedVector2Array(-13, -8, 13, -8, 13, 8, -13, 8)
+visible = false
+polygon = PackedVector2Array(-7, -6, 7, -6, 10, -3, 10, 3, 7, 6, -7, 6, -10, 3, -10, -3)
 
 [node name="CollisionPolygon2D" type="CollisionPolygon2D" parent="NavigationRegion2D/Buildings/Workshops/Anvil" unique_id=1760023456]
-polygon = PackedVector2Array(-13, -8, 13, -8, 13, 8, -13, 8)
+polygon = PackedVector2Array(-7, -6, 7, -6, 10, -3, 10, 3, 7, 6, -7, 6, -10, 3, -10, -3)
 
-[node name="Neck" type="Polygon2D" parent="NavigationRegion2D/Buildings/Workshops/Anvil" unique_id=1455118069]
-color = Color(0.26666668, 0.2901961, 0.27058825, 1)
-polygon = PackedVector2Array(-6, -5, 6, -5, 6, 5, -6, 5)
+[node name="Exterior" type="Sprite2D" parent="NavigationRegion2D/Buildings/Workshops/Anvil"]
+texture_filter = 4
+position = Vector2(-19, -29.145)
+scale = Vector2(0.029, 0.029)
+texture = ExtResource("smithy_anvil")
+centered = false
+
+[node name="QuenchTub" type="StaticBody2D" parent="NavigationRegion2D/Buildings/Workshops" groups=["simulation_solids"]]
+z_index = 1
+position = Vector2(2267, 784)
+collision_mask = 0
+
+[node name="Footprint" type="Polygon2D" parent="NavigationRegion2D/Buildings/Workshops/QuenchTub"]
+visible = false
+polygon = PackedVector2Array(-6, -5, 6, -5, 9, -2, 9, 2, 6, 5, -6, 5, -9, 2, -9, -2)
+
+[node name="CollisionPolygon2D" type="CollisionPolygon2D" parent="NavigationRegion2D/Buildings/Workshops/QuenchTub"]
+polygon = PackedVector2Array(-6, -5, 6, -5, 9, -2, 9, 2, 6, 5, -6, 5, -9, 2, -9, -2)
+
+[node name="Exterior" type="Sprite2D" parent="NavigationRegion2D/Buildings/Workshops/QuenchTub"]
+texture_filter = 4
+position = Vector2(-18.04, -25.58)
+scale = Vector2(0.0275, 0.0275)
+texture = ExtResource("smithy_tub")
+centered = false
 
 [node name="Timber" type="StaticBody2D" parent="NavigationRegion2D/Buildings/Workshops" unique_id=421807508 groups=["simulation_solids"]]
 position = Vector2(2470, 875)
