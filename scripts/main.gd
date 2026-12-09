@@ -57,7 +57,7 @@ var settings_panels: Array[Control] = []
 var settings_sections: Array[Button] = []
 var settings_key_buttons: Dictionary[String, Button] = {}
 var settings_capture := ""
-var settings_fullscreen: CheckButton
+var settings_display_mode: OptionButton
 var settings_speed: HSlider
 var settings_speed_label: Label
 var settings_audio_sliders: Dictionary[StringName, HSlider] = {}
@@ -78,6 +78,7 @@ var mission_objectives: Label
 var mission_preview: MISSION_PREVIEW
 var mission_start_button: Button
 var developer_mode := false
+var quit_button: Button
 var developer_button: Button
 var pause_developer_button: Button
 var progress_reset_dialog: AcceptDialog
@@ -167,6 +168,7 @@ func _show(next: Screen) -> void:
 		pages[key].visible = key == screen
 	ui.visible = screen != Screen.GAMEPLAY
 	menu_background.modulate = Color.WHITE if screen == Screen.MAIN else Color(0.42, 0.42, 0.42)
+	quit_button.visible = screen == Screen.MAIN
 	if is_instance_valid(developer_button): developer_button.visible = screen == Screen.MAIN
 	if ui.visible:
 		var preferred_button: Button
@@ -302,7 +304,17 @@ func _build_ui() -> void:
 		if screen == Screen.MAIN: _open_settings(Screen.MAIN)))
 	archive_entry_buttons[Screen.MAIN] = _button(main, "Архив", _open_archive.bind(Screen.MAIN))
 	_style_main_button(archive_entry_buttons[Screen.MAIN])
-	_style_main_button(_button(main, "Сбросить прогресс", _open_progress_reset))
+	var reset_button := _button(main, "Сбросить прогресс", _open_progress_reset)
+	_style_main_button(reset_button)
+	quit_button = _button(ui, "Выход", func(): get_tree().quit())
+	_style_main_button(quit_button)
+	quit_button.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+	quit_button.offset_left = -DARK_THEME.ACTION_BUTTON_SIZE.x / 2.0
+	quit_button.offset_right = DARK_THEME.ACTION_BUTTON_SIZE.x / 2.0
+	quit_button.offset_top = -DARK_THEME.ACTION_BUTTON_SIZE.y - 16.0
+	quit_button.offset_bottom = -16.0
+	reset_button.focus_neighbor_bottom = reset_button.get_path_to(quit_button)
+	quit_button.focus_neighbor_top = quit_button.get_path_to(reset_button)
 	_build_progress_reset_dialog()
 	developer_button = Button.new()
 	developer_button.text = "🔧"
@@ -549,13 +561,7 @@ func _build_settings_page() -> void:
 		scroll.add_child(box)
 		match title:
 			"Графика":
-				settings_fullscreen = CheckButton.new()
-				settings_fullscreen.text = "Полноэкранный режим"
-				settings_fullscreen.pressed.connect(_menu_audio.play_click)
-				box.add_child(settings_fullscreen)
-				settings_fullscreen.toggled.connect(func(value: bool):
-					settings_draft.fullscreen = value
-					settings_status.text = "Есть несохранённые изменения.")
+				_build_display_settings(box)
 			"Управление":
 				_build_control_settings(box)
 			"Звук":
@@ -580,6 +586,26 @@ func _build_settings_page() -> void:
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	footer.add_child(spacer)
 	settings_apply_button = _button(footer, "Применить", _apply_settings)
+
+
+func _build_display_settings(box: VBoxContainer) -> void:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	box.add_child(row)
+	var label := _text(row, "Режим экрана")
+	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	settings_display_mode = OptionButton.new()
+	settings_display_mode.accessibility_name = label.text
+	settings_display_mode.custom_minimum_size = Vector2(220, 40)
+	settings_display_mode.add_item("Оконный", SETTINGS.DisplayMode.WINDOWED)
+	settings_display_mode.add_item("Окно без рамки", SETTINGS.DisplayMode.BORDERLESS)
+	settings_display_mode.add_item("Полноэкранный", SETTINGS.DisplayMode.FULLSCREEN)
+	settings_display_mode.pressed.connect(_menu_audio.play_click)
+	settings_display_mode.item_selected.connect(func(index: int):
+		settings_draft.display_mode = settings_display_mode.get_item_id(index) as SETTINGS.DisplayMode
+		settings_status.text = "Есть несохранённые изменения.")
+	row.add_child(settings_display_mode)
 
 
 func _build_audio_credits(box: VBoxContainer) -> void:
@@ -776,7 +802,7 @@ func _apply_settings() -> void:
 	if settings_draft.save_settings() != OK:
 		settings_status.text = "Не удалось сохранить настройки. Попробуйте снова."
 		return
-	settings.fullscreen = settings_draft.fullscreen
+	settings.display_mode = settings_draft.display_mode
 	settings.camera_speed = settings_draft.camera_speed
 	settings.keys = settings_draft.keys.duplicate()
 	settings.audio_levels = settings_draft.audio_levels.duplicate()
@@ -788,12 +814,12 @@ func _open_settings(origin: Screen) -> void:
 	settings_return_screen = origin
 	settings_capture = ""
 	settings_draft = SETTINGS.new()
-	settings_draft.fullscreen = settings.fullscreen
+	settings_draft.display_mode = settings.display_mode
 	settings_draft.camera_speed = settings.camera_speed
 	settings_draft.keys = settings.keys.duplicate()
 	settings_draft.audio_levels = settings.audio_levels.duplicate()
 	_refresh_audio_controls()
-	settings_fullscreen.set_pressed_no_signal(settings_draft.fullscreen)
+	settings_display_mode.select(settings_display_mode.get_item_index(settings_draft.display_mode))
 	settings_speed.set_value_no_signal(settings_draft.camera_speed)
 	settings_speed_label.text = "Скорость камеры: %d ед./с" % int(settings_speed.value)
 	for action in settings_key_buttons:

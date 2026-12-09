@@ -2,6 +2,12 @@ extends RefCounted
 
 const AUDIO = preload("res://scripts/audio/audio_manager.gd")
 
+enum DisplayMode {
+	WINDOWED = DisplayServer.WINDOW_MODE_WINDOWED,
+	BORDERLESS = DisplayServer.WINDOW_MODE_FULLSCREEN,
+	FULLSCREEN = DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN,
+}
+
 const PATH := "user://settings.cfg"
 const BUILDING_ASSAULT := "monster_building_assault"
 const CANCEL_HORDE_ORDER := "monster_cancel_horde_order"
@@ -37,7 +43,7 @@ const DEFAULT_KEYS := {
 	"ability_slot_10": KEY_0,
 }
 var keys: Dictionary = _default_keys()
-var fullscreen := false
+var display_mode := DisplayMode.WINDOWED
 var camera_speed := 500.0
 var audio_levels := default_audio_levels()
 
@@ -57,9 +63,15 @@ static func _default_keys() -> Dictionary:
 
 func load_settings(path := PATH) -> void:
 	var config := ConfigFile.new()
+	display_mode = DisplayMode.WINDOWED
 	audio_levels = default_audio_levels()
 	if config.load(path) == OK:
-		fullscreen = config.get_value("display", "fullscreen", false) == true
+		var legacy_mode := DisplayMode.WINDOWED
+		if config.get_value("display", "fullscreen", false) == true:
+			legacy_mode = DisplayMode.BORDERLESS
+		var mode: Variant = config.get_value("display", "mode", legacy_mode)
+		if mode is int and mode in DisplayMode.values():
+			display_mode = mode as DisplayMode
 		var speed = config.get_value("camera", "speed", 500.0)
 		if (speed is float or speed is int) and is_finite(float(speed)):
 			camera_speed = clampf(float(speed), 200.0, 900.0)
@@ -137,12 +149,19 @@ static func apply_key(action: String, binding: Variant) -> void:
 			InputMap.action_add_event(action, event)
 
 func apply_display() -> void:
-	if DisplayServer.get_name() != "headless":
-		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN if fullscreen else DisplayServer.WINDOW_MODE_WINDOWED)
+	if DisplayServer.get_name() == "headless":
+		return
+	var current := DisplayServer.window_get_mode()
+	var target := display_mode as DisplayServer.WindowMode
+	var keep_maximized := display_mode == DisplayMode.WINDOWED and current == DisplayServer.WINDOW_MODE_MAXIMIZED
+	if current != target and not keep_maximized:
+		DisplayServer.window_set_mode(target)
+	if display_mode == DisplayMode.WINDOWED:
+		DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_BORDERLESS, false)
 
 func save_settings(path := PATH) -> Error:
 	var config := ConfigFile.new()
-	config.set_value("display", "fullscreen", fullscreen)
+	config.set_value("display", "mode", display_mode)
 	config.set_value("camera", "speed", camera_speed)
 	for action in keys:
 		config.set_value("controls", action, keys[action])
