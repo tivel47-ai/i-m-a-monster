@@ -19,12 +19,18 @@ const ENTRIES := {
 		],
 	},
 	PROGRESSION.BRUTE: {
-		"about": "Живучая форма зомби. Тяжёлый удар задевает соседние цели и отталкивает их.",
+		"about": "Самая живучая форма зомби. Медленно сближается с противником и особенно опасна в ближнем бою.",
+		"abilities": [
+			{"title": "Удар по площади", "description": "Отталкивает основную цель и наносит меньший урон соседним противникам."},
+		],
 		"atlas": "brute/south_east.png", "region": Rect2(448, 18, 65, 122),
 		"skins": [{"art": "brute", "ground_x": 0.46}],
 	},
 	PROGRESSION.HOUND: {
-		"about": "Быстрая форма для преследования. Может начать атаку прыжком снаружи здания.",
+		"about": "Быстрая форма зомби для преследования. Уязвим в прямом бою.",
+		"abilities": [
+			{"title": "Прыжок", "description": "На открытом пути прыгает к цели и бьёт её, если приземляется в пределах удара."},
+		],
 		"atlas": "runner/south.png", "region": Rect2(298, 13, 44, 83),
 		"skins": [{"art": "runner", "ground_x": 0.41}],
 	},
@@ -45,7 +51,7 @@ const ENTRIES := {
 	},
 	"guard": {
 		"about": "Патрулирует деревню, защищает жителей и держит строй при обороне.",
-		"atlas": "guards/shield.png", "region": Rect2(159, 30, 61, 110),
+		"atlas": "guards/shield.png", "region": Rect2(159, 190, 61, 110),
 		"skins": [
 			{"art": "guard-shield", "variant": BALANCE.SHIELD, "title": "Мечник со щитом"},
 			{"art": "guard-sword", "variant": BALANCE.SWORD, "title": "Мечник"},
@@ -55,6 +61,10 @@ const ENTRIES := {
 	},
 	"priest": {
 		"about": "Поддерживает стойкость жителей. При тревоге собирает их у церкви или на площади.",
+		"abilities": [
+			{"title": "Обнаружение скверны", "description": "Разоблачает тайно заражённого жителя после двух секунд непрерывного наблюдения."},
+			{"title": "Maledictum", "description": "Освящает разоблачённого жителя и навсегда блокирует его обращение."},
+		],
 		"atlas": "priest/frames.png", "region": Rect2(457, 18, 44, 109),
 		"skins": [{"art": "priest"}],
 	},
@@ -104,7 +114,7 @@ static func stats(race: String, type_id: String, skin: Dictionary, build: Dictio
 	return rows
 
 
-static func learned_perks(race: String, type_id: String, build: Dictionary) -> Array[String]:
+static func learned_upgrades(race: String, type_id: String, build: Dictionary) -> Array[String]:
 	var learned: Array[String] = []
 	if race == "zombie":
 		for id in ZOMBIE_UNIT_PASSIVES:

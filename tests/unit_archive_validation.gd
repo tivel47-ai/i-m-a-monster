@@ -54,6 +54,8 @@ func _run() -> void:
 	_check(archive._appearance_title.size.y <= 40.0, "The appearance label stays clear of the portrait")
 	_check(archive._unit_buttons.size() == 9 and not archive._unit_buttons.zombie.disabled,
 		"Both races show all types and the starter zombie is available")
+	_check(_detail_sections(archive._description) == ["Описание", "Характеристики"],
+		"The starter card shows the description and stats without empty sections")
 	_check(app.progression.state.archive_humans.is_empty() and archive._unit_buttons.peasant.disabled
 		and archive._unit_buttons.brute.disabled, "Old profiles open with undiscovered humans and unpurchased forms locked")
 	archive._select_unit("human", "peasant")
@@ -101,12 +103,17 @@ func _run() -> void:
 	_check(_has_label(archive._description, "Крепкая плоть V") and _has_label(archive._description, "Заразная слюна V")
 		and _has_label(archive._description, "Цепкие сухожилия I") and _has_label(archive._description, "Костяные наросты I"),
 		"All four purchased passives that affect the unit appear")
+	_check(_detail_sections(archive._description) == ["Описание", "Характеристики", "Улучшения"],
+		"Purchased passives appear in their own section below stats")
 	_check(not _has_label(archive._description, "Зов голода III") and not _has_label(archive._description, "Мёртвая стойкость I")
 		and not _has_label(archive._description, "Голодная судорога I"),
 		"Learned race abilities are excluded whether assigned or unassigned")
 	archive._unit_buttons.brute.pressed.emit()
 	_check(_has_label(archive._description, "(2%)") and not _has_label(archive._description, "Заразная слюна V"),
 		"The Brute keeps its infection chance and omits the inapplicable perk")
+	_check(_detail_sections(archive._description) == ["Описание", "Характеристики", "Способности", "Улучшения"]
+		and _has_label(archive._description, "Удар по площади"),
+		"The Brute's ability precedes learned upgrades")
 	archive._unit_buttons.zombie.pressed.emit()
 	await _capture("zombie")
 	archive.back_button.pressed.emit()
@@ -171,6 +178,8 @@ func _check_zombie_portraits(app: Node) -> void:
 			"%s is static and aligned to the same ground point" % type_id)
 		if type_id != "zombie":
 			await _capture(type_id)
+		if type_id == P.HOUND:
+			_check(_has_label(archive._description, "Прыжок"), "The Runner's pounce appears in its card")
 	_check(heights[P.HOUND] < heights.zombie and heights.zombie < heights[P.CARRIER]
 		and heights[P.CARRIER] < heights[P.BRUTE], "Portrait sizes follow the four standing heights")
 	_check(is_equal_approx(heights[P.HOUND] / heights[P.BRUTE], 22.5 / 33.6)
@@ -242,16 +251,28 @@ func _check_mission(app: Node, mission: Node) -> void:
 	_esc()
 	var escort := _resident(mission, "priest_guard")
 	escort.take_damage(1000.0, zombie)
+	app.progression.discover_human("priest")
 	_esc()
 	app.archive_entry_buttons[app.Screen.PAUSE].pressed.emit()
 	_check(not archive._unit_buttons.priest_guard.disabled, "Personal escort unlocks its own type")
 	archive._unit_buttons.priest_guard.pressed.emit()
-	_check(not _has_label(archive._description, "Способности и перки"),
-		"The human card omits the section when the unit has no learned abilities or passives")
+	_check(_detail_sections(archive._description) == ["Описание", "Характеристики"],
+		"The escort has no ability or upgrade section")
 	if not _capture_dir.is_empty():
 		await _capture("escort")
 		root.size = Vector2i(840, 720)
 		await _capture("escort_narrow")
+	root.size = Vector2i(1280, 720)
+	archive._unit_buttons.priest.pressed.emit()
+	_check(_detail_sections(archive._description) == ["Описание", "Характеристики", "Способности"]
+		and _has_label(archive._description, "Обнаружение скверны")
+		and _has_label(archive._description, "Maledictum"),
+		"The priest lists both own abilities without progression upgrades")
+	if not _capture_dir.is_empty():
+		await _capture("priest")
+		root.size = Vector2i(840, 720)
+		await _capture("priest_narrow")
+		root.size = Vector2i(1280, 720)
 	archive.back_button.pressed.emit()
 	_check(app.screen == app.Screen.PAUSE and mission.menu_paused, "Back returns to pause")
 	_esc()
@@ -280,6 +301,14 @@ func _has_label(control: Control, value: String) -> bool:
 		if label.text == value:
 			return true
 	return false
+
+
+func _detail_sections(card: Control) -> Array[String]:
+	var sections: Array[String] = []
+	for child in card.get_children():
+		if child is Label and child.text in ["Описание", "Характеристики", "Способности", "Улучшения"]:
+			sections.append(child.text)
+	return sections
 
 
 func _capture(name: String) -> void:

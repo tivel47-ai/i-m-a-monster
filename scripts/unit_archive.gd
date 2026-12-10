@@ -69,7 +69,7 @@ func _ready() -> void:
 	detail_inset.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	detail_inset.add_theme_constant_override("margin_right", 10)
 	_detail_scroll.add_child(detail_inset)
-	_description = _scroll_content(detail_inset, 8)
+	_description = _scroll_content(detail_inset, 6)
 
 	var footer := PanelContainer.new()
 	footer.add_theme_stylebox_override("panel", THEME.surface(Color("151014"), THEME.EDGE, 6, 0))
@@ -218,7 +218,7 @@ func _select_unit(race: String, type_id: String) -> void:
 	for id in _unit_buttons:
 		_unit_buttons[id].set_pressed_no_signal(id == type_id)
 	_show_appearance(race, type_id, _selected_skin)
-	_show_details(race, type_id, definition, data.about, _selected_skin)
+	_show_details(race, type_id, definition, data, _selected_skin)
 
 
 func _show_appearance(race: String, type_id: String, skin: Dictionary) -> void:
@@ -252,16 +252,17 @@ func _fit_appearance() -> void:
 			else TextureRect.STRETCH_KEEP_ASPECT_CENTERED)
 
 
-func _show_details(race: String, type_id: String, definition: Dictionary, about: String, skin: Dictionary) -> void:
+func _show_details(race: String, type_id: String, definition: Dictionary, data: Dictionary, skin: Dictionary) -> void:
 	_clear(_description)
 	_detail_scroll.scroll_vertical = 0
 	_text(_description, definition.name, THEME.COMPACT_SIZE, THEME.HEADING)
 	_text(_description, definition.unit_types[type_id], 29)
+	_text(_description, "Описание", THEME.SECTION_SIZE, THEME.HEADING)
+	var about: String = data.about
 	if skin.has("title"):
 		about = "%s. %s" % [skin.title, about]
 	_text(_description, about, THEME.BODY_SIZE, THEME.MUTED)
-	_rule(_description, Color("62464a"))
-	_text(_description, "Характеристики", THEME.SECTION_SIZE, THEME.HEADING)
+	_detail_section("Характеристики")
 	var caption := _text(_description, "Базовые (текущие)", THEME.COMPACT_SIZE, THEME.MUTED)
 	caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	var stats := VBoxContainer.new()
@@ -276,23 +277,35 @@ func _show_details(race: String, type_id: String, definition: Dictionary, about:
 		label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var suffix: String = values[3] if values.size() > 3 else ""
 		var base := _text(row, _stat_value(values[1], suffix), THEME.BODY_SIZE)
+		base.autowrap_mode = TextServer.AUTOWRAP_OFF
 		base.custom_minimum_size.x = 42
 		base.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		var changed := values[1] != null and not is_equal_approx(float(values[1]), float(values[2]))
 		var current := _text(row, "(%s)" % _stat_value(values[2], suffix), THEME.BODY_SIZE,
 			THEME.HEADING if changed else THEME.MUTED)
+		current.autowrap_mode = TextServer.AUTOWRAP_OFF
 		current.custom_minimum_size.x = 58
 		current.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	var abilities: Array = data.get("abilities", [])
+	if not abilities.is_empty():
+		_detail_section("Способности")
+		for ability: Dictionary in abilities:
+			var detail := _scroll_content(_description, 2)
+			_text(detail, ability.title, THEME.BODY_SIZE)
+			_text(detail, ability.description, THEME.COMPACT_SIZE, THEME.MUTED)
+	var upgrades := DATA.learned_upgrades(race, type_id, _build)
+	if not upgrades.is_empty():
+		_detail_section("Улучшения")
+		for id in upgrades:
+			_add_upgrade(id)
+
+
+func _detail_section(title: String) -> void:
 	_rule(_description, Color("62464a"))
-
-	var perks := DATA.learned_perks(race, type_id, _build)
-	if not perks.is_empty():
-		_text(_description, "Способности и перки", THEME.SECTION_SIZE, THEME.HEADING)
-		for id in perks:
-			_add_perk(id)
+	_text(_description, title, THEME.SECTION_SIZE, THEME.HEADING)
 
 
-func _add_perk(id: String) -> void:
+func _add_upgrade(id: String) -> void:
 	var rank := DATA.PROGRESSION.level(_build, id)
 	var perk: Dictionary = DATA.PROGRESSION.NODES[id]
 	var row := HBoxContainer.new()
