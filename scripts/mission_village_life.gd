@@ -80,10 +80,10 @@ const YARDS := {
 		[Prop.TOOLS, Vector2(587, 1820)], [Prop.CRATES, Vector2(1178, 1862)],
 	],
 	"Workshops": [
-		# Carpenter supplies are now authored in its approved scene.
+		# Carpenter and weaver supplies are authored in their approved scenes.
 		[Prop.BARRELS, Vector2(2145, 789)],
-		[Prop.TOOLS, Vector2(2143, 827)], [Prop.LAUNDRY, Vector2(2258, 1141)],
-		[Prop.TUBS, Vector2(2268, 1179)], [Prop.CRATES, Vector2(2514, 1085)],
+		[Prop.TOOLS, Vector2(2143, 827)],
+		[Prop.CRATES, Vector2(2514, 1085)],
 		[Prop.SACK_CART, Vector2(2502, 1127)], [Prop.BARRELS, Vector2(2374, 1160)],
 	],
 	"Outskirts": [

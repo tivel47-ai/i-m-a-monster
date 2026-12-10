@@ -12,6 +12,7 @@ const GUARD_POST := preload("res://scenes/mission_one_guard_post.tscn")
 const TAVERN := preload("res://scenes/mission_one_tavern.tscn")
 const WINDMILL := preload("res://scenes/mission_one_windmill.tscn")
 const CARPENTER := preload("res://scenes/mission_one_carpenter.tscn")
+const WEAVER := preload("res://scenes/mission_one_weaver.tscn")
 const ROAD := Color("71654f")
 const PATH := Color("645d47")
 const DOOR_APPROACHES := {
@@ -70,6 +71,7 @@ var authored_last_stand: Node2D
 var authored_church: StaticBody2D
 var authored_windmill: StaticBody2D
 var authored_carpenter: StaticBody2D
+var authored_weaver: StaticBody2D
 var guard_post: StaticBody2D
 
 func _initialize() -> void:
@@ -431,7 +433,11 @@ func build() -> void:
 		carpenter = CARPENTER.instantiate() as StaticBody2D
 		carpenter.position = Vector2(2453, 840)
 	attach(workshops, carpenter, "Carpenter")
-	var weaver := building(workshops,"Weaver",Vector2(2175,1090),Vector2(130,102),-0.17,"workshop",0)
+	var weaver := authored_weaver
+	if weaver == null:
+		weaver = WEAVER.instantiate() as StaticBody2D
+		weaver.position = Vector2(2180, 1085)
+	attach(workshops, weaver, "Weaver")
 	var storage := building(workshops,"Storage",Vector2(2440,1090),Vector2(120,80),0.08,"storage",3)
 	var work_yard := polygon(details, "WorkYard", PackedVector2Array([
 		Vector2(-77.5, -55), Vector2(-58, -86), Vector2(-14, -91), Vector2(57, -86),
@@ -445,7 +451,7 @@ func build() -> void:
 	restore_authored_utility_building(workshops, "QuenchTub")
 	marker("SmithYard",Vector2(2230,805))
 	marker("Carpenter",carpenter.get_node("Approach").global_position)
-	marker("Weaver",Vector2(2180,1190))
+	marker("Weaver",weaver.get_node("Approach").global_position)
 	marker("Storage",Vector2(2435,1180))
 	label_at(details,"SmithLabel","Кузница",Vector2(2220,544))
 	entrance_path(smith,"SmithPath",Vector2(2250,940))
@@ -454,6 +460,13 @@ func build() -> void:
 	var carpenter_yard := polygon(roads, "CarpenterYardGround", PackedVector2Array([Vector2(2364,751), Vector2(2531,763), Vector2(2559,776.6), Vector2(2554,848), Vector2(2539,908), Vector2(2521,930.8), Vector2(2441,936), Vector2(2379,930), Vector2(2340,915.4), Vector2(2342.8,866), Vector2(2348.6,824)]), PATH)
 	carpenter_yard.hide()
 	entrance_path(weaver,"WeaverPath",Vector2(2060,1200))
+	var weaver_yard := polygon(roads, "WeaverYardGround", PackedVector2Array([
+		Vector2(2118, 1132), Vector2(2145, 1126), Vector2(2165, 1131), Vector2(2200, 1117), Vector2(2231, 1111), Vector2(2253, 1113), Vector2(2265, 1120),
+		Vector2(2261, 1140), Vector2(2273, 1152), Vector2(2280, 1164), Vector2(2283, 1180), Vector2(2291, 1192), Vector2(2291, 1210), Vector2(2279, 1219),
+		Vector2(2255, 1224), Vector2(2237, 1220), Vector2(2209, 1230), Vector2(2181, 1232), Vector2(2161, 1224), Vector2(2139, 1221), Vector2(2123, 1210),
+		Vector2(2106, 1207), Vector2(2104, 1193), Vector2(2108, 1185), Vector2(2100, 1177), Vector2(2107, 1159), Vector2(2114, 1146),
+	]), PATH)
+	weaver_yard.hide()
 	entrance_path(storage,"StoragePath",Vector2(2480,1230))
 
 	var tavern := tavern_nodes.get("building") as StaticBody2D
@@ -624,6 +637,12 @@ func read_npc_preferences() -> void:
 			var saved_transform := carpenter.global_transform
 			previous_workshops.remove_child(carpenter)
 			carpenter.transform = saved_transform
+		var weaver := previous_workshops.get_node_or_null("Weaver") as StaticBody2D
+		if weaver != null and weaver.scene_file_path == WEAVER.resource_path:
+			authored_weaver = weaver
+			var saved_weaver_transform := weaver.global_transform
+			previous_workshops.remove_child(weaver)
+			weaver.transform = saved_weaver_transform
 		for title in [&"Blacksmith", &"Anvil", &"QuenchTub"]:
 			utility_buildings.append(previous_workshops.get_node_or_null(NodePath(title)))
 	for candidate in utility_buildings:
@@ -819,7 +838,7 @@ func build_activity_zones() -> void:
 	zone_box("WorkSquare",1,Vector2(1510,965),Vector2(150,100),"center","Roads/Square",PackedStringArray(["peasant"]))
 	zone_box("WorkBell",1,Vector2(1660,945),Vector2(100,100),"center","NavigationRegion2D/Buildings/Public/AlarmBell",PackedStringArray(["peasant"]))
 	zone_box("WorkSouthRoad",1,Vector2(1540,1760),Vector2(160,70),"south","Roads/FarmLane0",PackedStringArray(["peasant"]))
-	for entry in [["SmithYard",Vector2(2205,838),Vector2(90,95),"Blacksmith"],["Carpenter",Vector2(2453,926),Vector2(60,32),"Carpenter"],["Weaver",Vector2(2180,1225),Vector2(160,90),"Weaver"],["Storage",Vector2(2440,1210),Vector2(150,90),"Storage"]]:
+	for entry in [["SmithYard",Vector2(2205,838),Vector2(90,95),"Blacksmith"],["Carpenter",Vector2(2453,926),Vector2(60,32),"Carpenter"],["Weaver",Vector2(2180,1190),Vector2(40,40),"Weaver"],["Storage",Vector2(2440,1210),Vector2(150,90),"Storage"]]:
 		zone_box("Work"+entry[0],1,entry[1],entry[2],"artisan","NavigationRegion2D/Buildings/Workshops/"+entry[3],PackedStringArray(["artisan"]))
 	var guards := PackedStringArray(["guard"])
 	var guard_yard := guard_post.to_global(Vector2(-10, 84))

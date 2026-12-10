@@ -296,6 +296,13 @@ func _add_roads(roads: Node2D, yard: Polygon2D, map_bounds: Rect2, guard_surface
 		# Match the neighbouring baked road finish without changing the shared texture.
 		carpenter_dirt.set_shader_parameter("road_tint", Vector3(0.95, 0.91, 0.80))
 		_fill_mask(&"CarpenterGround", TERRAIN_DISTANCE.build(carpenter_contours), map_bounds, carpenter_dirt)
+	# Keep the original painted footpath. The new dirt only covers the work yard.
+	var weaver_yard := roads.get_node_or_null("WeaverYardGround") as Polygon2D
+	if weaver_yard != null:
+		# The work yard has finer grit than the main cart roads.
+		var weaver_dirt := _surface(Kind.ROAD, DIRT, ROAD_TILE_SIZE * 0.72)
+		weaver_dirt.set_shader_parameter("road_tint", Vector3(0.91, 0.87, 0.78))
+		_fill_mask(&"WeaverGround", TERRAIN_DISTANCE.build([_outline(weaver_yard)]), map_bounds, weaver_dirt)
 
 
 func _extend_to_map_edge(points: PackedVector2Array, bounds: Rect2, axis: int, tolerance: float) -> PackedVector2Array:

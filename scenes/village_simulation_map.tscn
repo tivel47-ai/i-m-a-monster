@@ -56,6 +56,7 @@
 [ext_resource type="Texture2D" path="res://assets/sprites/buildings/utility/shed-06.png" id="utility_shed_06"]
 [ext_resource type="Texture2D" path="res://assets/sprites/buildings/utility/shed-11.png" id="utility_shed_11"]
 [ext_resource type="PackedScene" path="res://scenes/mission_one_carpenter.tscn" id="carpenter_scene"]
+[ext_resource type="PackedScene" path="res://scenes/mission_one_weaver.tscn" id="weaver_scene"]
 [ext_resource type="Texture2D" path="res://assets/sprites/buildings/blacksmith/exterior.png" id="smithy_exterior"]
 [ext_resource type="Texture2D" path="res://assets/sprites/buildings/blacksmith/anvil.png" id="smithy_anvil"]
 [ext_resource type="Texture2D" path="res://assets/sprites/buildings/blacksmith/quench-tub.png" id="smithy_tub"]
@@ -916,6 +917,11 @@ visible = false
 color = Color(0.392, 0.365, 0.278, 1)
 polygon = PackedVector2Array(2364.000, 751.000, 2531.000, 763.000, 2559.000, 776.600, 2554.000, 848.000, 2539.000, 908.000, 2521.000, 930.800, 2441.000, 936.000, 2379.000, 930.000, 2340.000, 915.400, 2342.800, 866.000, 2348.600, 824.000)
 
+[node name="WeaverYardGround" type="Polygon2D" parent="Roads"]
+visible = false
+color = Color(0.39215687, 0.3647059, 0.2784314, 1)
+polygon = PackedVector2Array(2118, 1132, 2145, 1126, 2165, 1131, 2200, 1117, 2231, 1111, 2253, 1113, 2265, 1120, 2261, 1140, 2273, 1152, 2280, 1164, 2283, 1180, 2291, 1192, 2291, 1210, 2279, 1219, 2255, 1224, 2237, 1220, 2209, 1230, 2181, 1232, 2161, 1224, 2139, 1221, 2123, 1210, 2106, 1207, 2104, 1193, 2108, 1185, 2100, 1177, 2107, 1159, 2114, 1146)
+
 [node name="WeaverPath0" type="Polygon2D" parent="Roads" unique_id=1098843431]
 color = Color(0.39215687, 0.3647059, 0.2784314, 1)
 polygon = PackedVector2Array(2193.725, 1151.1444, 2192.5852, 1152.9159, 2191.197, 1155.299, 2189.4148, 1158.3849, 2189.307, 1158.5676, 2187.2173, 1162.03, 2187.0027, 1162.3716, 2184.5925, 1166.0529, 2184.2646, 1166.526, 2181.5105, 1170.2875, 2181.0454, 1170.879, 2177.9233, 1174.5825, 2177.2847, 1175.2775, 2173.7712, 1178.7848, 2173.713, 1178.7266, 2173.1125, 1179.3911, 2169.1917, 1182.7146, 2168.7344, 1183.0818, 2164.4219, 1186.3588, 2164.0781, 1186.6096, 2159.398, 1189.8884, 2159.1624, 1190.049, 2154.138, 1193.3782, 2154.0012, 1193.4674, 2148.6567, 1196.8956, 2148.6067, 1196.9275, 2142.9778, 1200.4954, 2137.124, 1204.2286, 2131.0405, 1208.193, 2131.0403, 1208.1931, 2124.084, 1212.7638, 2124.0457, 1212.789, 2116.0398, 1218.0015, 2116.0159, 1218.017, 2107.417, 1223.5841, 2107.4019, 1223.5939, 2098.6665, 1229.229, 2098.6575, 1229.235, 2090.2427, 1234.6515, 2090.2378, 1234.6545, 2082.6008, 1239.5647, 2076.1965, 1243.6833, 2071.493, 1246.716, 2059.5715, 1228.226, 2064.286, 1225.1864, 2064.2966, 1225.1794, 2070.701, 1221.0608, 2070.702, 1221.0602, 2078.3398, 1216.1494, 2086.7498, 1210.736, 2095.4697, 1205.1108, 2104.047, 1199.5576, 2112.021, 1194.3658, 2118.9597, 1189.8069, 2118.9612, 1189.8091, 2118.9944, 1189.784, 2125.157, 1185.7681, 2125.2478, 1185.7094, 2131.1616, 1181.9379, 2131.1873, 1181.9216, 2136.8027, 1178.3622, 2142.0542, 1174.9938, 2146.8916, 1171.7883, 2151.281, 1168.7134, 2155.1902, 1165.7427, 2158.5432, 1162.9005, 2161.4075, 1160.0414, 2163.9824, 1156.9869, 2166.344, 1153.7615, 2168.486, 1150.4897, 2170.4167, 1147.2909, 2172.1567, 1144.2777, 2172.1777, 1144.2415, 2173.6982, 1141.6315, 2173.952, 1141.217, 2175.2231, 1139.2412)
@@ -1523,10 +1529,12 @@ polygon = PackedVector2Array(-12, -8.5, 12, -8.5, 12, 8.5, -12, 8.5)
 metadata/boundary = PackedVector2Array(1525, 65, 2050, 65, 2080, 420, 1940, 455, 1525, 455)
 
 [node name="NavigationRegion2D" type="NavigationRegion2D" parent="." unique_id=194348965]
+y_sort_enabled = true
 position = Vector2(5, -5)
 navigation_polygon = ExtResource("2_v68d6")
 
 [node name="Buildings" type="Node2D" parent="NavigationRegion2D" unique_id=163109413]
+y_sort_enabled = true
 
 [node name="Residential" type="Node2D" parent="NavigationRegion2D/Buildings" unique_id=232913261]
 
@@ -2502,6 +2510,7 @@ position = Vector2(1921, 1463)
 position = Vector2(2375, 1520)
 
 [node name="Workshops" type="Node2D" parent="NavigationRegion2D/Buildings" unique_id=609821945]
+y_sort_enabled = true
 
 [node name="Blacksmith" type="StaticBody2D" parent="NavigationRegion2D/Buildings/Workshops" unique_id=295836967 groups=["simulation_solids"]]
 position = Vector2(2244.8955, 675.343)
@@ -2555,32 +2564,8 @@ animates_light = false
 [node name="Carpenter" parent="NavigationRegion2D/Buildings/Workshops" instance=ExtResource("carpenter_scene")]
 position = Vector2(2448, 845)
 
-[node name="Weaver" type="StaticBody2D" parent="NavigationRegion2D/Buildings/Workshops" unique_id=235434351 groups=["simulation_solids"]]
+[node name="Weaver" parent="NavigationRegion2D/Buildings/Workshops" instance=ExtResource("weaver_scene")]
 position = Vector2(2175, 1090)
-rotation = -0.17
-collision_mask = 0
-metadata/building_type = "workshop"
-
-[node name="Footprint" type="Polygon2D" parent="NavigationRegion2D/Buildings/Workshops/Weaver" unique_id=940185074]
-color = Color(0.24313726, 0.2509804, 0.22352941, 1)
-polygon = PackedVector2Array(-65, -51, 65, -51, 65, 51, -65, 51)
-
-[node name="CollisionPolygon2D" type="CollisionPolygon2D" parent="NavigationRegion2D/Buildings/Workshops/Weaver" unique_id=791374255]
-polygon = PackedVector2Array(-65, -51, 65, -51, 65, 51, -65, 51)
-
-[node name="Roof" type="Polygon2D" parent="NavigationRegion2D/Buildings/Workshops/Weaver" unique_id=157860673]
-color = Color(0.3882353, 0.3372549, 0.27058825, 1)
-polygon = PackedVector2Array(60, -46, 60, 46, -60, 46, -60, -46)
-
-[node name="ShadedSlope" type="Polygon2D" parent="NavigationRegion2D/Buildings/Workshops/Weaver/Roof" unique_id=1798113481]
-color = Color(0.3144706, 0.2731765, 0.21917649, 1)
-polygon = PackedVector2Array(60, 46, -60, 46, -60, 0, 60, 0)
-
-[node name="Door" type="Polygon2D" parent="NavigationRegion2D/Buildings/Workshops/Weaver" unique_id=768226154]
-visible = false
-position = Vector2(0, 47)
-color = Color(0.15686275, 0.17254902, 0.15686275, 1)
-polygon = PackedVector2Array(-8, -4, 8, -4, 8, 4, -8, 4)
 
 [node name="Storage" type="StaticBody2D" parent="NavigationRegion2D/Buildings/Workshops" unique_id=72672006 groups=["simulation_solids"]]
 position = Vector2(2440, 1090)
@@ -5524,9 +5509,9 @@ location_path = NodePath("../../NavigationRegion2D/Buildings/Workshops/Carpenter
 allowed_roles = PackedStringArray("artisan")
 
 [node name="WorkWeaver" parent="ActivityZones" unique_id=1559719491 groups=["village_activity_zones"] instance=ExtResource("6_58qfh")]
-position = Vector2(2180, 1225)
+position = Vector2(2180, 1190)
 color = Color(1, 1, 1, 0)
-polygon = PackedVector2Array(-80, -45, 80, -45, 80, 45, -80, 45)
+polygon = PackedVector2Array(-20, -20, 20, -20, 20, 20, -20, 20)
 activity = 1
 zone_id = &"WorkWeaver"
 district_id = &"artisan"
