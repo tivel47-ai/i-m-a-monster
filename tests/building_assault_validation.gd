@@ -256,6 +256,9 @@ func _shelter_settled(building: InteractiveBuilding) -> bool:
 
 func mission_home_reservations() -> void:
 	await setup(SIMULATION_MAP)
+	var house: InteractiveBuilding = mission.shelter_buildings[mission.get_node("VillagePointsOfInterest/Home6")]
+	check(await until(func(): return house.shelter_approach().is_finite(), 120),
+		"Exterior navigation synchronizes after reloading the mission")
 	for body in get_nodes_in_group("simulation_houses"):
 		var building := body.get_node("InteractiveBuilding") as InteractiveBuilding
 		check(building.shelter_approach().is_finite(), "Navigation reaches " + str(body.name))

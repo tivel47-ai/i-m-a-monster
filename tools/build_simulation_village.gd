@@ -551,7 +551,7 @@ func build() -> void:
 	var needs_bake := rebake_navigation or not ResourceLoader.exists(NAVIGATION)
 	if needs_bake:
 		navigation = NavigationPolygon.new()
-		navigation.agent_radius = 26.0
+		navigation.agent_radius = 15.0
 		navigation.parsed_geometry_type = NavigationPolygon.PARSED_GEOMETRY_STATIC_COLLIDERS
 		navigation.parsed_collision_mask = 1
 		navigation.add_outline(PackedVector2Array([Vector2(12,12),Vector2(2988,12),Vector2(2988,1988),Vector2(12,1988)]))

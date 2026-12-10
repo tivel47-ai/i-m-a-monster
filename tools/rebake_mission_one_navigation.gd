@@ -24,12 +24,10 @@ func _rebake() -> void:
 	var resource_uid := ResourceLoader.get_resource_uid(resource_path)
 	var navigation := region.navigation_polygon.duplicate() as NavigationPolygon
 	region.navigation_polygon = navigation
-	# Only the navigation subtree needs to enter the tree for baking.
-	region.owner = null
-	mission.remove_child(region)
-	root.add_child(region)
+	# Preserve scene paths for environmental scripts and skip runtime building colliders.
+	mission.set_meta("baking_exterior_navigation", true)
+	root.add_child(mission)
 	region.bake_navigation_polygon(false)
-	region.free()
 	mission.free()
 
 	if navigation.get_polygon_count() == 0:
