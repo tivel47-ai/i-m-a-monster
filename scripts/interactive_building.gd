@@ -76,7 +76,8 @@ func configure(owner_map: Node2D, config: BuildingRules, body: StaticBody2D, hin
 	add_child(layout)
 	if not layout.configure(body, hint):
 		return false
-	_cottage_entrance = body.is_in_group("simulation_houses") and layout.exterior_door != null
+	_cottage_entrance = layout.exterior_door != null and (
+		body.is_in_group("simulation_houses") or body.get_meta(&"cottage_door_crossing", false))
 	if layout.exterior_door != null and not layout.exterior_door.initially_open:
 		door_closed = true
 		_refresh_entrance()

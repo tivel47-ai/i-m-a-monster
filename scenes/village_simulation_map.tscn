@@ -60,6 +60,7 @@
 [ext_resource type="Texture2D" path="res://assets/sprites/buildings/blacksmith/exterior.png" id="smithy_exterior"]
 [ext_resource type="Texture2D" path="res://assets/sprites/buildings/blacksmith/anvil.png" id="smithy_anvil"]
 [ext_resource type="Texture2D" path="res://assets/sprites/buildings/blacksmith/quench-tub.png" id="smithy_tub"]
+[ext_resource type="Shader" path="res://assets/sprites/buildings/blacksmith/embers.gdshader" id="smithy_embers"]
 
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_cottage_door"]
 shader = ExtResource("cottage_door_shader")
@@ -68,6 +69,13 @@ shader_parameter/single_leaf = true
 
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_cottage_smoke"]
 shader = ExtResource("cottage_smoke")
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_smithy_smoke"]
+shader = ExtResource("cottage_smoke")
+shader_parameter/density_boost = 1.0
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_smithy_embers"]
+shader = ExtResource("smithy_embers")
 
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_church_door"]
 shader = ExtResource("42_church_door_shader")
@@ -2518,6 +2526,7 @@ rotation = -0.1
 collision_mask = 0
 metadata/building_type = "blacksmith"
 metadata/entrance_half_width = 10.1
+metadata/cottage_door_crossing = true
 metadata/fade_interior_with_roof = true
 metadata/inset_interior_walls = true
 
@@ -2559,7 +2568,22 @@ texture = ExtResource("cottage_door_wood")
 polygon = PackedVector2Array(359, 975, 359, 869, 368, 843, 384, 827, 403, 820, 430, 818, 451, 826, 466, 843, 472, 863, 472, 963)
 uv = PackedVector2Array(680, 550, 680, 474.38, 687.65, 456.51, 701.24, 446.31, 717.38, 442.75, 740.32, 443.37, 758.16, 450.66, 770.9, 463.93, 776, 478.65, 776, 550)
 script = ExtResource("43_church_door_visual")
+initially_open = false
 animates_light = false
+
+[node name="ForgeEmbers" type="Polygon2D" parent="NavigationRegion2D/Buildings/Workshops/Blacksmith/Exterior"]
+texture_filter = 4
+material = SubResource("ShaderMaterial_smithy_embers")
+texture = ExtResource("smithy_exterior")
+polygon = PackedVector2Array(753, 784, 966, 784, 966, 887, 753, 887)
+
+[node name="ChimneySmoke" type="Polygon2D" parent="NavigationRegion2D/Buildings/Workshops/Blacksmith/Exterior"]
+self_modulate = Color(1, 1, 1, 0.96)
+material = SubResource("ShaderMaterial_smithy_smoke")
+position = Vector2(1003, 174)
+scale = Vector2(1.55, 1.4)
+polygon = PackedVector2Array(-76, -235, 216, -235, 216, 7, -76, 7)
+instance_shader_parameters/phase_seconds = 0.8
 
 [node name="Carpenter" parent="NavigationRegion2D/Buildings/Workshops" instance=ExtResource("carpenter_scene")]
 position = Vector2(2448, 845)
