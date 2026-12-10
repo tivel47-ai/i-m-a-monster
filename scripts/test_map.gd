@@ -239,7 +239,7 @@ func _setup_buildings() -> void:
 		body.add_child(building)
 		if building.configure(self, building_rules, body, hint):
 			if get_meta(&"developer_process_bars", false):
-				building.layout.set_barricade_bar_visible(developer_process_bars)
+				building.layout.set_door_health_bar_visible(developer_process_bars)
 			if sort_building_depth:
 				building.layout.sort_exterior(body, self)
 			buildings.append(building)
@@ -506,7 +506,7 @@ func set_developer_process_bars(enabled: bool) -> void:
 		return
 	developer_process_bars = enabled
 	for building in buildings:
-		building.layout.set_barricade_bar_visible(enabled)
+		building.layout.set_door_health_bar_visible(enabled)
 	var last_stand := get_node_or_null("LastStand")
 	if last_stand != null:
 		last_stand.set_process_bars_visible(enabled)

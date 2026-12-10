@@ -24,14 +24,13 @@ var door_shape: CollisionShape2D
 var door_visual: Polygon2D
 var exterior_art: Node2D
 var exterior_door: ChurchDoorVisual
-var barricade_bar: Node2D
-var barricade_ratio := 0.0
-var _barricade_bar_enabled := true
+var door_health_bar: Node2D
+var door_health_ratio := 0.0
+var _door_health_bar_enabled := true
 var church_cutaway: ChurchCutaway
 var map := RID()
 var region := RID()
 var _fade_interior_with_roof := false
-var _original_door_intact := true
 var _interior_art: Node2D
 var _floor_visual: Polygon2D
 var _entrance_marker: Polygon2D
@@ -139,17 +138,19 @@ func _build_walls(body: StaticBody2D, edge: int, floor: PackedVector2Array) -> v
 	# footprint edge is already clear to close the door behind it.
 	_add_shape(threshold, a, b).position += outward * DOOR_HALF_DEPTH
 	var door := StaticBody2D.new()
-	door.name = "DoorAndBarricades"
+	door.name = "Door"
 	door.collision_mask = 0
 	add_child(door)
 	door_shape = _add_shape(door, a, b)
 	door_shape.position += outward * DOOR_HALF_DEPTH
 	door_shape.disabled = true
-	door_visual = _segment(a, b, Color("58402e"), WALL_WIDTH + 2.0)
+	door_visual = _segment(a, b, Color("69492f"), WALL_WIDTH + 2.0)
 	door_visual.z_index = 4
 	if church_cutaway != null:
 		# Project a narrow band of the original wooden leaves into the cutaway.
 		door_visual.uv = _rectangle(Rect2(4.0, 46.0, 104.0, 21.0))
+		door_visual.texture = ChurchCutaway.DOOR_WOOD
+		door_visual.color = Color.WHITE
 	door_visual.hide()
 
 
@@ -267,14 +268,14 @@ func _create_presentation(body: StaticBody2D) -> void:
 	_entrance_marker.visible = church_cutaway == null
 	if exterior_art != null:
 		_entrance_marker.modulate.a = 0.0
-	barricade_bar = Node2D.new()
-	barricade_bar.name = "BarricadeHealth"
-	barricade_bar.z_index = 6
-	barricade_bar.hide()
-	add_child(barricade_bar)
-	barricade_bar.global_position = to_global(step) + Vector2(0.0, -10.0)
-	barricade_bar.global_rotation = 0.0
-	barricade_bar.draw.connect(_draw_barricade_bar)
+	door_health_bar = Node2D.new()
+	door_health_bar.name = "DoorHealth"
+	door_health_bar.z_index = 6
+	door_health_bar.hide()
+	add_child(door_health_bar)
+	door_health_bar.global_position = to_global(step) + Vector2(0.0, -10.0)
+	door_health_bar.global_rotation = 0.0
+	door_health_bar.draw.connect(_draw_door_health_bar)
 
 
 func sort_exterior(body: StaticBody2D, mission: Node2D) -> void:
@@ -322,7 +323,7 @@ func set_roof_alpha(alpha: float) -> void:
 		_entrance_marker.modulate.a = 1.0 - alpha
 	if _fade_interior_with_roof:
 		_interior_art.modulate.a = 1.0 - alpha
-		if _original_door_intact and exterior_door != null:
+		if exterior_door != null:
 			door_visual.modulate.a = _interior_art.modulate.a
 	if _airborne_effects != null:
 		_airborne_effects.modulate.a = 1.0 - alpha
@@ -352,25 +353,25 @@ func combat_fluid_layer() -> Node2D:
 	return _combat_fluid_decals
 
 
-func set_barricade_health(current: float, maximum: float) -> void:
-	barricade_ratio = clampf(current / maxf(maximum, 0.01), 0.0, 1.0)
-	_refresh_barricade_bar()
+func set_door_health(current: float, maximum: float) -> void:
+	door_health_ratio = clampf(current / maxf(maximum, 0.01), 0.0, 1.0)
+	_refresh_door_health_bar()
 
 
-func set_barricade_bar_visible(enabled: bool) -> void:
-	_barricade_bar_enabled = enabled
-	_refresh_barricade_bar()
+func set_door_health_bar_visible(enabled: bool) -> void:
+	_door_health_bar_enabled = enabled
+	_refresh_door_health_bar()
 
 
-func _refresh_barricade_bar() -> void:
-	barricade_bar.visible = _barricade_bar_enabled and barricade_ratio > 0.0
-	if barricade_bar.visible:
-		barricade_bar.queue_redraw()
+func _refresh_door_health_bar() -> void:
+	door_health_bar.visible = _door_health_bar_enabled and door_health_ratio > 0.0
+	if door_health_bar.visible:
+		door_health_bar.queue_redraw()
 
 
-func _draw_barricade_bar() -> void:
-	barricade_bar.draw_rect(Rect2(-15.0, -2.0, 30.0, 4.0), Color("221c17"))
-	barricade_bar.draw_rect(Rect2(-14.0, -1.0, 28.0 * barricade_ratio, 2.0), Color("d4ac66"))
+func _draw_door_health_bar() -> void:
+	door_health_bar.draw_rect(Rect2(-15.0, -2.0, 30.0, 4.0), Color("221c17"))
+	door_health_bar.draw_rect(Rect2(-14.0, -1.0, 28.0 * door_health_ratio, 2.0), Color("d4ac66"))
 
 
 func _create_navigation(floor: PackedVector2Array) -> void:
@@ -459,21 +460,11 @@ func _body_extent(actor: CharacterBody2D, axis: Vector2) -> float:
 	return (absf(direction.x) * shape.size.x + absf(direction.y) * shape.size.y) * 0.5
 
 
-func set_blocked(blocked: bool, color: Color, original_door_intact: bool) -> void:
+func set_blocked(blocked: bool, intact: bool) -> void:
 	door_shape.disabled = not blocked
 	door_visual.visible = blocked
-	door_visual.color = color
-	if church_cutaway != null:
-		if original_door_intact:
-			door_visual.texture = ChurchCutaway.DOOR_WOOD
-			door_visual.color = Color.WHITE
-		else:
-			door_visual.texture = null
 	if exterior_door != null:
-		exterior_door.update_door(blocked, original_door_intact)
-	if _fade_interior_with_roof and exterior_door != null:
-		_original_door_intact = original_door_intact
-		door_visual.modulate.a = _interior_art.modulate.a if original_door_intact else 1.0
+		exterior_door.update_door(blocked, intact)
 
 
 func _exit_tree() -> void:

@@ -254,7 +254,7 @@ func test_signal() -> void:
 	await frames(2)
 	check(not last.church_posts_active and protectors.all(func(actor): return actor.priest_guard.joined and actor.priest_guard.state == actor.priest_guard.State.ESCORT), "The guards follow the priest while he is still outside the church")
 	check(await until(func(): return priest.interior_building == church, 220), "The priest navigates to the door and physically enters using the existing threshold")
-	check(church.signal_sealed and church.door_closed and church.door_hp == church.rules.barricade_health * 5.0, "First entry seals the entrance at five residential barricades' HP")
+	check(church.signal_sealed and church.door_closed and church.door_hp == 500.0, "First entry seals the entrance at 500 HP")
 	check(not defense.steadfast(recipient) and not last.beacon_lit, "Priest morale stops on entry before the beacon activates")
 	check(last.signal_remaining == 10.0, "Priest activation starts at 10 game seconds")
 	check(last.church_posts_active and defense.alert.level == defense.alert.Level.ORGANIZED_DEFENSE, "The sealed door activates its posts before the alert stage changes")
@@ -287,7 +287,7 @@ func test_signal() -> void:
 	check(await until(func(): return church.door_hp == 0.0, 160), "An ordinary monster assault breaks the fortified church entrance")
 	attacker.queue_free()
 	await frames(2)
-	check(last.beacon_lit and not church.restoration_allowed, "Beacon survives operator loss and the door cannot be rebuilt")
+	check(last.beacon_lit and church.door_hp == 0.0, "Beacon survives operator loss and the door cannot be rebuilt")
 
 
 func test_worker_ai() -> void:

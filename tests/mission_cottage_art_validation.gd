@@ -56,7 +56,7 @@ func _validate() -> void:
 		_check(is_zero_approx(exterior.modulate.a) and is_equal_approx(interior.modulate.a, 1.0),
 			label + " fades the exterior and reveals the interior")
 		layout.set_roof_alpha(1.0)
-		layout.set_blocked(true, Color.WHITE, true)
+		layout.set_blocked(true, true)
 		layouts.append(layout)
 
 	await create_timer(0.45).timeout
@@ -64,7 +64,7 @@ func _validate() -> void:
 		var door := layout.exterior_door
 		_check(is_zero_approx(float(door.get_instance_shader_parameter(&"opening"))),
 			"Closed cottage door finishes its swing")
-		layout.set_blocked(false, Color.WHITE, false)
+		layout.set_blocked(false, false)
 		_check(not door.get_instance_shader_parameter(&"intact")
 			and is_equal_approx(float(door.get_instance_shader_parameter(&"opening")), 1.0),
 			"Broken cottage door clears the opening")

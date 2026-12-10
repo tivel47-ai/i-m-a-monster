@@ -217,7 +217,6 @@ func check_entrances(mission: Node2D, runtime: BUILD) -> void:
 	unit.global_position = building.layout.exterior(building.layout.clearance(unit) + 1.0)
 	building.door_closed = true
 	building.door_hp = 100.0
-	building.reinforcement = 0.0
 	building._crossing = null
 	building.order_assault(unit)
 	building.set_physics_process(false)

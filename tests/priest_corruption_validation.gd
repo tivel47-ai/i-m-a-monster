@@ -502,11 +502,11 @@ func escape_to_assigned_home() -> void:
 			ran = true
 		if response.reaction_state == response.Reaction.SEEKING_SHELTER and not response.has_attacker():
 			returned_home = returned_home or response.home_destination.is_equal_approx(home.shelter_approach())
-		if carrier.interior_building == home and home.reinforcement_hp > 0.0:
+		if carrier.interior_building == home and home.door_hp > home.rules.initial_door_hp:
 			break
 	check(ran and returned_home, "After breaking contact the carrier keeps running to the assigned home entrance")
 	check(carrier.interior_building == home and carrier.interior_building != workshop
-		and home.door_closed and home.reinforcement_hp > 0.0,
+		and home.door_closed and home.door_hp > home.rules.initial_door_hp,
 		"The artisan enters the residence, closes the door and starts reinforcing it")
 	await dispose()
 

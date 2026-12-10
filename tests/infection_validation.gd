@@ -372,9 +372,10 @@ func interiors() -> void:
 	tap_world(walking.global_position)
 	check(walking.has_player_infection() and ability.charges == 0 and not ability.targeting
 		and mission.mission_hud.infection_button.disabled, "Last charge exits targeting and disables the button")
-	check(await shelter(building, walking) and walking.has_player_infection(),
+	var walking_shelter: InteractiveBuilding = mission.shelter_buildings[mission.get_node("VillagePointsOfInterest/Home2")]
+	check(await shelter(walking_shelter, walking) and walking.has_player_infection(),
 		"An outdoor infection follows the same resident into a building")
-	building.request_resident_exit(walking)
+	walking_shelter.request_resident_exit(walking)
 	check(await until(func(): return walking.interior_building == null, 180)
 		and walking.has_player_infection(), "Indoor-to-outdoor transition retains the infection")
 	walking.take_damage(1000.0)
@@ -385,8 +386,8 @@ func interiors() -> void:
 	var outdoor: Node2D = get_nodes_in_group("player_units")[0]
 	outdoor.global_position = Vector2(170, 900)
 	outdoor.set_physics_process(false)
-	building.door_hp = 0.0
-	building.barricade_hp = 25.0
+	building.door_hp = 25.0
+	building.door_closed = true
 	building._refresh_entrance()
 	first.take_damage(1000.0)
 	check(first.has_node("PeasantConversionVisual") and building.monsters.is_empty()
@@ -412,7 +413,7 @@ func interiors() -> void:
 	check(await until(func(): return guard.is_dead(), 360)
 		and ability.recovery_progress == 1, "Interior combat uses existing AI, and a non-converting interior kill counts")
 	check(await until(func(): return building.monsters.is_empty() and inside.can_receive_player_orders(), 480 + CONVERSION_TICKS)
-		and building.barricade_hp == 0.0, "Both zombies destroy the barricade from inside and exit")
+		and building.door_hp == 0.0, "Both zombies destroy the door from inside and exit")
 	check(not inside.follows_horde_order and not inside.has_player_order and mission._command_units().has(inside),
 		"After clearing the exit with no global order, the converted zombie returns to autonomous AI")
 

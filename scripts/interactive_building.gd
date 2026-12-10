@@ -6,7 +6,7 @@ const ARMAMENT_SHELTERS := ["small", "large", "square", "L", "farmhouse", "black
 
 const ARRIVAL := 1.5
 const REPATH_SECONDS := 0.35
-const SIGNAL_DOOR_MULTIPLIER := 5.0
+const SIGNAL_DOOR_HP := 500.0
 const SHELTER_PLACE_SPACING := 24.0
 const SHELTER_DOOR_CLEARANCE := 36.0
 
@@ -19,16 +19,10 @@ var mission: Node2D
 var reserve_shelter_places := false
 var door_hp: float
 var door_closed := false
-var reinforcement := 0.0
-var reinforcement_hp := 0.0
-var barricade_hp := 0.0
 var signal_operator: CharacterBody2D
 var signal_sealed := false
-var signal_door_max_hp := 0.0
-var damage_remaining := 0.0
 var recovery_remaining := 0.0
 var battle_active := false
-var restoration_allowed := false
 var residents: Array[Node2D] = []
 var _shelter_was_blocked := false
 var monsters: Array[Node2D] = []
@@ -71,7 +65,7 @@ func configure(owner_map: Node2D, config: BuildingRules, body: StaticBody2D, hin
 	mission = owner_map
 	reserve_shelter_places = body.is_in_group("simulation_solids")
 	rules = config
-	door_hp = rules.door_health
+	door_hp = rules.initial_door_hp
 	layout = BuildingInterior.new()
 	add_child(layout)
 	if not layout.configure(body, hint):
@@ -121,8 +115,6 @@ func request_shelter(resident: CharacterBody2D) -> bool:
 		return false
 	if not resident.is_available_for_infection() or resident.building_task != null or not monsters.is_empty():
 		return false
-	if door_hp == 0.0 and (reinforcement_hp > 0.0 or barricade_hp > 0.0):
-		return false
 	if not shelter_approach().is_finite() or _entrance_threatened():
 		return false
 	if reserve_shelter_places and not _reserve_shelter_place(resident):
@@ -155,13 +147,8 @@ func seal_entrance() -> bool:
 	if signal_sealed:
 		return false
 	signal_sealed = true
-	signal_door_max_hp = rules.barricade_health * SIGNAL_DOOR_MULTIPLIER
-	door_hp = signal_door_max_hp
+	door_hp = SIGNAL_DOOR_HP
 	door_closed = true
-	restoration_allowed = false
-	reinforcement = 0.0
-	reinforcement_hp = 0.0
-	barricade_hp = 0.0
 	for waiting in shelter_queue:
 		if is_instance_valid(waiting):
 			waiting.building_task = null
@@ -178,7 +165,7 @@ func request_resident_exit(resident: Node2D) -> void:
 	var last_stand: Node = resident.defense.last_stand if is_instance_valid(resident.defense) else null
 	if is_instance_valid(last_stand) and last_stand.keeps_sheltered_priest_inside(resident):
 		return
-	if not battle_active and not restoration_allowed and residents.has(resident) and not departing.has(resident):
+	if not battle_active and recovery_remaining <= 0.0 and residents.has(resident) and not departing.has(resident):
 		departing.append(resident)
 
 func resident_at_rest(resident: Node2D) -> bool:
@@ -270,7 +257,6 @@ func _clear_conversion_pursuit(resident: Node2D) -> void:
 
 func _physics_process(delta: float) -> void:
 	_elapsed += delta
-	damage_remaining = maxf(damage_remaining - delta, 0.0)
 	recovery_remaining = maxf(recovery_remaining - delta, 0.0)
 	_remove_unavailable()
 	_prune_encounters()
@@ -278,14 +264,12 @@ func _physics_process(delta: float) -> void:
 	_choose_crossing()
 	if is_instance_valid(_crossing):
 		_advance_crossing(delta)
-	# The crossing is resolved first so a fully entered body always starts the
-	# battle before a worker can add the first point of barricade HP.
 	_update_attackers(delta)
 	if battle_active:
 		_update_battle(delta)
 	else:
 		_update_residents(delta)
-	if residents.is_empty() and monsters.is_empty() and attackers.is_empty() and shelter_queue.is_empty() and _vacating.is_empty() and damage_remaining <= 0.0:
+	if residents.is_empty() and monsters.is_empty() and attackers.is_empty() and shelter_queue.is_empty() and _vacating.is_empty():
 		set_physics_process(false)
 
 
@@ -366,7 +350,6 @@ func _resolve_battle() -> void:
 				departing.append(zombie)
 	elif monsters.is_empty():
 		battle_active = false
-		restoration_allowed = true
 		recovery_remaining = rules.recovery_seconds
 
 
@@ -401,7 +384,7 @@ func _choose_crossing() -> void:
 			_begin_crossing(nearest, false)
 	elif monsters.is_empty() and not shelter_queue.is_empty():
 		var next_resident := shelter_queue[0]
-		var obstructed := _blocked() and (signal_sealed or door_hp == 0.0)
+		var obstructed := signal_sealed and _blocked()
 		if next_resident == signal_operator:
 			if not next_resident.is_in_collision() and not obstructed:
 				_begin_crossing(next_resident, false)
@@ -617,13 +600,13 @@ func _enter_monster(zombie: CharacterBody2D) -> void:
 
 
 func _blocked() -> bool:
+	if door_hp <= 0.0:
+		return false
 	if signal_sealed:
-		return door_hp > 0.0
-	if door_hp > 0.0:
-		var civilian_crossing := not _cottage_exit_goal.is_finite() and (_crossing_started or _opening_for_crossing) \
-			and is_instance_valid(_crossing) and not _crossing.is_in_group("player_units")
-		return door_closed and not civilian_crossing and _vacating.is_empty()
-	return reinforcement_hp > 0.0 or barricade_hp > 0.0
+		return true
+	var civilian_crossing := not _cottage_exit_goal.is_finite() and (_crossing_started or _opening_for_crossing) \
+		and is_instance_valid(_crossing) and not _crossing.is_in_group("player_units")
+	return door_closed and not civilian_crossing and _vacating.is_empty()
 
 
 func _sort_doorway_actor(actor: CharacterBody2D) -> void:
@@ -649,24 +632,18 @@ func _set_doorway_actor(actor: CharacterBody2D) -> void:
 		actor.z_index = _doorway_actor_z + 1
 
 
+func max_door_hp() -> float:
+	return SIGNAL_DOOR_HP if signal_sealed else rules.initial_door_hp * 2.0
+
+
 func _refresh_entrance() -> void:
-	var color := Color("69492f")
-	if door_hp == 0.0:
-		color = Color("a08858") if reinforcement_hp > 0.0 else Color("88694b")
-	elif reinforcement > 0.0:
-		color = color.lerp(Color("ad9066"), reinforcement)
 	var blocked := _blocked()
-	layout.set_blocked(blocked, color, door_hp > 0.0)
+	layout.set_blocked(blocked, door_hp > 0.0)
 	if blocked and not _shelter_was_blocked:
 		for resident in residents:
 			_arm_sheltered_resident(resident)
 	_shelter_was_blocked = blocked
-	if signal_sealed:
-		layout.set_barricade_health(door_hp, signal_door_max_hp)
-	elif reinforcement_hp > 0.0:
-		layout.set_barricade_health(reinforcement_hp, rules.reinforcement_health)
-	else:
-		layout.set_barricade_health(barricade_hp, rules.barricade_health)
+	layout.set_door_health(door_hp if blocked else 0.0, max_door_hp())
 
 
 func _arm_sheltered_resident(resident: Node2D) -> void:
@@ -796,19 +773,9 @@ func _exterior_combat(zombie: CharacterBody2D) -> bool:
 func _damage_entrance(amount: float) -> void:
 	if amount <= 0.0 or not _blocked():
 		return
-	if door_hp > 0.0:
-		door_hp = maxf(door_hp - amount * (1.0 - reinforcement * rules.reinforced_damage_reduction), 0.0)
-		if door_hp == 0.0 and reinforcement < 1.0:
-			reinforcement = 0.0
-			reinforcement_hp = 0.0
-	elif reinforcement_hp > 0.0:
-		reinforcement_hp = maxf(reinforcement_hp - amount, 0.0)
-	else:
-		barricade_hp = maxf(barricade_hp - amount, 0.0)
-	if door_hp == 0.0 and reinforcement_hp == 0.0 and barricade_hp == 0.0:
-		# Survivors can rebuild even if the attackers are driven off outdoors.
-		restoration_allowed = not signal_sealed
-	damage_remaining = rules.damage_cooldown
+	door_hp = maxf(door_hp - amount, 0.0)
+	if door_hp == 0.0:
+		door_closed = false
 	_refresh_entrance()
 	if _elapsed >= _next_noise:
 		_next_noise = _elapsed + 0.8
@@ -829,13 +796,7 @@ func _entrance_threatened() -> bool:
 
 
 func _update_residents(delta: float) -> void:
-	var reinforcing := not signal_sealed and door_hp > 0.0 and door_closed and reinforcement < 1.0
-	var rebuilding := (
-		restoration_allowed and door_hp == 0.0 and reinforcement_hp == 0.0
-		and barricade_hp < rules.barricade_health and damage_remaining <= 0.0 and _vacating.is_empty()
-		and (barricade_hp == 0.0 or not _entrance_threatened())
-	)
-	var working := recovery_remaining <= 0.0 and (reinforcing or rebuilding)
+	var working := recovery_remaining <= 0.0 and not signal_sealed and _blocked() and door_hp < max_door_hp()
 	_assign_workers(working)
 	var at_work := 0
 	for i in workers.size():
@@ -867,26 +828,8 @@ func _update_residents(delta: float) -> void:
 	if at_work == 0:
 		return
 	var efficiency := 1.0 + (rules.second_worker_efficiency if at_work == 2 else 0.0)
-	if reinforcing:
-		var intensity := 0
-		for zombie in attackers:
-			if _elapsed < float(attackers[zombie].next_hit):
-				intensity += 1
-		var slowdown := minf(intensity * rules.slowdown_per_attacker, rules.maximum_slowdown)
-		reinforcement = minf(reinforcement + delta * (1.0 - slowdown) / rules.reinforcement_seconds, 1.0)
-		reinforcement_hp = reinforcement * rules.reinforcement_health
-		_refresh_entrance()
-	elif rebuilding and rules.build_per_second > 0.0:
-		if barricade_hp == 0.0 and is_instance_valid(_crossing):
-			if _crossing_started:
-				var displaced := layout.depth(_crossing) < layout.clearance(_crossing) + rules.crossing_clearance
-				if _crossing_out or not _displace_outside(_crossing):
-					return
-				if displaced and attackers.has(_crossing):
-					attackers[_crossing].next_hit = _elapsed + rules.crossing_attack_delay
-			_end_crossing()
-		barricade_hp = minf(barricade_hp + delta * rules.build_per_second * efficiency, rules.barricade_health)
-		_refresh_entrance()
+	door_hp = minf(door_hp + delta * rules.build_per_second * efficiency, max_door_hp())
+	_refresh_entrance()
 
 
 func _assign_workers(working: bool) -> void:

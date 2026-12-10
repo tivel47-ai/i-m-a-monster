@@ -330,6 +330,8 @@ func _check_indoor_work(capture: bool) -> void:
 	workshop.residents.append(watcher)
 	choose_weapon(worker, &"torch")
 	choose_weapon(watcher, &"hunting_bow")
+	workshop.door_closed = false
+	workshop._refresh_entrance()
 	workshop.door_closed = true
 	workshop._refresh_entrance()
 	var torch: EQUIPMENT = worker._civilian_visual._equipment
@@ -350,16 +352,16 @@ func _check_indoor_work(capture: bool) -> void:
 	workshop.residents.erase(watcher)
 	watcher.queue_free()
 	workshop.recovery_remaining = 0.0
-	workshop.reinforcement = 0.0
+	workshop.door_hp = workshop.rules.initial_door_hp
 	workshop.workers[0] = worker
 	workshop._update_residents(0.05)
-	check(not torch.visible and worker.escort.armed and workshop.reinforcement > 0.0,
-		"Actual indoor reinforcement hides the torch for the worker")
+	check(not torch.visible and worker.escort.armed and workshop.door_hp > workshop.rules.initial_door_hp,
+		"Actual door repair hides the torch for the worker")
 	if capture:
 		workshop.set_physics_process(true)
 		await _save_frame("mission-01-civilian-equipment-work")
 		workshop.set_physics_process(false)
-	workshop.reinforcement = 1.0
+	workshop.door_hp = workshop.max_door_hp()
 	workshop.residents.erase(worker)
 	worker.interior_building = null
 	worker.building_task = null

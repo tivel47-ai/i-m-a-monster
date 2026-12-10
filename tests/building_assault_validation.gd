@@ -78,6 +78,10 @@ func select_assault(zombie: Node2D, building: InteractiveBuilding) -> void:
 
 
 func run() -> void:
+	if "--door-health-only" in OS.get_cmdline_user_args():
+		await smithy_door_health()
+		await finish()
+		return
 	if "--converted-target-only" in OS.get_cmdline_user_args():
 		await converted_target_during_assault()
 		await finish()
@@ -99,10 +103,10 @@ func run() -> void:
 	await ordinary_warning()
 	await clear_and_convert()
 	await simultaneous_assaults()
-	await defend_and_rebuild()
+	await defend_after_breach()
 	await outdoor_defense()
 	await civilian_contact_defense()
-	await repair_without_breach()
+	await smithy_door_health()
 	await crowded_assault()
 	await converted_target_during_assault()
 	await finish()
@@ -173,7 +177,7 @@ func geometry_and_noise() -> void:
 	guard.global_position = church.layout.exterior(40.0, -12.0)
 	priest.global_position = church.layout.exterior(62.0, 25.0)
 	check(church.request_shelter(guard) and church.request_shelter(priest), "Guard and priest can enter through an authored building entrance")
-	check(await until(func(): return church.workers.has(guard) and church.workers.has(priest) and church.reinforcement > 0.03, 280),
+	check(await until(func(): return church.workers.has(guard) and church.workers.has(priest) and church.door_hp > church.rules.initial_door_hp, 280),
 		"Repair assignments accept guards and priests with the same rules")
 
 
@@ -225,7 +229,7 @@ func mission_shelter_placement() -> void:
 
 
 func _shelter_settled(building: InteractiveBuilding) -> bool:
-	if building.residents.size() != 3 or building.reinforcement < 1.0:
+	if building.residents.size() != 3 or building.door_hp < building.max_door_hp():
 		return false
 	for resident in building.residents:
 		var place: Vector2 = building._rest.get(resident, Vector2.INF)
@@ -282,7 +286,7 @@ func cottage_doorways() -> void:
 			mission.get_world_2d().navigation_map, zombie.global_position + away * 42.0)
 		zombie.get_node("AggroArea").monitoring = false
 		zombie.issue_player_building_order(house)
-		check(await until(func(): return house.door_hp < house.rules.door_health, 600)
+		check(await until(func(): return house.door_hp < house.rules.initial_door_hp, 600)
 			and absf(house._lateral(zombie.global_position)) < 3.0
 			and house.layout.depth(zombie) > 0.0,
 			label + " routes an attacker from behind the house to the center of the door")
@@ -331,10 +335,11 @@ func clear_and_convert() -> void:
 	resident.threat_reaction.seeking_home = true
 	check(await until(func(): return resident.interior_building == house, 210), "Existing shelter reaction physically enters the assigned house")
 	check(house.door_closed and not house.layout.door_shape.disabled, "Shelter closes a solid original door")
-	var reinforcement_at_entry := house.reinforcement
+	var hp_at_entry := house.door_hp
 	await frames(120)
-	check(house.reinforcement > reinforcement_at_entry and house.reinforcement < 1.0, "Original reinforcement increases gradually")
+	check(house.door_hp > hp_at_entry and house.door_hp < house.max_door_hp(), "Door work increases current HP gradually")
 	var fighter := spawn(house.layout.exterior(72.0, -36.0))
+	fighter.attack_damage = 45.0
 	var reserve := spawn(house.layout.exterior(75.0, 35.0))
 	var other_unit := spawn(other.layout.exterior(65.0))
 	await frames(3)
@@ -345,28 +350,26 @@ func clear_and_convert() -> void:
 	select_assault(fighter, house)
 	check(fighter.building_task == house and not mission.choosing_building, "Orders button and a map click select an explicit assault")
 	var before_pause := fighter.global_position
+	var hp_before_pause := house.door_hp
 	paused = true
 	await frames(20)
-	check(fighter.global_position == before_pause and house.door_hp == house.rules.door_health, "Tactical pause freezes assault movement and structure damage")
+	check(fighter.global_position == before_pause and house.door_hp == hp_before_pause, "Tactical pause freezes assault movement and structure damage")
 	paused = false
 	other_unit.issue_player_building_order(other)
 	check(other.attackers.has(other_unit) and house.attackers.has(fighter), "Different houses have independent attack orders")
 	other_unit.issue_player_area_hold_order()
 	check(not other.attackers.has(other_unit) and house.attackers.has(fighter), "Redirecting an approaching unit only cancels its assignment")
-	check(await until(func(): return house.door_hp < house.rules.door_health, 240), "Assault approaches and damages the original door")
-	house.rules.maximum_slowdown = 0.1
-	var reinforced: float = house.reinforcement
-	await frames(15)
-	var gain: float = house.reinforcement - reinforced
-	check(is_equal_approx(gain, 0.25 * 0.9 / house.rules.reinforcement_seconds), "A hit slows construction up to the configured cap")
-	var damage: float = house.door_hp
+	check(await until(func(): return float(house.attackers[fighter].next_hit) > house._elapsed, 240),
+		"Assault approaches and strikes the closed door")
+	var hp_after_hit := house.door_hp
 	fighter.issue_player_move_order(house.layout.exterior(75.0))
 	await frames(25)
-	check(house.door_hp == damage and fighter.building_task == null, "Redirect during damage preserves door HP")
+	check(house.door_hp > hp_after_hit and fighter.building_task == null,
+		"Redirect cancels the assault while residents keep repairing")
 	fighter.infection_chance = 1.0
 	fighter.issue_player_building_order(house)
-	check(await until(func(): return fighter.interior_building == house, 650), "Zombie physically enters after breaching an unfinished door")
-	check(house.door_hp == 0.0 and house.reinforcement_hp == 0.0, "Incomplete reinforcement collapses with the original door")
+	check(await until(func(): return fighter.interior_building == house, 650), "Zombie physically enters after breaking a damaged door")
+	check(house.door_hp == 0.0 and house.layout.door_shape.disabled, "Zero HP clears the doorway")
 	fighter.issue_player_area_hold_order()
 	fighter.set_selected(true)
 	check(not fighter.is_selected and not fighter.can_receive_player_orders() and house.monsters.has(fighter), "Interior unit rejects selection and player orders")
@@ -406,8 +409,8 @@ func simultaneous_assaults() -> void:
 		"Two buildings can shelter residents independently")
 	var north_first := spawn(north.layout.exterior(50.0))
 	var south_first := spawn(south.layout.exterior(50.0))
-	north_first.attack_damage = 110.0
-	south_first.attack_damage = 110.0
+	north_first.attack_damage = north.max_door_hp()
+	south_first.attack_damage = south.max_door_hp()
 	north_first.issue_player_building_order(north)
 	south_first.issue_player_building_order(south)
 	check(await until(func(): return north.battle_active and south.battle_active, 200),
@@ -430,7 +433,7 @@ func simultaneous_assaults() -> void:
 		"Reinforcements join one encounter, with per-unit cancellation outside")
 
 
-func defend_and_rebuild() -> void:
+func defend_after_breach() -> void:
 	await setup(TEST_MAP)
 	var house := test_building("HouseNE")
 	var defender: Node2D = mission.villagers[1]
@@ -439,13 +442,13 @@ func defend_and_rebuild() -> void:
 	helper.global_position = house.layout.exterior(60.0, 30.0)
 	check(house.request_shelter(defender) and house.request_shelter(helper), "Two residents can request the same shelter")
 	check(await until(func(): return house.residents.size() == 2, 280), "Second resident passes through the original door without overlapping the first")
-	check(await until(func(): return house.reinforcement == 1.0, 850), "Workers finish the original reinforcement")
+	check(await until(func(): return house.door_hp == house.max_door_hp(), 850), "Workers reach full door HP")
 	var first := spawn(house.layout.exterior(54.0))
-	first.attack_damage = 150.0
+	first.attack_damage = house.max_door_hp()
 	first.current_health = 5.0
 	first.issue_player_building_order(house)
 	check(await until(func(): return house.door_hp == 0.0, 170), "Strong strike destroys the original door")
-	check(house.reinforcement_hp > 0.0 and not house.layout.door_shape.disabled, "Completed reinforcement remains a solid obstacle")
+	check(house.layout.door_shape.disabled, "A fully repaired door opens at zero HP")
 	var incoming := spawn(house.layout.exterior(115.0, 35.0))
 	incoming.move_speed = 2.0
 	incoming.issue_player_building_order(house)
@@ -460,70 +463,9 @@ func defend_and_rebuild() -> void:
 	check(defender.current_health == defender_hp and helper.current_health == helper_hp, "No healing during the post-combat pause")
 	check(await until(func(): return house.recovery_remaining == 0.0, 330), "Post-combat pause expires")
 	await frames(20)
-	if defender.current_health <= defender_hp or helper.current_health <= helper_hp:
-		print("Healing diagnostic: ", defender_hp, " -> ", defender.current_health, "; ", helper_hp, " -> ", helper.current_health, " workers ", house.workers, " active ", house.battle_active, " damage ", house.damage_remaining)
 	check(defender.current_health > defender_hp and helper.current_health > helper_hp, "Survivors recover actual HP")
-	check(house.damage_remaining > 0.0 and house.barricade_hp == 0.0 and house.layout.door_shape.disabled,
-		"Damage cooldown runs in parallel while the entrance stays open")
-	check(await until(func(): return house.barricade_hp > 0.0, 490), "Survivors build from zero when eligible")
-	check(house.barricade_hp < 1.0 and not house.layout.door_shape.disabled, "First positive HP immediately blocks passage")
-	await until(func(): return (house.workers[0] != null and house.workers[1] != null and
-		house.workers[0].global_position.distance_to(house.layout.to_global(house.layout.repair_points[0])) <= house.ARRIVAL and
-		house.workers[1].global_position.distance_to(house.layout.to_global(house.layout.repair_points[1])) <= house.ARRIVAL), 150)
-	var work_hp := house.barricade_hp
-	await frames(60)
-	if house.barricade_hp - work_hp <= house.rules.build_per_second:
-		print("Repair diagnostic: ", work_hp, " -> ", house.barricade_hp, " workers ", house.workers, " positions ",
-			house.layout.to_local(defender.global_position), " ", house.layout.to_local(helper.global_position), " goals ", house.layout.repair_points)
-	check(house.workers.has(defender) and house.workers.has(helper) and house.barricade_hp - work_hp > house.rules.build_per_second,
-		"Both assigned workers contribute with diminishing efficiency")
-	check(house.barricade_hp - work_hp < 2.0 * house.rules.build_per_second, "The second repair worker contributes less than the first")
-	check(await until(func(): return house.barricade_hp == house.rules.barricade_health, 650), "Temporary barricade reaches configured HP")
-	incoming.attack_damage = 5.0
-	incoming.move_speed = 100.0
-	defender.current_health = 60.0
-	var hit := await until(func(): return house.barricade_hp < house.rules.barricade_health, 200)
-	if not hit:
-		print("Hit diagnostic: ", house.layout.to_local(incoming.global_position), " door ", house.layout.entrance,
-			" depth ", house.layout.depth(incoming), " crossing ", house._crossing, " orders ", house.attackers, " path ", house._paths)
-	check(hit, "Zombie hits reduce temporary barricade HP")
-	check(house.layout.barricade_bar.visible and house.layout.barricade_ratio < 1.0,
-		"Damage reduces the temporary barricade bar fill")
-	var exterior_hp: float = defender.current_health
-	await frames(45)
-	check(defender.current_health > exterior_hp and not house.battle_active, "A non-repairing resident heals during exterior damage")
-	incoming.issue_player_area_hold_order()
-	var damaged_barricade := house.barricade_hp
-	await frames(45)
-	check(house.barricade_hp == damaged_barricade and house.damage_remaining > 0.0, "Cancellation leaves temporary barricade damage and repair delay intact")
-	incoming.current_health = 5.0
-	incoming.attack_damage = 150.0
-	incoming.issue_player_building_order(house)
-	check(await until(func(): return house.battle_active, 180), "A later wave destroys the temporary barricade and reopens the battle")
-	check(house.barricade_hp == 0.0 and house.door_hp == 0.0 and house.layout.door_shape.disabled,
-		"Zero HP reopens the doorway and never restores the original door")
-	check(await until(func(): return incoming.is_dead, 300), "Second defense uses the same physical combat")
-	await frames(3)
-	check(house.recovery_remaining > 4.5, "Second defense restarts the full recovery pause")
-
-	# Let workers reach their stations, then enable building on the exact
-	# crossing frame to exercise the collision resolution deterministically.
-	var speed := house.rules.build_per_second
-	house.rules.build_per_second = 0.0
-	await until(func(): return house.damage_remaining == 0.0, 640)
-	await frames(150)
-	var crossing := spawn(house.layout.exterior(37.0))
-	crossing.issue_player_building_order(house)
-	check(await until(func(): return house._crossing_started and absf(house.layout.depth(crossing)) < 5.0, 150),
-		"Zombie can partially cross an open doorway")
-	house.rules.build_per_second = speed
-	await frames(1)
-	check(house.barricade_hp > 0.0 and not house.layout.door_shape.disabled
-		and house.layout.depth(crossing) >= house.layout.clearance(crossing),
-		"First HP clears the intersecting body to the exterior before enabling collision")
-	check(crossing.current_health == crossing.max_health and house.attackers.has(crossing)
-		and float(house.attackers[crossing].next_hit) > house._elapsed,
-		"Displacement preserves HP and the assault order and applies the short attack delay")
+	check(house.door_hp == 0.0 and house.layout.door_shape.disabled and house.workers == [null, null],
+		"Survivors leave the breached doorway open after the battle")
 
 
 func setup_mission_cottage() -> InteractiveBuilding:
@@ -554,7 +496,8 @@ func outdoor_defense() -> void:
 	var attacker := spawn(house.layout.exterior(52.0))
 	attacker.attack_damage = 2.0
 	attacker.issue_player_building_order(house)
-	check(await until(func(): return house.door_hp < house.rules.door_health, 150), "Outdoor defender can see an attacker at a closed door")
+	check(await until(func(): return float(house.attackers[attacker].next_hit) > house._elapsed, 150),
+		"Outdoor defender can see an attacker at a closed door")
 	guard.guard_ai.territory_margin = 10000.0
 	guard.threat_detection.detection_enabled = true
 	guard.autonomous_movement_enabled = true
@@ -573,48 +516,86 @@ func civilian_contact_defense() -> void:
 	var attacker := spawn(house.layout.exterior(58.0))
 	attacker.attack_damage = 1.0
 	attacker.issue_player_building_order(house)
-	await until(func(): return house.door_hp < house.rules.door_health, 150)
+	await until(func(): return float(house.attackers[attacker].next_hit) > house._elapsed, 150)
 	var passerby: Node2D = mission.villagers[1]
-	passerby.global_position = attacker.global_position + Vector2(16.0, 0.0)
-	check(await until(func(): return attacker.current_health < attacker.max_health, 160),
+	passerby.global_position = house.layout.exterior(house.layout.depth(attacker) - 4.0, 12.0)
+	check(await until(func(): return attacker.current_health < attacker.max_health, 210),
 		"A civilian caught in direct contact can strike back during an outdoor assault")
 
 
-func repair_without_breach() -> void:
-	var house := await setup_mission_cottage()
-	var resident: Node2D = mission.villagers[0]
-	resident.global_position = house.layout.exterior(46.0)
-	house.rules.damage_cooldown = 1.0
-	house.request_shelter(resident)
-	check(await until(func(): return house.reinforcement > 0.01, 190) and not house.layout.barricade_bar.visible,
-		"Initial reinforcement progresses with its bar hidden by default")
+func smithy_door_health() -> void:
+	await setup(SIMULATION_MAP)
+	var house := mission.get_node("NavigationRegion2D/Buildings/Workshops/Blacksmith/InteractiveBuilding") as InteractiveBuilding
+	var bar := house.layout.door_health_bar
+	check(house.door_hp == 75.0 and house.max_door_hp() == 150.0 and not house.layout.door_shape.disabled,
+		"The blacksmith starts closed at 75 of 150 HP")
 	mission.set_developer_process_bars(true)
-	check(not house.layout.barricade_bar.visible, "The bar cannot be enabled outside developer mode")
+	check(not bar.visible, "The bar stays hidden outside developer mode")
 	mission.set_developer_mode(true)
-	var bars_toggle: CheckButton = mission.mission_hud.developer_process_bars_toggle
-	check(not bars_toggle.button_pressed and not house.layout.barricade_bar.visible,
-		"Developer mode starts with the process bars hidden")
-	bars_toggle.button_pressed = true
-	check(house.layout.barricade_bar.visible and house.layout.barricade_ratio > 0.0,
-		"The developer toggle immediately reveals ongoing reinforcement")
-	bars_toggle.button_pressed = false
-	check(not house.layout.barricade_bar.visible, "The developer toggle immediately hides the reinforcement bar")
-	bars_toggle.button_pressed = true
+	var toggle: CheckButton = mission.mission_hud.developer_process_bars_toggle
+	check(not toggle.button_pressed and not bar.visible, "Developer mode starts with process bars hidden")
+	toggle.button_pressed = true
+	check(bar.visible and is_equal_approx(house.layout.door_health_ratio, 0.5), "The toggle shows initial door HP")
+	toggle.button_pressed = false
+	check(not bar.visible, "The toggle immediately hides the door bar")
+	toggle.button_pressed = true
+
+	var first: Node2D = mission.villagers[0]
+	var second: Node2D = mission.villagers[1]
+	first.global_position = house.layout.exterior(46.0)
+	second.global_position = house.layout.exterior(63.0, 30.0)
+	first.attack_damage = 0.0
+	second.attack_damage = 0.0
+	check(house.request_shelter(first), "A resident takes shelter in the blacksmith")
+	var started := await until(func(): return house.door_hp > 75.0, 200)
+	check(started and house.workers.has(first), "The resident starts adding HP after closing the door")
+	if not started:
+		return
+	var before_work := house.door_hp
+	await frames(30)
+	check(is_equal_approx(house.door_hp - before_work, 5.0), "One resident repairs 10 HP per second")
+	check(house.request_shelter(second), "A second resident can enter while preserving door HP")
+	var both_assigned := await until(func(): return house.workers.has(first) and house.workers.has(second), 300)
+	check(both_assigned, "Both residents receive a work position")
+	if not both_assigned:
+		return
+	# Stage both workers to measure the combined repair rate independently of approach time.
+	for i in house.workers.size():
+		house.workers[i].global_position = house.layout.to_global(house.layout.repair_points[i])
+	before_work = house.door_hp
+	await frames(30)
+	check(is_equal_approx(house.door_hp - before_work, 8.0), "The second resident adds 6 HP per second")
+	check(await until(func(): return house.door_hp == 150.0, 500), "Repair caps the door at 150 HP")
+
 	var attacker := spawn(house.layout.exterior(61.0))
-	attacker.attack_damage = 160.0
+	attacker.attack_damage = 40.0
+	attacker.attack_interval = 2.0
 	attacker.issue_player_building_order(house)
-	check(await until(func(): return house.door_hp == 0.0, 150), "An outdoor attacker destroys the original entrance")
+	var hit := await until(func(): return house.door_hp < 150.0, 170)
+	check(hit and house.door_hp >= 110.0 and house.door_hp < 111.0
+		and bar.visible and is_equal_approx(house.layout.door_health_ratio, house.door_hp / 150.0)
+		and not house.layout.door_shape.disabled
+		and house.layout.exterior_door.get_instance_shader_parameter(&"intact") != false,
+		"The first hit reduces the same HP bar by 40 and leaves the door intact")
+	if not hit:
+		return
+	var hp_after_hit := house.door_hp
+	await frames(60)
+	check(house.attackers.has(attacker) and house.door_hp > hp_after_hit
+		and is_equal_approx(house.layout.door_health_ratio, house.door_hp / 150.0),
+		"Residents repair the door between hits during the same assault")
+
+	attacker.attack_damage = 150.0
+	check(await until(func(): return house.door_hp == 0.0, 150)
+		and not house.door_closed and house.layout.door_shape.disabled and not bar.visible
+		and not bool(house.layout.exterior_door.get_instance_shader_parameter(&"intact")),
+		"Zero HP removes the blocking shape, door panel, and bar together")
 	attacker.issue_player_move_order(house.layout.exterior(80.0, 25.0))
-	check(not house.battle_active and not house.layout.barricade_bar.visible and house.barricade_hp == 0.0,
-		"The ruined entrance has zero HP and no bar while awaiting repairs")
-	check(await until(func(): return house.barricade_hp > 0.0, 240),
-		"A survivor rebuilds after an aborted breach with no interior battle")
-	check(house.layout.barricade_bar.visible
-		and is_equal_approx(house.layout.barricade_ratio, house.barricade_hp / house.rules.barricade_health),
-		"Temporary barricade fill directly reflects its current HP")
+	await frames(660)
+	check(house.door_hp == 0.0 and house.layout.door_shape.disabled and house.workers == [null, null],
+		"Residents do not rebuild a breached door after the assault ends")
 	mission.set_developer_mode(false)
-	check(not bars_toggle.button_pressed and not house.layout.barricade_bar.visible and house.barricade_hp > 0.0,
-		"Leaving developer mode clears the toggle and hides the bar while preserving barricade HP")
+	check(not toggle.button_pressed and not bar.visible, "Leaving developer mode clears the toggle")
 
 
 func crowded_assault() -> void:
@@ -629,6 +610,7 @@ func crowded_assault() -> void:
 	var wave: Array[Node2D] = []
 	for side in [0.0, 24.0, 48.0, 72.0]:
 		var zombie := spawn(house.layout.exterior(62.0, side))
+		zombie.attack_damage = 45.0
 		wave.append(zombie)
 		zombie.issue_player_building_order(house)
 	var entered := await until(func(): return house.monsters.size() == wave.size(), 520)
@@ -659,6 +641,7 @@ func converted_target_during_assault() -> void:
 		return
 
 	var fighter := spawn(house.layout.exterior(62.0))
+	fighter.attack_damage = 45.0
 	fighter.issue_player_building_order(house)
 	var made_contact := await until(func(): return resident.is_encounter_owner(fighter), 600)
 	check(made_contact and fighter.interior_building == house, "A zombie breaches the door and engages the peasant inside")
