@@ -710,8 +710,10 @@ func test_construction_timeout() -> void:
 	check(await until(func(): return last.assignments.has(first), 150), "The first free defender takes a construction assignment through their normal AI")
 	if not last.assignments.has(first): return
 	check(last.assignments[first].section.side == west.side, "The small garrison prioritizes the sections beside its posts")
-	var first_remote_work := await until(func(): return last.sections.any(func(section): return section.side != west.side and section.hp > 0.0), 650)
-	check(first_remote_work and last.sections.all(func(section): return section.side != west.side or not section.needs_work()), "The small garrison completes nearby sections before building beyond its flank")
+	# Allow the longer tactical routes while keeping the same check on build order.
+	var first_remote_work := await until(func(): return last.sections.any(func(section): return section.side != west.side and section.hp > 0.0), 750)
+	check(first_remote_work and last.sections.all(func(section): return section.side != west.side or not section.needs_work()),
+		"The small garrison completes nearby sections before building beyond its flank (remote work started: %s)" % first_remote_work)
 	check(await until(func(): return last.sections.all(func(section): return section.hp == section.max_hp), 1200), "Two defenders reach and finish every remaining section across the perimeter")
 	check(await until(func(): return last._posts_redistributed, 90), "Completing the line triggers redistribution through the normal clock")
 	var first_post: Vector2 = formation.places.get(first.get_instance_id(), Vector2.INF)

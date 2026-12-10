@@ -477,7 +477,7 @@ func _advance_crossing(delta: float) -> void:
 		return
 	if zombie and not _crossing_out and _exterior_combat(actor):
 		return
-	var speed: float = actor.movement_speed() if zombie else actor.threat_reaction.fleeing_speed
+	var speed: float = actor.combat_movement_speed() if zombie else actor.threat_reaction.fleeing_speed
 	if not _crossing_started:
 		if not zombie and (battle_active or (actor.is_in_collision() if actor == signal_operator else _entrance_threatened())):
 			_end_crossing()
@@ -700,8 +700,9 @@ func _update_attackers(delta: float) -> void:
 			var alignment := ARRIVAL if _cottage_entrance else 5.0
 			var staged: bool = absf(_lateral(zombie.global_position) - side) < alignment \
 				and depth <= BuildingInterior.EXTERIOR_OFFSET + 2.0 and (not _cottage_entrance or depth >= 0.0)
-			if staged or _walk(zombie, shelter_approach(side), zombie.movement_speed(), delta, false, 2.0):
-				_step(zombie, point, zombie.movement_speed(), delta, true)
+			var speed: float = zombie.combat_movement_speed()
+			if staged or _walk(zombie, shelter_approach(side), speed, delta, false, 2.0):
+				_step(zombie, point, speed, delta, true)
 			if _cottage_entrance and not is_instance_valid(_crossing):
 				_sort_doorway_actor(zombie)
 			if _elapsed >= float(order.next_hit) and zombie.global_position.distance_to(point) <= 6.0:
@@ -714,7 +715,7 @@ func _update_attackers(delta: float) -> void:
 			var point := _waiting_point(zombie, waiting)
 			if point.is_finite():
 				waiting.append(point)
-				_walk(zombie, point, zombie.movement_speed(), delta, false)
+				_walk(zombie, point, zombie.combat_movement_speed(), delta, false)
 			else:
 				zombie.velocity = Vector2.ZERO
 
@@ -987,7 +988,7 @@ func _make_room_for_entry(zombie: CharacterBody2D, delta: float) -> bool:
 		return false
 	var previous: Vector2 = _foyer_positions.get(zombie, Vector2.INF)
 	if previous.is_finite() and not _stalled(zombie):
-		_walk(zombie, previous, zombie.movement_speed(), delta, true)
+		_walk(zombie, previous, zombie.combat_movement_speed(), delta, true)
 		return true
 	_foyer_positions.erase(zombie)
 	if not _crossing_started or not is_instance_valid(_crossing) or layout.depth(zombie) < -27.0 or layout.depth(_crossing) > 8.0:
@@ -1014,7 +1015,7 @@ func _make_room_for_entry(zombie: CharacterBody2D, delta: float) -> bool:
 	if not best.is_finite():
 		return false
 	_foyer_positions[zombie] = best
-	_walk(zombie, best, zombie.movement_speed(), delta, true)
+	_walk(zombie, best, zombie.combat_movement_speed(), delta, true)
 	return true
 
 
@@ -1038,7 +1039,7 @@ func _shift_melee_contact(zombie: CharacterBody2D, target: Node2D, delta: float)
 			best = point
 			clearance = candidate
 	if best != zombie.global_position:
-		_step(zombie, best, zombie.movement_speed(), delta)
+		_step(zombie, best, zombie.combat_movement_speed(), delta)
 
 
 func _distance_from_blocked_allies(point: Vector2, allies: Array[Node2D]) -> float:
@@ -1051,7 +1052,7 @@ func _distance_from_blocked_allies(point: Vector2, allies: Array[Node2D]) -> flo
 func _advance_to_melee(actor: CharacterBody2D, target: Node2D, delta: float) -> bool:
 	var zombie := actor.is_in_group("player_units")
 	var reach: float = actor.INFECTION_DISTANCE if zombie else actor.melee_reach()
-	var speed: float = actor.movement_speed() if zombie else actor.tactical_move_speed(actor.move_speed)
+	var speed: float = actor.combat_movement_speed() if zombie else actor.tactical_move_speed(actor.move_speed)
 	var previous: Vector2 = _melee_positions.get(actor, Vector2.INF)
 	var stalled := _stalled(actor)
 	if previous.is_finite() and _melee_position_clear(actor, target, previous, reach - 0.5) and not stalled:

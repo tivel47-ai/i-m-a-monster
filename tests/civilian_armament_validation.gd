@@ -343,6 +343,9 @@ func shooting() -> void:
 		projectile = null
 		check(unit.try_fire_defense_bolt(target) and is_instance_valid(projectile)
 			and projectile.weapon == id and projectile.direction.is_equal_approx(Vector2.RIGHT), "Accurate shot is physical: " + str(id))
+		var expected_interval := 2.0 if id == &"sling" else 2.2 / 0.9
+		check(is_equal_approx(unit.ranged_ready_at - unit.defense.elapsed, expected_interval),
+			"Shot starts the longer cooldown: " + str(id))
 		if is_instance_valid(projectile):
 			var point := projectile.global_position
 			paused = true
@@ -356,7 +359,7 @@ func shooting() -> void:
 		check(target.engage_defender(unit), "A ranged civilian can be forced into melee")
 		health = target.current_health
 		unit._on_encounter_attack_timer_timeout()
-		check(target.current_health == health and unit.attack_damage == 8.0 and unit.attack_interval == 1.4,
+		check(target.current_health == health and unit.attack_damage == 8.0 and is_equal_approx(unit.attack_interval, 1.4 / 0.9),
 			"Ranged cooldown gates melee fallback, which keeps the unarmed profile")
 		unit.leave_encounter(target)
 		target.global_position = ARENA + Vector2(95, 0)

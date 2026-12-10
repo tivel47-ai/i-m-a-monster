@@ -416,7 +416,12 @@ func halt(preserve_goal: bool = false) -> void:
 	if not preserve_goal: movement_goal = Vector2.INF
 
 func movement_speed() -> float:
+	var squad: Node = actor.reinforcement_squad
+	if is_instance_valid(squad) and squad.mode == squad.Mode.MARCH:
+		return actor.base_tactical_move_speed(tactical_speed)
 	var speed := tactical_speed
+	if state == State.RETREAT:
+		speed = actor.running_move_speed(actor.base_tactical_move_speed(tactical_speed))
 	for follower in followers:
 		if is_instance_valid(follower) and follower.mode != follower.Mode.FLEEING:
 			speed = minf(speed, follower.movement_speed * escort_speed_factor)

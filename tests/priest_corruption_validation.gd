@@ -526,7 +526,7 @@ func moving_carrier_melee() -> void:
 	var damage_times: Array[int] = []
 	var last_health: float = carrier.current_health
 	var advanced_at_each_hit := true
-	for frame in 210:
+	for frame in 240:
 		await physics_frame
 		var previous_position := carrier.global_position
 		carrier.velocity = Vector2.RIGHT * carrier.threat_reaction.fleeing_speed

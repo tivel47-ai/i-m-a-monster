@@ -113,6 +113,8 @@ static func passive_bonuses(saved_build: Dictionary, form: String) -> Dictionary
 static func apply_form(zombie: Node, id: String, unit_balance_v03 := false) -> void:
 	zombie.zombie_form = id
 	zombie.is_brute = id == PROGRESSION.BRUTE
+	zombie.combat_speed_factor = BALANCE.COMBAT_SPEED_FACTOR if unit_balance_v03 else 1.0
+	zombie.run_speed_factor = BALANCE.RUN_SPEED_FACTOR if unit_balance_v03 else 1.0
 	if unit_balance_v03:
 		var profile: Dictionary = BALANCE.ZOMBIES[id]
 		zombie.max_health = profile.health

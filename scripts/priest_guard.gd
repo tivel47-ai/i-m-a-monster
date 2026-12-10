@@ -27,6 +27,7 @@ var escort_heading: Vector2 = Vector2.UP
 func _ready() -> void:
 	add_to_group(&"priest_personal_guards")
 	tactical_speed = actor.tactical_move_speed(tactical_speed)
+	exposure_pursuit_speed = actor.running_move_speed(exposure_pursuit_speed)
 	if patrol_points.is_empty():
 		var map := get_node_or_null("../../..") as Node2D
 		if map != null: patrol_points = ROUTES.route_for(map, slot)

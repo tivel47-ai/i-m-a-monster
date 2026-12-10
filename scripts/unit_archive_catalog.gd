@@ -104,9 +104,11 @@ static func stats(race: String, type_id: String, skin: Dictionary, build: Dictio
 		["Интервал атак", base.interval, base.interval, " с"] if base.interval > 0.0 else ["Интервал атак", null, null],
 	]
 	if base.has("fleeing"):
-		rows.append(["Скорость бегства", base.fleeing, base.fleeing])
+		var fleeing: float = base.fleeing * BALANCE.RUN_SPEED_FACTOR
+		rows.append(["Скорость бегства", fleeing, fleeing])
 	else:
-		rows.append(["Скорость при тревоге", base.tactical, base.tactical])
+		var tactical: float = base.tactical * BALANCE.COMBAT_SPEED_FACTOR
+		rows.append(["Скорость при тревоге", tactical, tactical])
 	if base.has("ranged_damage"):
 		rows.append(["Урон выстрела", base.ranged_damage, base.ranged_damage])
 		rows.append(["Перезарядка", base.ranged_interval, base.ranged_interval, " с"])

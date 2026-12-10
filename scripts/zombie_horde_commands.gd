@@ -34,13 +34,15 @@ func issue_move(center: Vector2, radius: float, units: Array[Node]) -> void:
 	retried_moves.clear()
 	move_revision += 1
 	# Resolve exterior assault transitions before sampling from the units' positions.
+	var withdrawing: Array[Node] = []
 	for unit in units:
 		if unit.is_assaulting_building():
+			withdrawing.append(unit)
 			unit.building_task.cancel_assault(unit)
 	var reserved: Array[Vector2] = []
 	move_slots = mission.placement.assign_horde_positions(center, radius, units, reserved)
 	for unit in units:
-		_apply_move(unit)
+		_apply_move(unit, withdrawing.has(unit))
 
 
 func issue_attack(targets: Array[Node2D], units: Array[Node]) -> void:
@@ -54,27 +56,27 @@ func issue_attack(targets: Array[Node2D], units: Array[Node]) -> void:
 		_apply_attack(unit)
 
 
-func _apply_move(unit: Node) -> void:
+func _apply_move(unit: Node, continue_tactical := false) -> void:
 	if move_slots.has(unit):
 		var on_failure := _on_move_failed.bind(unit)
 		if not unit.horde_move_failed.is_connected(on_failure):
 			unit.horde_move_failed.connect(on_failure)
-		unit.issue_player_area_move_order(move_slots[unit])
+		unit.issue_player_area_move_order(move_slots[unit], continue_tactical)
 		unit.follows_horde_order = true
 	else:
 		unit.issue_player_area_hold_order()
 
 
-func _on_move_failed(unit: Node) -> void:
+func _on_move_failed(tactical: bool, unit: Node) -> void:
 	if retried_moves.has(unit):
 		return
 	retried_moves[unit] = true
 	# Let the group settle after existing navigation recovery gives up.
 	var retry_timer := mission.get_tree().create_timer(MOVE_RETRY_DELAY, false)
-	retry_timer.timeout.connect(_retry_move.bind(unit, move_revision), CONNECT_ONE_SHOT)
+	retry_timer.timeout.connect(_retry_move.bind(unit, move_revision, tactical), CONNECT_ONE_SHOT)
 
 
-func _retry_move(unit: Node, revision: int) -> void:
+func _retry_move(unit: Node, revision: int, tactical: bool) -> void:
 	if order == Order.MOVE and move_revision == revision and is_instance_valid(unit) and (
 		move_slots.has(unit) and unit.can_receive_player_orders() and not unit.is_assaulting_building()
 		and not unit.follows_horde_order and not is_instance_valid(unit.aggro_target) and is_instance_valid(mission)
@@ -84,7 +86,7 @@ func _retry_move(unit: Node, revision: int) -> void:
 		_assign_additional_slot(unit, [previous_slot], true)
 		if not move_slots.has(unit):
 			move_slots[unit] = previous_slot
-		_apply_move(unit)
+		_apply_move(unit, tactical)
 
 
 func _apply_attack(unit: Node) -> void:

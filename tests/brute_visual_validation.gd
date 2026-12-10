@@ -36,7 +36,7 @@ func _run() -> void:
 		quit(1)
 		return
 	_check(brute.get_node("CollisionShape2D").shape.size == Vector2(7.8, 15.6)
-		and brute.attack_damage == 42.0 and brute.attack_interval == 2.4, "Collider and combat stats match the form")
+		and brute.attack_damage == 42.0 and is_equal_approx(brute.attack_interval, 2.4 / 0.9), "Collider and combat stats match the form")
 	visual._show_idle()
 	_check(_frame_id(visual) in ART.IDLE_BREATHING, "Brute begins with the breathing cycle")
 	visual._idle_time = 5.56

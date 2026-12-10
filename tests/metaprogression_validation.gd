@@ -401,7 +401,7 @@ func _exercise_mission_build() -> void:
 	check(born.size() == 1 and born[0].is_brute, "The same conversion roll gives the same form for combat infection")
 	check(is_instance_valid(brute) and brute.is_brute and is_equal_approx(brute.current_health, 396.0)
 		and is_equal_approx(brute.move_speed, 38.0) and brute.attack_damage == 42.0
-		and brute.attack_interval == 2.4 and brute.infection_chance == 0.02
+		and is_equal_approx(brute.attack_interval, 2.4 / 0.9) and brute.infection_chance == 0.02
 		and is_equal_approx(ordinary.current_health, 198.0), "Converted Brute and ordinary zombie get form-specific stats and additive Flesh II")
 	check(runtime.available_uses == 3 and runtime.hunger_slot == 2
 		and is_equal_approx(runtime.hunger_radius, 3.6 * 7.8), "Mission reads the committed slot, rank and world-space radius")

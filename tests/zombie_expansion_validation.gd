@@ -93,7 +93,8 @@ func run() -> void:
 	check(is_equal_approx(ordinary.max_health, 225.0) and is_equal_approx(ordinary.infection_chance, 0.13),
 		"Preparing an ordinary zombie twice applies Flesh V and Saliva V once")
 	check(brute.is_brute and is_equal_approx(brute.max_health, 450.0) and is_equal_approx(brute.attack_damage, 42.0)
-		and is_equal_approx(brute.infection_chance, 0.02) and is_equal_approx(brute.attack_interval, 2.4), "Brute uses v0.3 combat parameters and retains 2% infection")
+		and is_equal_approx(brute.infection_chance, 0.02) and is_equal_approx(brute.attack_interval, 2.4 / 0.9),
+		"Brute uses mission combat parameters and retains 2% infection")
 	check(hound.zombie_form == P.HOUND and not hound.is_brute and is_equal_approx(hound.max_health, 143.75)
 		and is_equal_approx(hound.move_speed, 108.0) and is_equal_approx(hound.attack_damage, 15.0)
 		and is_equal_approx(hound.infection_chance, 0.11), "Hound has its approved form and passive parameters")
@@ -110,13 +111,14 @@ func run() -> void:
 	check(is_equal_approx(health_before - ordinary.current_health, 15.4), "Fortitude V reduces actual incoming damage by 23% without healing")
 	ordinary.apply_hunger(0.33, 14.0)
 	ordinary.apply_racial_effect(P.SPASM, P.NODES[P.SPASM].effects[4])
-	check(is_equal_approx(ordinary.movement_speed(), 74.24) and is_equal_approx(ordinary.effective_attack_interval(), 1.4 / 1.23),
+	check(is_equal_approx(ordinary.movement_speed(), 74.24)
+		and is_equal_approx(ordinary.effective_attack_interval(), 1.4 / (0.9 * 1.23)),
 		"Hunger, tendons and spasm add speed modifiers; attack frequency uses the reciprocal interval")
 	ordinary.apply_racial_effect(P.SPASM, P.NODES[P.SPASM].effects[4])
 	check(is_equal_approx(ordinary.attack_frequency_bonus, 0.23) and is_equal_approx(ordinary.racial_timers[P.SPASM].time_left, 10.0), "Repeated spasm refreshes duration without stacking")
 	ordinary._expire_racial_effect(P.SPASM)
 	ordinary._expire_racial_effect(P.FORTITUDE)
-	check(ordinary.damage_reduction == 0.0 and ordinary.effective_attack_interval() == 1.4
+	check(ordinary.damage_reduction == 0.0 and is_equal_approx(ordinary.effective_attack_interval(), 1.4 / 0.9)
 		and is_equal_approx(ordinary.movement_speed(), 82.94), "Expiring new buffs preserves hunger and tendons")
 	for unit in [ordinary, brute, hound, carrier]:
 		unit.queue_free()
@@ -221,7 +223,7 @@ func check_entrances(mission: Node2D, runtime: BUILD) -> void:
 	building.set_physics_process(false)
 	building._update_attackers(1.0 / 60.0)
 	check(is_equal_approx(building.door_hp, 73.75)
-		and is_equal_approx(building.attackers[unit].next_hit - building._elapsed, 1.4 / 1.23),
+		and is_equal_approx(building.attackers[unit].next_hit - building._elapsed, 1.4 / (0.9 * 1.23)),
 		"Actual exterior assault uses bone growth damage and spasm attack interval")
 	building.cancel_assault(unit)
 	building.door_hp = 100.0
@@ -235,7 +237,7 @@ func check_entrances(mission: Node2D, runtime: BUILD) -> void:
 	building._next_exit_hit = 0.0
 	building._advance_crossing(1.0 / 60.0)
 	check(is_equal_approx(building.door_hp, 73.75)
-		and is_equal_approx(building._next_exit_hit - building._elapsed, 1.4 / 1.23),
+		and is_equal_approx(building._next_exit_hit - building._elapsed, 1.4 / (0.9 * 1.23)),
 		"Actual inside exit attack uses the same growth damage and spasm interval")
 
 

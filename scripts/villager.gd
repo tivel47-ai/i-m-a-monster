@@ -216,8 +216,16 @@ func configure_mission_balance() -> void:
 	move_speed = _balance_profile.peaceful
 
 
-func tactical_move_speed(fallback: float) -> float:
+func base_tactical_move_speed(fallback: float) -> float:
 	return _balance_profile.get("tactical", fallback)
+
+
+func tactical_move_speed(fallback: float) -> float:
+	return fallback if _balance_profile.is_empty() else base_tactical_move_speed(fallback) * MISSION_BALANCE.COMBAT_SPEED_FACTOR
+
+
+func running_move_speed(speed: float) -> float:
+	return speed if _balance_profile.is_empty() else speed * MISSION_BALANCE.RUN_SPEED_FACTOR
 
 
 func guard_pursuit_limit(limit: float) -> float:
@@ -302,6 +310,8 @@ func apply_civilian_weapon(profile: Dictionary) -> void:
 		defense_ranged_weapon = true
 		defense_ranged_damage = profile.damage
 		defense_ranged_interval = profile.interval
+		if not _balance_profile.is_empty():
+			defense_ranged_interval /= MISSION_BALANCE.ATTACK_FREQUENCY_FACTOR
 		defense_weapon_range = profile.reach
 		defense_projectile_speed = profile.speed
 		if not encounter_attack_timer.is_stopped():
@@ -411,7 +421,7 @@ func _ready() -> void:
 	current_health = maxf(max_health, 0.0)
 	if not _balance_profile.is_empty():
 		navigation_agent.max_speed = move_speed
-		threat_reaction.fleeing_speed = _balance_profile.get("fleeing", threat_reaction.fleeing_speed)
+		threat_reaction.fleeing_speed = running_move_speed(_balance_profile.get("fleeing", threat_reaction.fleeing_speed))
 	encounter_attack_timer.name = "EncounterAttackTimer"
 	if _can_counterattack():
 		encounter_attack_timer.wait_time = maxf(attack_interval, 0.01)

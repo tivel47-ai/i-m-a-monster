@@ -151,7 +151,7 @@ static func effect_text(id: String, rank: int) -> String:
 			var stats: Dictionary = BALANCE.ZOMBIES[id]
 			var description := "%d%% при обращении · %d HP · скорость %d · %d урона каждые %s с · заражение %d%% до пассивов." % [
 				roundi(NODES[id].chance * 100), stats.health, stats.speed, stats.damage,
-				str(stats.interval).replace(".", ","), roundi(stats.infection * 100)]
+				("%.2f" % stats.interval).replace(".", ","), roundi(stats.infection * 100)]
 			if id == BRUTE:
 				description += " Удар по площади и отталкивание цели."
 			return description

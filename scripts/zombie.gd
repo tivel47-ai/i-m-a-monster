@@ -40,7 +40,7 @@ const POUNCE_CONTACT := 0.40
 @export var navigation_recovery_limit: int = 3
 
 signal move_order_finished(reached: bool)
-signal horde_move_failed
+signal horde_move_failed(tactical: bool)
 var last_move_reached: bool = false
 var progress_position: Vector2
 var stalled_seconds: float = 0.0
@@ -77,6 +77,8 @@ var damage_reduction := 0.0
 var attack_frequency_bonus := 0.0
 var racial_timers: Dictionary[String, Timer] = {}
 var speed_modifiers: Dictionary[String, float] = {}
+var combat_speed_factor := 1.0
+var run_speed_factor := 1.0
 var hunger_timer: Timer
 var _base_avoidance_speed: float
 var building_task: Node
@@ -85,6 +87,7 @@ var target_position: Vector2
 var has_target: bool = false
 var priority_targets: Array[Node2D] = []
 var has_player_order: bool = false
+var _tactical_move_order := false
 var follows_horde_order := false
 var clearing_building_exit := false
 var aggro_reacquire_delay: float = 0.0
@@ -206,6 +209,14 @@ func movement_speed() -> float:
 	for modifier in speed_modifiers.values():
 		bonus += modifier
 	return maxf(0.0, move_speed * (1.0 + bonus))
+
+
+func combat_movement_speed() -> float:
+	return movement_speed() * combat_speed_factor
+
+
+func running_speed() -> float:
+	return movement_speed() * run_speed_factor
 
 
 func apply_hunger(bonus: float, duration: float) -> void:
@@ -482,21 +493,16 @@ func issue_player_building_order(building: Node) -> void:
 
 
 func issue_player_move_order(destination: Vector2) -> void:
+	issue_player_area_move_order(destination)
+
+
+func issue_player_area_move_order(destination: Vector2, continue_tactical := false) -> void:
 	if not can_receive_player_orders():
 		return
 
+	var tactical := continue_tactical or _tactical_move_order or is_instance_valid(aggro_target) or is_assaulting_building()
 	_prepare_for_player_order()
-	has_target = true
-	target_position = destination
-	navigation_agent.target_position = destination
-	queue_redraw()
-
-
-func issue_player_area_move_order(destination: Vector2) -> void:
-	if not can_receive_player_orders():
-		return
-
-	_prepare_for_player_order()
+	_tactical_move_order = tactical
 	has_target = true
 	target_position = destination
 	navigation_agent.target_position = destination
@@ -527,6 +533,7 @@ func cancel_horde_order() -> void:
 
 func _prepare_for_player_order() -> void:
 	_cancel_pounce()
+	_tactical_move_order = false
 	follows_horde_order = false
 	if melee_route != null:
 		melee_route.cancel()
@@ -892,12 +899,12 @@ func _pursue_moving_resident(delta: float) -> bool:
 	if (
 		distance_squared <= INFECTION_DISTANCE * INFECTION_DISTANCE
 		or distance_squared > LOCAL_MELEE_ROUTE.LOCAL_DISTANCE * LOCAL_MELEE_ROUTE.LOCAL_DISTANCE
-		or aggro_target.velocity.length_squared() < 1.0
+		or not _chases_moving_target()
 		or not _has_line_of_sight(aggro_target)
 	):
 		return false
 
-	var motion := offset.limit_length(movement_speed() * delta)
+	var motion := offset.limit_length(running_speed() * delta)
 	var collision := KinematicCollision2D.new()
 	if test_move(global_transform, motion, collision):
 		var ally := collision.get_collider() as Node2D
@@ -985,7 +992,7 @@ func _advance_to_barricade(hit: Dictionary, delta: float) -> void:
 		velocity = Vector2.ZERO
 		_attack_barricade(hit.collider)
 	else:
-		velocity = (offset / delta).limit_length(movement_speed())
+		velocity = (offset / delta).limit_length(combat_movement_speed())
 		move_and_slide()
 		hit_blocking_barricade()
 
@@ -1049,7 +1056,7 @@ func _physics_process(delta: float) -> void:
 			if aggro_target.is_encounter_owner(self):
 				navigation_agent.velocity = Vector2.ZERO
 				return
-		melee_route.move(self, navigation_agent, movement_speed(), delta)
+		melee_route.move(self, navigation_agent, _combat_navigation_speed(), delta)
 		return
 	if melee_route != null and melee_route.target != null:
 		melee_route.cancel()
@@ -1092,7 +1099,7 @@ func _physics_process(delta: float) -> void:
 		velocity = Vector2.ZERO
 		return
 
-	var desired_speed := movement_speed()
+	var desired_speed := _combat_navigation_speed() if _uses_combat_navigation_speed() else movement_speed()
 	if crowd_is_displaced:
 		desired_speed = minf(
 			desired_speed,
@@ -1100,6 +1107,19 @@ func _physics_process(delta: float) -> void:
 		)
 	navigation_agent.velocity = desired_direction * desired_speed
 	queue_redraw()
+
+
+func _uses_combat_navigation_speed() -> bool:
+	return (combat_speed_factor != 1.0 or run_speed_factor != 1.0) \
+		and (_tactical_move_order or clearing_building_exit or is_instance_valid(aggro_target))
+
+
+func _chases_moving_target() -> bool:
+	return is_instance_valid(aggro_target) and aggro_target.velocity.length_squared() >= 1.0
+
+
+func _combat_navigation_speed() -> float:
+	return running_speed() if _tactical_move_order or _chases_moving_target() else combat_movement_speed()
 
 
 func _try_navigation_detour() -> bool:
@@ -1215,6 +1235,8 @@ func _on_navigation_agent_velocity_computed(safe_velocity: Vector2) -> void:
 		velocity = Vector2.ZERO
 		return
 
+	if _uses_combat_navigation_speed():
+		safe_velocity = safe_velocity.limit_length(_combat_navigation_speed())
 	velocity = safe_velocity
 	move_and_slide()
 	hit_blocking_barricade()
@@ -1325,6 +1347,8 @@ func _cancel_crowd_displacement() -> void:
 
 func _finish_movement_target() -> void:
 	var notify_order := has_player_order
+	var tactical := _tactical_move_order
+	_tactical_move_order = false
 	if has_player_order:
 		last_move_reached = global_position.distance_to(target_position) <= navigation_agent.target_desired_distance
 	has_target = false
@@ -1341,7 +1365,7 @@ func _finish_movement_target() -> void:
 		follows_horde_order = false
 		aggro_reacquire_delay = AGGRO_REACQUIRE_DELAY_SECONDS
 		if retry_horde_move:
-			horde_move_failed.emit()
+			horde_move_failed.emit(tactical)
 	queue_redraw()
 	if notify_order:
 		move_order_finished.emit(last_move_reached)
