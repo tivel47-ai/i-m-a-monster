@@ -283,6 +283,19 @@ func _add_roads(roads: Node2D, yard: Polygon2D, map_bounds: Rect2, guard_surface
 	artwork_material.set_shader_parameter("meadow_tile_size", MEADOW_TILE_SIZE)
 	artwork.material = artwork_material
 	add_child(artwork)
+	# The approved carpenter layout replaces the old painted workshop approach.
+	# Draw only this fitted contour above the legacy road artwork, using the same
+	# world-aligned dirt texture and feathering as the rest of the map.
+	var carpenter_contours: Array[PackedVector2Array] = []
+	for node_name in [&"CarpenterYardGround", &"WorkshopPath0"]:
+		var polygon := roads.get_node_or_null(NodePath(node_name)) as Polygon2D
+		if polygon != null and roads.has_node("CarpenterYardGround"):
+			carpenter_contours.append(_outline(polygon))
+	if not carpenter_contours.is_empty():
+		var carpenter_dirt := _surface(Kind.ROAD, DIRT, ROAD_TILE_SIZE)
+		# Match the neighbouring baked road finish without changing the shared texture.
+		carpenter_dirt.set_shader_parameter("road_tint", Vector3(0.95, 0.91, 0.80))
+		_fill_mask(&"CarpenterGround", TERRAIN_DISTANCE.build(carpenter_contours), map_bounds, carpenter_dirt)
 
 
 func _extend_to_map_edge(points: PackedVector2Array, bounds: Rect2, axis: int, tolerance: float) -> PackedVector2Array:

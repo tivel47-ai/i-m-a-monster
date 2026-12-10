@@ -14,6 +14,7 @@ uniform vec2 edge_size = vec2(1.0);
 uniform float edge_texel_size;
 uniform sampler2D local_soil_texture : source_color, filter_linear_mipmap, repeat_disable;
 uniform vec4 local_soil_bounds = vec4(0.0);
+uniform vec3 road_tint = vec3(1.0);
 uniform sampler2D meadow_texture : source_color, filter_linear_mipmap, repeat_enable;
 uniform vec2 meadow_tile_size;
 
@@ -120,6 +121,7 @@ vec4 terrain_surface(vec2 world, float opacity) {
 			albedo *= meadow_tint(mottling);
 		} else if (surface_kind == 1) {
 			albedo *= mix(1.06, 1.38, mottling);
+			albedo *= road_tint;
 			if (local_soil_bounds.z > 0.0) {
 				vec2 soil_uv = (terrain_position - local_soil_bounds.xy) / local_soil_bounds.zw;
 				if (all(greaterThan(soil_uv, vec2(0.0))) && all(lessThan(soil_uv, vec2(1.0)))) {

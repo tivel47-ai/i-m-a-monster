@@ -118,7 +118,7 @@ func finish() -> void:
 func geometry_and_noise() -> void:
 	await setup(SIMULATION_MAP)
 	await until(func(): return NavigationServer2D.map_get_closest_point(mission.get_world_2d().navigation_map, Vector2(800, 800)).length() > 0.0, 160)
-	check(mission.buildings.size() == 25, "Mission 1 attaches interiors to all 25 authored entrances")
+	check(mission.buildings.size() == 24, "Mission 1 attaches interiors to all 24 enclosed buildings (open carpenter excluded)")
 	var probe := ZOMBIE.instantiate() as CharacterBody2D
 	var body_query := PhysicsShapeQueryParameters2D.new()
 	body_query.shape = probe.get_node("CollisionShape2D").shape

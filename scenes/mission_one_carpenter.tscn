@@ -1,0 +1,197 @@
+[gd_scene format=3]
+
+[ext_resource type="Texture2D" path="res://assets/sprites/buildings/carpenter/exterior.png" id="exterior"]
+[ext_resource type="Texture2D" path="res://assets/sprites/buildings/carpenter/sawhorse.png" id="sawhorse"]
+[ext_resource type="Texture2D" path="res://assets/sprites/buildings/carpenter/chopping-block.png" id="chopping-block"]
+[ext_resource type="Texture2D" path="res://assets/sprites/buildings/carpenter/stool.png" id="stool"]
+[ext_resource type="Texture2D" path="res://assets/sprites/buildings/carpenter/fence-left.png" id="fence-left"]
+[ext_resource type="Texture2D" path="res://assets/sprites/buildings/carpenter/fence-front.png" id="fence-front"]
+[ext_resource type="Texture2D" path="res://assets/sprites/buildings/carpenter/fence-right.png" id="fence-right"]
+[ext_resource type="Texture2D" path="res://assets/sprites/buildings/carpenter/offcuts.png" id="offcuts"]
+[ext_resource type="Texture2D" path="res://assets/sprites/buildings/carpenter/shavings.png" id="shavings"]
+
+[node name="Carpenter" type="StaticBody2D" groups=["simulation_solids"]]
+collision_mask = 0
+y_sort_enabled = true
+modulate = Color(0.85, 0.77, 0.68, 1)
+metadata/building_type = "workshop"
+
+[node name="Footprint" type="Polygon2D" parent="."]
+visible = false
+polygon = PackedVector2Array(-91.000, -93.000, 70.000, -80.600, 101.000, -72.000, 96.000, 1.600, 51.000, 5.000, 43.000, 1.000, -84.000, -0.200, -90.000, -18.000, -95.800, -18.400)
+
+[node name="CollisionPolygon2D" type="CollisionPolygon2D" parent="."]
+polygon = PackedVector2Array(-91.000, -93.000, 70.000, -80.600, 101.000, -72.000, 96.000, 1.600, 51.000, 5.000, 43.000, 1.000, -84.000, -0.200, -90.000, -18.000, -95.800, -18.400)
+
+[node name="Exterior" type="Node2D" parent="."]
+z_index = 1
+position = Vector2(0, -0.5)
+
+[node name="Sprite" type="Sprite2D" parent="Exterior"]
+texture_filter = 4
+position = Vector2(-100.000, -115.900)
+scale = Vector2(0.2, 0.2)
+texture = ExtResource("exterior")
+centered = false
+
+[node name="Sawhorse" type="StaticBody2D" parent="." groups=["simulation_solids"]]
+y_sort_enabled = true
+position = Vector2(-40.000, 52.000)
+collision_mask = 0
+
+[node name="Footprint" type="Polygon2D" parent="Sawhorse"]
+visible = false
+polygon = PackedVector2Array(-22.200, -14.000, 23.600, -17.600, 28.400, -5.800, -15.800, 2.600, -25.000, -6.200)
+
+[node name="CollisionPolygon2D" type="CollisionPolygon2D" parent="Sawhorse"]
+polygon = PackedVector2Array(-22.200, -14.000, 23.600, -17.600, 28.400, -5.800, -15.800, 2.600, -25.000, -6.200)
+
+[node name="Depth" type="Node2D" parent="Sawhorse"]
+z_index = 1
+position = Vector2(0, -2.900)
+
+[node name="Exterior" type="Sprite2D" parent="Sawhorse/Depth"]
+texture_filter = 4
+position = Vector2(-28.000, -29.500)
+scale = Vector2(0.2, 0.2)
+texture = ExtResource("sawhorse")
+centered = false
+
+[node name="ChoppingBlock" type="StaticBody2D" parent="." groups=["simulation_solids"]]
+y_sort_enabled = true
+position = Vector2(17.800, 38.400)
+collision_mask = 0
+
+[node name="Footprint" type="Polygon2D" parent="ChoppingBlock"]
+visible = false
+polygon = PackedVector2Array(-8.200, -9.200, -5.600, -11.200, 3.200, -11.000, 8.200, -8.400, 7.200, -2.600, 3.600, 0.000, -5.000, -0.400, -8.600, -3.400)
+
+[node name="CollisionPolygon2D" type="CollisionPolygon2D" parent="ChoppingBlock"]
+polygon = PackedVector2Array(-8.200, -9.200, -5.600, -11.200, 3.200, -11.000, 8.200, -8.400, 7.200, -2.600, 3.600, 0.000, -5.000, -0.400, -8.600, -3.400)
+
+[node name="Depth" type="Node2D" parent="ChoppingBlock"]
+z_index = 1
+position = Vector2(0, -5.500)
+
+[node name="Exterior" type="Sprite2D" parent="ChoppingBlock/Depth"]
+texture_filter = 4
+position = Vector2(-9.600, -20.900)
+scale = Vector2(0.2, 0.2)
+texture = ExtResource("chopping-block")
+centered = false
+
+[node name="Stool" type="StaticBody2D" parent="." groups=["simulation_solids"]]
+y_sort_enabled = true
+position = Vector2(63.600, 41.800)
+collision_mask = 0
+
+[node name="Footprint" type="Polygon2D" parent="Stool"]
+visible = false
+polygon = PackedVector2Array(-6.000, -11.800, 5.200, -12.000, 8.600, -5.400, 1.400, 0.600, -8.600, -4.000)
+
+[node name="CollisionPolygon2D" type="CollisionPolygon2D" parent="Stool"]
+polygon = PackedVector2Array(-6.000, -11.800, 5.200, -12.000, 8.600, -5.400, 1.400, 0.600, -8.600, -4.000)
+
+[node name="Depth" type="Node2D" parent="Stool"]
+z_index = 1
+position = Vector2(0, -4.900)
+
+[node name="Exterior" type="Sprite2D" parent="Stool/Depth"]
+texture_filter = 4
+position = Vector2(-9.400, -17.300)
+scale = Vector2(0.2, 0.2)
+texture = ExtResource("stool")
+centered = false
+
+[node name="FenceLeft" type="StaticBody2D" parent="." groups=["simulation_solids"]]
+y_sort_enabled = true
+position = Vector2(-105.600, 74.000)
+collision_mask = 0
+
+[node name="Footprint" type="Polygon2D" parent="FenceLeft"]
+visible = false
+polygon = PackedVector2Array(5.600, -100.000, 9.600, -100.000, 3.600, -0.400, -3.200, -0.400)
+
+[node name="CollisionPolygon2D" type="CollisionPolygon2D" parent="FenceLeft"]
+polygon = PackedVector2Array(5.600, -100.000, 9.600, -100.000, 3.600, -0.400, -3.200, -0.400)
+
+[node name="Depth" type="Node2D" parent="FenceLeft"]
+z_index = 1
+position = Vector2(0, -5.900)
+
+[node name="Exterior" type="Sprite2D" parent="FenceLeft/Depth"]
+texture_filter = 4
+position = Vector2(-4.600, -101.500)
+scale = Vector2(0.2, 0.2)
+texture = ExtResource("fence-left")
+centered = false
+
+[node name="FenceFront" type="StaticBody2D" parent="." groups=["simulation_solids"]]
+y_sort_enabled = true
+position = Vector2(-77.000, 84.400)
+collision_mask = 0
+
+[node name="Footprint" type="Polygon2D" parent="FenceFront"]
+visible = false
+polygon = PackedVector2Array(-31.600, -13.800, -25.400, -14.400, 3.000, -6.800, 3.000, 0.000, -3.800, 0.000, -4.000, -5.400)
+
+[node name="CollisionPolygon2D" type="CollisionPolygon2D" parent="FenceFront"]
+polygon = PackedVector2Array(-31.600, -13.800, -25.400, -14.400, 3.000, -6.800, 3.000, 0.000, -3.800, 0.000, -4.000, -5.400)
+
+[node name="Depth" type="Node2D" parent="FenceFront"]
+z_index = 1
+position = Vector2(0, -5.500)
+
+[node name="Exterior" type="Sprite2D" parent="FenceFront/Depth"]
+texture_filter = 4
+position = Vector2(-26.200, -18.300)
+scale = Vector2(0.2, 0.2)
+texture = ExtResource("fence-front")
+centered = false
+
+[node name="FenceRight" type="StaticBody2D" parent="." groups=["simulation_solids"]]
+y_sort_enabled = true
+position = Vector2(59.800, 90.600)
+collision_mask = 0
+
+[node name="Footprint" type="Polygon2D" parent="FenceRight"]
+visible = false
+polygon = PackedVector2Array(-3.000, -6.800, 3.200, -6.800, 3.200, 0.200, -3.000, 0.200)
+
+[node name="CollisionPolygon2D" type="CollisionPolygon2D" parent="FenceRight"]
+polygon = PackedVector2Array(-3.000, -6.800, 3.200, -6.800, 3.200, 0.200, -3.000, 0.200)
+
+[node name="Depth" type="Node2D" parent="FenceRight"]
+z_index = 1
+position = Vector2(0, -5.300)
+
+[node name="Exterior" type="Sprite2D" parent="FenceRight/Depth"]
+texture_filter = 4
+position = Vector2(-4.600, -16.300)
+scale = Vector2(0.2, 0.2)
+texture = ExtResource("fence-right")
+centered = false
+
+[node name="Offcuts" type="Node2D" parent="."]
+position = Vector2(36.000, 53.800)
+
+[node name="Exterior" type="Sprite2D" parent="Offcuts"]
+texture_filter = 4
+position = Vector2(-12.800, -27.600)
+scale = Vector2(0.2, 0.2)
+texture = ExtResource("offcuts")
+centered = false
+
+[node name="Shavings" type="Node2D" parent="."]
+position = Vector2(-18.000, 56.600)
+z_index = -1
+
+[node name="Exterior" type="Sprite2D" parent="Shavings"]
+texture_filter = 4
+position = Vector2(-27.000, -64.000)
+scale = Vector2(0.2, 0.2)
+texture = ExtResource("shavings")
+centered = false
+
+[node name="Approach" type="Marker2D" parent="."]
+position = Vector2(0.000, 84.000)

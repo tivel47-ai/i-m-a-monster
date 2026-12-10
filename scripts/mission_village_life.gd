@@ -80,8 +80,8 @@ const YARDS := {
 		[Prop.TOOLS, Vector2(587, 1820)], [Prop.CRATES, Vector2(1178, 1862)],
 	],
 	"Workshops": [
-		[Prop.FIREWOOD, Vector2(2348, 864)], [Prop.WHEEL, Vector2(2374, 881)],
-		[Prop.CRATES, Vector2(2482, 903)], [Prop.BARRELS, Vector2(2145, 789)],
+		# Carpenter supplies are now authored in its approved scene.
+		[Prop.BARRELS, Vector2(2145, 789)],
 		[Prop.TOOLS, Vector2(2143, 827)], [Prop.LAUNDRY, Vector2(2258, 1141)],
 		[Prop.TUBS, Vector2(2268, 1179)], [Prop.CRATES, Vector2(2514, 1085)],
 		[Prop.SACK_CART, Vector2(2502, 1127)], [Prop.BARRELS, Vector2(2374, 1160)],
@@ -110,7 +110,6 @@ const WORK_AREAS := [
 	[Vector2(480, 1458), Vector2(146, 81), -0.68],
 	[Vector2(790, 1206), Vector2(99, 66), 1.32],
 	[Vector2(1055, 1167), Vector2(104, 49), 0.31],
-	[Vector2(2353, 870), Vector2(104, 61), 0.35],
 	[Vector2(2261, 1156), Vector2(120, 63), 0.27],
 	[Vector2(2521, 1104), Vector2(101, 57), 1.47],
 	[Vector2(2889, 721), Vector2(108, 61), -0.57],
