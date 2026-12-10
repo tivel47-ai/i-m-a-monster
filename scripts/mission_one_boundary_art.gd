@@ -4,11 +4,15 @@ extends Node2D
 const GRAVESTONES := preload("res://assets/maps/mission_01/gravestones.png")
 const FENCES := preload("res://assets/maps/mission_01/fences.png")
 const CELL := Vector2(48, 64)
+const GRAVE_CELL := Vector2(104, 176)
+const GRAVE_STONE_HEIGHT := 62.0
+const GRAVE_SCALE := 0.36
 const POST_SPACING := 36.0
 
 enum FenceStyle { FARM, CEMETERY, BRIDGE }
 
 var _props: Node2D
+var _mounds: Node2D
 var _shadow: GradientTexture2D
 var _contact_shadows: Array[Rect2] = []
 
@@ -20,6 +24,16 @@ func _ready() -> void:
 	_shadow.fill = GradientTexture2D.FILL_RADIAL
 	_shadow.fill_from = Vector2(0.5, 0.5)
 	_shadow.fill_to = Vector2(1, 0.5)
+	_mounds = Node2D.new()
+	_mounds.name = &"CemeteryMounds"
+	_mounds.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	var terrain := get_parent().get_parent().get_node("Ground") as Node2D
+	terrain.add_child(_mounds)
+	_mounds.global_transform = global_transform
+	# Ground effects, including combat decals, must remain visible over the mounds.
+	var decals := terrain.get_node_or_null("CombatFluidDecals")
+	if decals != null:
+		terrain.move_child(_mounds, decals.get_index())
 	_props = Node2D.new()
 	_props.name = &"SpritesAndRails"
 	_props.y_sort_enabled = true
@@ -29,11 +43,7 @@ func _ready() -> void:
 	var region := get_parent()
 	var buildings := region.get_node("Buildings/Public")
 	for grave: StaticBody2D in buildings.find_children("Grave*", "StaticBody2D", false):
-		var variant := String(grave.name).trim_prefix("Grave").to_int() % 8
-		var ground := to_local(grave.global_position) + Vector2(0, 4)
-		var cell_origin := Vector2(variant % 4, floori(variant / 4.0)) * CELL
-		_add_sprite(grave.name, GRAVESTONES, cell_origin, ground, 56, 0.40)
-		_contact_shadows.append(Rect2(ground - Vector2(11, 4), Vector2(24, 9)))
+		_add_grave(grave)
 
 	var posts: Dictionary[Vector2, bool] = {}
 	for boundary in region.get_node("Fences").get_children():
@@ -45,11 +55,29 @@ func _ready() -> void:
 	queue_redraw()
 
 
+func _exit_tree() -> void:
+	if is_instance_valid(_mounds):
+		_mounds.queue_free()
+
+
 func _draw() -> void:
 	if _shadow == null:
 		return
 	for rect in _contact_shadows:
 		draw_texture_rect(_shadow, rect, false)
+
+
+func _add_grave(grave: StaticBody2D) -> void:
+	# Cells follow the approved cemetery view from left to right, then north to south.
+	var index := String(grave.name).trim_prefix("Grave").to_int()
+	var cell_origin := Vector2(index % 4, floori(index / 4.0)) * GRAVE_CELL
+	var ground := to_local(grave.global_position) + Vector2(0, 4)
+	var stone_region := Rect2(cell_origin, Vector2(GRAVE_CELL.x, GRAVE_STONE_HEIGHT))
+	var mound_region := Rect2(cell_origin + Vector2(0, GRAVE_STONE_HEIGHT),
+			Vector2(GRAVE_CELL.x, GRAVE_CELL.y - GRAVE_STONE_HEIGHT))
+	_mounds.add_child(_atlas_sprite(grave.name, GRAVESTONES, mound_region, ground, 0.0, GRAVE_SCALE))
+	_props.add_child(_atlas_sprite(grave.name, GRAVESTONES, stone_region, ground, GRAVE_STONE_HEIGHT, GRAVE_SCALE))
+	_contact_shadows.append(Rect2(ground - Vector2(11, 4), Vector2(24, 9)))
 
 
 func _add_fence(body: StaticBody2D, style: FenceStyle, posts: Dictionary[Vector2, bool]) -> void:
@@ -77,23 +105,24 @@ func _add_fence(body: StaticBody2D, style: FenceStyle, posts: Dictionary[Vector2
 		posts[key] = true
 		var stone_pier := cemetery and (index == bay_count or index % 4 == 0)
 		var variant := 3 if bridge else (2 if stone_pier else absi(roundi(ground.x + ground.y)) % 2)
-		_add_sprite(&"Post", FENCES, Vector2(variant * CELL.x, 0), ground + Vector2(0, 2), 57, 0.33 if bridge else 0.29)
+		var post_region := Rect2(Vector2(variant * CELL.x, 0), CELL)
+		_props.add_child(_atlas_sprite(&"Post", FENCES, post_region, ground + Vector2(0, 2), 57, 0.33 if bridge else 0.29))
 		_contact_shadows.append(Rect2(ground - Vector2(5, 2), Vector2(12, 6)))
 
 
-func _add_sprite(title: StringName, atlas: Texture2D, cell_origin: Vector2, ground: Vector2, baseline: float, sprite_scale: float) -> void:
+func _atlas_sprite(title: StringName, atlas: Texture2D, region: Rect2, ground: Vector2, baseline: float, sprite_scale: float) -> Sprite2D:
 	var texture := AtlasTexture.new()
 	texture.atlas = atlas
-	texture.region = Rect2(cell_origin, CELL)
+	texture.region = region
 	texture.filter_clip = true
 	var sprite := Sprite2D.new()
 	sprite.name = title
 	sprite.texture = texture
 	sprite.centered = false
-	sprite.offset = Vector2(-CELL.x * 0.5, -baseline)
+	sprite.offset = Vector2(-region.size.x * 0.5, -baseline)
 	sprite.position = ground
 	sprite.scale = Vector2.ONE * sprite_scale
-	_props.add_child(sprite)
+	return sprite
 
 
 func _add_rail(start: Vector2, end: Vector2, height: float, half_width: float, aged: bool) -> void:

@@ -46,6 +46,7 @@ func _export_preview() -> void:
 			child.hide()
 	if not full_map:
 		mission.get_node("Ground/BoundaryFog").hide()
+		mission.get_node("Ground/CemeteryMounds").hide()
 	for label in mission.find_children("*", "Label", true, false):
 		label.hide()
 	for layer in mission.find_children("*", "CanvasLayer", true, false):
