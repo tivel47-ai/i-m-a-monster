@@ -78,6 +78,19 @@ func select_assault(zombie: Node2D, building: InteractiveBuilding) -> void:
 
 
 func run() -> void:
+	if "--blocked-exit-only" in OS.get_cmdline_user_args():
+		await blocked_exit_after_combat()
+		await finish()
+		return
+	if "--group-assault-only" in OS.get_cmdline_user_args():
+		await crowded_assault()
+		await crowded_assault(10)
+		await crowded_assault(11)
+		await setup(SIMULATION_MAP)
+		var weaver := mission.get_node("NavigationRegion2D/Buildings/Workshops/Weaver/InteractiveBuilding") as InteractiveBuilding
+		await assault_with_four(weaver, mission.villagers[0], true)
+		await finish()
+		return
 	if "--door-health-only" in OS.get_cmdline_user_args():
 		await smithy_door_health()
 		await finish()
@@ -468,10 +481,10 @@ func defend_after_breach() -> void:
 		"Survivors leave the breached doorway open after the battle")
 
 
-func setup_mission_cottage() -> InteractiveBuilding:
+func setup_mission_cottage(home_id := 1) -> InteractiveBuilding:
 	await setup(SIMULATION_MAP)
 	await until(func(): return NavigationServer2D.map_get_closest_point(mission.get_world_2d().navigation_map, Vector2(800, 800)).length() > 0.0, 160)
-	return mission.shelter_buildings[mission.get_node("VillagePointsOfInterest/Home1")]
+	return mission.shelter_buildings[mission.get_node("VillagePointsOfInterest/Home%d" % home_id)]
 
 
 func outdoor_defense() -> void:
@@ -598,28 +611,111 @@ func smithy_door_health() -> void:
 	check(not toggle.button_pressed and not bar.visible, "Leaving developer mode clears the toggle")
 
 
-func crowded_assault() -> void:
+func crowded_assault(home_id := 1) -> void:
+	var house := await setup_mission_cottage(home_id)
+	await assault_with_four(house, mission.get_node("Villagers/Peasant%d" % home_id))
+
+
+func blocked_exit_after_combat() -> void:
 	var house := await setup_mission_cottage()
 	var resident: Node2D = mission.villagers[0]
 	resident.global_position = house.layout.exterior(42.0)
-	resident.max_health = 600.0
-	resident.current_health = 600.0
+	house.request_shelter(resident)
+	var sheltered := await until(func(): return resident.interior_building == house, 180)
+	check(sheltered, "Blocked exit fixture starts with a resident behind a closed door")
+	if not sheltered:
+		return
+	var blocker := spawn(house.layout.exterior(13.0))
+	blocker.set_physics_process(false)
+	var first := spawn(house.layout.interior(0.0, 20.0))
+	var second := spawn(house.layout.interior(0.0, 6.0))
+	var mask: int = first.collision_mask
+	# Stage the last instant of an interior fight with friendly bodies on both sides of the sill.
+	house._enter_monster(first)
+	house._enter_monster(second)
+	first.attack_damage = 0.0
+	resident.take_damage(10000.0)
+	check(await until(func(): return house._exit_wait_since < INF, 30) and house._crossing == first,
+		"After combat the nearest zombie gets the exit first")
+	await frames(200)
+	check(first.interior_building == house and house.door_hp > 0.0 and first.collision_mask == mask,
+		"Even after three seconds recovery preserves the intact door and restores the collision mask")
+
+	var at_door := house._crossing
+	var waiting := second if at_door == first else first
+	house._damage_entrance(house.door_hp)
+	var got_through := await until(func(): return first.interior_building == null or second.interior_building == null, 130)
+	check(got_through and is_instance_valid(at_door) and at_door.interior_building == null and waiting.interior_building == house,
+		"Only the zombie at the door crosses the blockers after the breach")
+	check(is_instance_valid(at_door) and at_door.collision_mask == mask
+		and house._can_stand(at_door, at_door.global_position, at_door.collision_layer) and waiting.collision_mask == mask,
+		"The first zombie leaves the threshold without overlapping a friendly body")
+	var second_wait := await until(func(): return house._exit_wait_since < INF and house._crossing == waiting, 40)
+	await frames(160)
+	check(second_wait and waiting.interior_building == house and waiting.collision_mask == mask,
+		"A successful exit restarts the delay for the next zombie")
+	check(await until(func(): return first.can_receive_player_orders() and second.can_receive_player_orders(), 300)
+		and house.departing.is_empty() and first.collision_mask == mask and second.collision_mask == mask,
+		"Both zombies clear the threshold and regain player control with ordinary collisions")
+
+
+func assault_with_four(house: InteractiveBuilding, resident: Node2D, spread_out := false) -> void:
+	var label: String = house.get_parent().name
+	resident.global_position = house.layout.exterior(42.0)
+	resident.max_health = 4000.0
+	resident.current_health = 4000.0
 	resident.attack_damage = 0.0
 	house.request_shelter(resident)
-	await until(func(): return resident.interior_building == house, 140)
+	var sheltered := await until(func(): return resident.interior_building == house, 180)
+	check(sheltered, label + " closes with a resident inside")
+	if not sheltered:
+		return
+	if spread_out:
+		# Keep the workshop resident at an interior station while testing the porch approaches.
+		var station := house.layout.interior(27.0, 29.0)
+		house.assign_resident_work(resident, house.layout.to_local(station))
+		check(await until(func(): return resident.global_position.distance_to(station) <= house.ARRIVAL, 180),
+			label + " resident reaches a station clear of the doorway")
 	var wave: Array[Node2D] = []
-	for side in [0.0, 24.0, 48.0, 72.0]:
-		var zombie := spawn(house.layout.exterior(62.0, side))
-		zombie.attack_damage = 45.0
+	var arrivals := [Vector2(0, 32), Vector2(-19, 32), Vector2(19, 32), Vector2(0, 66)] if spread_out \
+		else [Vector2(0, 66), Vector2(18, 66), Vector2(36, 66), Vector2(54, 66)]
+	for arrival: Vector2 in arrivals:
+		var raw := house.layout.exterior(arrival.y, arrival.x)
+		var point := NavigationServer2D.map_get_closest_point(mission.get_world_2d().navigation_map, raw)
+		var zombie := spawn(point)
+		zombie.attack_damage = 4.0
 		wave.append(zombie)
-		zombie.issue_player_building_order(house)
+	var order_time := house._elapsed
+	mission.horde_commands.begin_assault(house)
+	mission.horde_commands.update_assault(3.1, 1.0)
+	check(mission.horde_commands.confirm_assault() and house.attackers.size() == 4,
+		label + " receives four zombies in a single assault order")
+	var three_hit := await until(func() -> bool:
+		return house.attackers.values().filter(func(order): return float(order.next_hit) > order_time).size() == 3, 340)
+	var stations := house._attack_stations.values().map(func(station: Vector2): return station.x)
+	stations.sort()
+	check(three_hit and stations.size() == 3 and stations[1] == 0.0
+		and stations[0] < 0.0 and is_equal_approx(stations[0], -stations[2]),
+		label + " takes hits from the center and both sides while a fourth zombie waits")
+	if not three_hit:
+		print("Attack stations: ", house._attack_stations, " orders: ", house.attackers,
+			" approaches: ", [house.shelter_approach(-19.0), house.shelter_approach(), house.shelter_approach(19.0)],
+			" positions: ", wave.map(func(zombie): return [zombie, zombie.global_position, house.layout.to_local(zombie.global_position)]),
+			" paths: ", house._paths)
+	for zombie in wave:
+		zombie.attack_damage = 65.0
 	var entered := await until(func(): return house.monsters.size() == wave.size(), 520)
 	if not entered:
 		print("Crowd diagnostic: lane ", house._crossing_lane, " door ", house.layout.entrance,
 			" residents ", house.layout.to_local(resident.global_position), " inside ", house.monsters.size(),
 			" depths ", wave.map(func(zombie): return house.layout.depth(zombie)),
 			" positions ", wave.map(func(zombie): return house.layout.to_local(zombie.global_position)),
-			" targets ", wave.map(func(zombie): return zombie.aggro_target), " melee ", house._melee_positions)
+			" targets ", wave.map(func(zombie): return zombie.aggro_target), " foyer ", house._foyer_positions)
+		if is_instance_valid(house._crossing):
+			var entrant := house._crossing
+			print("Crossing diagnostic: ", entrant, " started ", house._crossing_started, " body depth ",
+				house.layout.entry_clearance(entrant), " velocity ", entrant.velocity,
+				" collisions ", range(entrant.get_slide_collision_count()).map(func(i): return entrant.get_slide_collision(i).get_collider()))
 	check(entered, "Four tightly grouped assaulters pass through a shared doorway")
 	var contacts := await until(func(): return resident.encounter_participants.size() >= 2, 300)
 	if not contacts:

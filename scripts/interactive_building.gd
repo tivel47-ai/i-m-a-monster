@@ -6,6 +6,9 @@ const ARMAMENT_SHELTERS := ["small", "large", "square", "L", "farmhouse", "black
 
 const ARRIVAL := 1.5
 const REPATH_SECONDS := 0.35
+const ATTACK_FLANK := 19.0
+const ENTRY_SPACING_SECONDS := 0.35
+const EXIT_WITHOUT_PROGRESS_SECONDS := 3.0
 const SIGNAL_DOOR_HP := 500.0
 const SHELTER_PLACE_SPACING := 24.0
 const SHELTER_DOOR_CLEARANCE := 36.0
@@ -44,6 +47,7 @@ var _cottage_entrance := false
 var _doorway_actor: CharacterBody2D
 var _doorway_actor_z := 0
 var _next_exit_hit := 0.0
+var _next_entry_at := 0.0
 var _paths: Dictionary = {}
 var _rest: Dictionary = {}
 var _worker_retry: Dictionary = {}
@@ -53,6 +57,7 @@ var _melee_positions: Dictionary = {}
 var _foyer_positions: Dictionary = {}
 var _blocked_lane: Dictionary = {}
 var _exit_retry_after: Dictionary = {}
+var _exit_wait_since := INF
 var _elapsed := 0.0
 var _next_noise := 0.0
 var _roof_alpha := 1.0
@@ -261,6 +266,8 @@ func _physics_process(delta: float) -> void:
 	_remove_unavailable()
 	_prune_encounters()
 	_resolve_battle()
+	if battle_active or departing.is_empty():
+		_exit_wait_since = INF
 	_choose_crossing()
 	if is_instance_valid(_crossing):
 		_advance_crossing(delta)
@@ -371,12 +378,14 @@ func _choose_crossing() -> void:
 			_begin_crossing(nearest, true)
 			return
 	if not _blocked() and not attackers.is_empty():
+		if _elapsed < _next_entry_at:
+			return
 		var nearest: CharacterBody2D
 		var distance := INF
 		for zombie in attackers:
 			if _exterior_combat(zombie):
 				continue
-			var distance_to_door: float = zombie.global_position.distance_squared_to(layout.exterior())
+			var distance_to_door: float = zombie.global_position.distance_squared_to(layout.exterior(0.0))
 			if distance_to_door < distance:
 				nearest = zombie
 				distance = distance_to_door
@@ -394,6 +403,8 @@ func _choose_crossing() -> void:
 
 
 func _begin_crossing(actor: CharacterBody2D, exits: bool) -> void:
+	if exits and reserve_shelter_places and _exit_wait_since == INF:
+		_exit_wait_since = _elapsed
 	_crossing = actor
 	_crossing_out = exits
 	_crossing_started = false
@@ -415,7 +426,7 @@ func _choose_lane(actor: CharacterBody2D) -> void:
 	query.shape = body.shape
 	query.collision_mask = 2 | 8
 	query.exclude = [actor.get_rid()]
-	var lanes := [0.0] if _cottage_entrance else [0.0, -flank, flank]
+	var lanes := [0.0] if _single_file_entrance() else [0.0, -flank, flank]
 	for side: float in lanes:
 		var inside := layout.interior(side, inside_depth)
 		var outside := shelter_approach(side)
@@ -452,6 +463,19 @@ func _end_crossing() -> void:
 
 func _advance_crossing(delta: float) -> void:
 	var actor := _crossing
+	var pass_allies := _crossing_out and not battle_active and _elapsed - _exit_wait_since >= EXIT_WITHOUT_PROGRESS_SECONDS
+	if not pass_allies:
+		_move_crossing(actor, delta, false)
+		return
+	# Like the approach to a defensive post, only this movement skips friendly bodies.
+	var mask := actor.collision_mask
+	actor.collision_mask &= ~actor.collision_layer
+	_move_crossing(actor, delta, true)
+	if is_instance_valid(actor) and actor.is_alive():
+		actor.collision_mask = mask
+
+
+func _move_crossing(actor: CharacterBody2D, delta: float, pass_allies: bool) -> void:
 	var zombie := actor.is_in_group("player_units")
 	if not zombie and actor.threat_reaction.is_exposure_frozen():
 		return
@@ -465,7 +489,9 @@ func _advance_crossing(delta: float) -> void:
 		if not zombie and (battle_active or (actor.is_in_collision() if actor == signal_operator else _entrance_threatened())):
 			_end_crossing()
 			return
-		if _stalled(actor):
+		var at_exit_approach := _crossing_out and reserve_shelter_places \
+			and actor.global_position.distance_to(_crossing_approach) <= ARRIVAL
+		if _stalled(actor) and not at_exit_approach:
 			_blocked_lane[actor] = {"side": _crossing_lane, "until": _elapsed + 2.0}
 			if zombie and _crossing_out and layout.depth(actor) <= -layout.entry_clearance(actor):
 				# Another departing zombie may be the one blocking the approach.
@@ -507,8 +533,11 @@ func _advance_crossing(delta: float) -> void:
 	var destination := layout.exterior(clearance + 1.0, _crossing_lane) if _crossing_out else layout.interior(_crossing_lane, inside_depth)
 	if _cottage_exit_goal.is_finite():
 		destination = _cottage_exit_goal
+	if pass_allies and layout.depth(actor) >= clearance and not _can_stand(actor, destination, actor.collision_layer):
+		# Leave room for both bodies before handing control back on the street.
+		destination = _queue_point(actor, 1, _crossing_lane)
 	var before := actor.global_position
-	_step(actor, destination, speed, delta)
+	_step(actor, destination, speed, delta, zombie and not _crossing_out and not monsters.is_empty())
 	_sort_doorway_actor(actor)
 	if actor.global_position.distance_squared_to(before) < 0.0025:
 		_crossing_stalled += delta
@@ -526,6 +555,9 @@ func _advance_crossing(delta: float) -> void:
 			if _cottage_exit_goal.is_finite() and actor.global_position.distance_to(_cottage_exit_goal) > ARRIVAL \
 				and _crossing_stalled < 0.6:
 				return
+		if pass_allies and not _can_stand(actor, actor.global_position, actor.collision_layer):
+			return
+		_exit_wait_since = INF
 		residents.erase(actor)
 		monsters.erase(actor)
 		departing.erase(actor)
@@ -544,6 +576,8 @@ func _advance_crossing(delta: float) -> void:
 			_attack_stations.erase(actor)
 			_blocked_lane.erase(actor)
 			_enter_monster(actor)
+			if _single_file_entrance():
+				_next_entry_at = _elapsed + ENTRY_SPACING_SECONDS
 			_end_crossing()
 		else:
 			shelter_queue.erase(actor)
@@ -664,31 +698,39 @@ func _update_attackers(delta: float) -> void:
 		if zombie != _crossing and not _exterior_combat(zombie):
 			available.append(zombie)
 	_assign_attack_stations(available, blocked)
-	if _doorway_actor != _crossing and not _attack_stations.has(_doorway_actor):
+	if _doorway_actor != _crossing and (not blocked or not _attack_stations.has(_doorway_actor)):
 		_set_doorway_actor(null)
 	var waiting: Array[Vector2] = []
 	for zombie in available:
-		if _attack_stations.has(zombie):
+		if blocked and _attack_stations.has(zombie):
 			var order: Dictionary = attackers[zombie]
-			var side: float = _attack_stations[zombie]
+			var station: Vector2 = _attack_stations[zombie]
+			var side := station.x
 			var clearance := layout.clearance(zombie) + 1.0
-			var point := layout.exterior(clearance, side)
+			var point := layout.exterior(clearance + station.y, side)
 			var depth := layout.depth(zombie)
-			var alignment := ARRIVAL if _cottage_entrance else 5.0
+			var alignment := ARRIVAL if _cottage_entrance and side == 0.0 else 5.0
 			var staged: bool = absf(_lateral(zombie.global_position) - side) < alignment \
 				and depth <= BuildingInterior.EXTERIOR_OFFSET + 2.0 and (not _cottage_entrance or depth >= 0.0)
 			var speed: float = zombie.combat_movement_speed()
 			if staged or _walk(zombie, shelter_approach(side), speed, delta, false, 2.0):
 				_step(zombie, point, speed, delta, true)
-			if _cottage_entrance and not is_instance_valid(_crossing):
+			if side == 0.0 and _cottage_entrance and not is_instance_valid(_crossing):
 				_sort_doorway_actor(zombie)
 			if _elapsed >= float(order.next_hit) and zombie.global_position.distance_to(point) <= 6.0:
 				order.next_hit = _elapsed + zombie.effective_attack_interval()
-				zombie.present_melee_execution(layout.to_global(layout.entrance))
+				var door_edge := maxf(layout.half_width - 2.0, 0.0)
+				zombie.present_melee_execution(layout.exterior(0.0, clampf(side, -door_edge, door_edge)))
 				_damage_entrance(zombie.entrance_damage())
 				if not _blocked():
 					return
 		else:
+			var station: Vector2 = _attack_stations.get(zombie, Vector2.ZERO)
+			var clearance := layout.clearance(zombie) + 1.0
+			if not blocked and station.x != 0.0 \
+				and zombie.global_position.distance_to(layout.exterior(clearance + station.y, station.x)) <= 6.0:
+				zombie.velocity = Vector2.ZERO
+				continue
 			var point := _waiting_point(zombie, waiting)
 			if point.is_finite():
 				waiting.append(point)
@@ -699,32 +741,60 @@ func _update_attackers(delta: float) -> void:
 
 func _assign_attack_stations(available: Array[Node2D], blocked: bool) -> void:
 	if not blocked:
-		_attack_stations.clear()
 		return
-	var sides := [0.0, -19.0, 19.0] if layout.half_width >= 25.0 and not _cottage_entrance else [0.0]
 	for zombie in _attack_stations.keys():
 		if not available.has(zombie):
 			_attack_stations.erase(zombie)
-		else:
-			sides.erase(_attack_stations[zombie])
-	while not sides.is_empty():
-		var best: Node2D = null
-		var best_side := 0.0
-		var distance := INF
-		for zombie in available:
-			if _attack_stations.has(zombie):
+	if _attack_stations.size() == 3:
+		return
+	var candidates := available.filter(func(zombie): return not _attack_stations.has(zombie))
+	if candidates.is_empty():
+		return
+	var sides := _attack_sides(candidates[0])
+	for side in _attack_stations.values():
+		sides.erase(side)
+	var count := mini(sides.size(), candidates.size())
+	if count == 0:
+		return
+	var center := layout.exterior()
+	candidates.sort_custom(func(a, b):
+		return a.global_position.distance_squared_to(center) < b.global_position.distance_squared_to(center))
+	candidates.resize(count)
+	if count < sides.size():
+		# Fill the center first, then use the flank nearest the approaching group.
+		var reference := _lateral(candidates.back().global_position)
+		sides.sort_custom(func(a: Vector2, b: Vector2):
+			if a.x == 0.0 or b.x == 0.0:
+				return a.x == 0.0 and b.x != 0.0
+			return absf(a.x - reference) < absf(b.x - reference))
+		sides.resize(count)
+	# Match left to right so attackers arriving together don't cross each other's approach.
+	sides.sort_custom(func(a: Vector2, b: Vector2): return a.x < b.x)
+	candidates.sort_custom(func(a, b): return _lateral(a.global_position) < _lateral(b.global_position))
+	for i in count:
+		_attack_stations[candidates[i]] = sides[i]
+
+
+func _attack_sides(zombie: CharacterBody2D) -> Array[Vector2]:
+	var sides: Array[Vector2] = []
+	if shelter_approach().is_finite():
+		sides.append(Vector2.ZERO)
+	var clearance := layout.clearance(zombie) + 1.0
+	var minimum_spacing := 2.0 * layout.side_clearance(zombie) + 2.0
+	var fallback := sides.duplicate()
+	for setback in [0.0, 6.0, 10.0]:
+		for spacing: float in [ATTACK_FLANK, 15.0, minimum_spacing]:
+			if spacing < minimum_spacing:
 				continue
-			for side in sides:
-				var point := shelter_approach(side)
-				var cost := zombie.global_position.distance_squared_to(point)
-				if cost < distance:
-					distance = cost
-					best = zombie
-					best_side = side
-		if best == null:
-			break
-		_attack_stations[best] = best_side
-		sides.erase(best_side)
+			var open := sides.duplicate()
+			for side: float in [-spacing, spacing]:
+				if shelter_approach(side).is_finite() and _can_stand(zombie, layout.exterior(clearance + setback, side), 1):
+					open.append(Vector2(side, setback))
+			if open.size() == sides.size() + 2:
+				return open
+			if open.size() > fallback.size():
+				fallback = open
+	return fallback
 
 
 func _waiting_point(actor: Node2D, occupied: Array[Vector2]) -> Vector2:
@@ -862,6 +932,7 @@ func _displace_outside(actor: CharacterBody2D) -> bool:
 
 
 func _update_battle(delta: float) -> void:
+	var single_file := _single_file_entrance()
 	for zombie in monsters:
 		if zombie == _crossing:
 			continue
@@ -873,7 +944,7 @@ func _update_battle(delta: float) -> void:
 		if target == null:
 			_melee_positions.erase(zombie)
 			_idle_inside(zombie, delta)
-		elif _cottage_entrance and _make_room_for_entry(zombie, delta):
+		elif single_file and _make_room_for_entry(zombie, delta):
 			target.leave_encounter(zombie)
 			_melee_positions.erase(zombie)
 		elif zombie.engage_defender(target):
@@ -881,7 +952,7 @@ func _update_battle(delta: float) -> void:
 			_foyer_positions.erase(zombie)
 			if attackers.is_empty():
 				_shift_melee_contact(zombie, target, delta)
-		elif not _cottage_entrance and _make_room_for_entry(zombie, delta):
+		elif not single_file and _make_room_for_entry(zombie, delta):
 			_melee_positions.erase(zombie)
 		elif not _advance_to_melee(zombie, target, delta) and layout.depth(zombie) > -34.0:
 			_idle_inside(zombie, delta)
@@ -925,6 +996,10 @@ func _engage_resident_target(resident: Node2D, target: Node2D, delta: float) -> 
 		_melee_positions.erase(resident)
 
 
+func _single_file_entrance() -> bool:
+	return _cottage_entrance or layout.half_width < 25.0
+
+
 func _make_room_for_entry(zombie: CharacterBody2D, delta: float) -> bool:
 	if attackers.is_empty() or _crossing_out:
 		_foyer_positions.erase(zombie)
@@ -934,25 +1009,31 @@ func _make_room_for_entry(zombie: CharacterBody2D, delta: float) -> bool:
 		_walk(zombie, previous, zombie.combat_movement_speed(), delta, true)
 		return true
 	_foyer_positions.erase(zombie)
-	if not _crossing_started or not is_instance_valid(_crossing) or layout.depth(zombie) < -27.0 or layout.depth(_crossing) > 8.0:
+	var single_file := _single_file_entrance()
+	var clear_depth := 48.0 if single_file else 32.0
+	var clear_side := 2.0 * layout.side_clearance(zombie) + 4.0 if single_file else 20.0
+	if single_file:
+		if layout.depth(zombie) < -clear_depth or absf(_lateral(zombie.global_position) - _crossing_lane) >= clear_side:
+			return false
+	elif not _crossing_started or not is_instance_valid(_crossing) or layout.depth(zombie) < -27.0 or layout.depth(_crossing) > 8.0:
 		return false
 	var best := Vector2.INF
 	var distance := INF
-	for depth in [20.0, 26.0, 34.0, 42.0]:
-		for side in [-42.0, 42.0, -32.0, 32.0, 0.0]:
+	for depth in [20.0, 26.0, 34.0, 42.0, 56.0, 68.0]:
+		for side in [-42.0, 42.0, -32.0, 32.0, -16.0, 16.0, 0.0]:
 			var raw := layout.interior(side, depth)
 			var point := NavigationServer2D.map_get_closest_point(layout.map, raw)
 			var cost := zombie.global_position.distance_squared_to(point)
 			if cost >= distance or layout.depth_at(point) > -18.0:
 				continue
-			if layout.depth_at(point) > -32.0 and absf(_lateral(point) - _crossing_lane) < 20.0:
+			if layout.depth_at(point) > -clear_depth and absf(_lateral(point) - _crossing_lane) < clear_side:
 				continue
 			if point.distance_to(previous) < 4.0:
 				continue
 			if _foyer_positions.values().any(func(other): return point.distance_to(other) < 18.0):
 				continue
 			var route := _path(zombie.global_position, point, layout.map, 1.0)
-			if _can_stand(zombie, point) and not route.is_empty() and _can_start_route(zombie, route):
+			if _can_stand(zombie, point) and not route.is_empty() and (single_file or _can_start_route(zombie, route)):
 				best = point
 				distance = cost
 	if not best.is_finite():
@@ -1047,11 +1128,11 @@ func _melee_position_clear(actor: CharacterBody2D, target: Node2D, point: Vector
 	return _can_stand(actor, point)
 
 
-func _can_stand(actor: CharacterBody2D, point: Vector2) -> bool:
+func _can_stand(actor: CharacterBody2D, point: Vector2, collision_mask := 1 | 2 | 8) -> bool:
 	var query := PhysicsShapeQueryParameters2D.new()
 	query.shape = actor.get_node("CollisionShape2D").shape
 	query.transform = Transform2D(0.0, point)
-	query.collision_mask = 1 | 2 | 8
+	query.collision_mask = collision_mask
 	query.exclude = [actor.get_rid()]
 	return get_world_2d().direct_space_state.intersect_shape(query, 1).is_empty()
 
