@@ -16,7 +16,7 @@ const ZOMBIE_INFECTION = preload("res://scripts/zombie_infection.gd")
 const ZOMBIE_PROGRESSION = preload("res://scripts/zombie_progression.gd")
 const ZOMBIE_MISSION_BUILD = preload("res://scripts/zombie_mission_build.gd")
 const ZOMBIE_HORDE_COMMANDS = preload("res://scripts/zombie_horde_commands.gd")
-const PEASANT_CONVERSION_VISUAL = preload("res://scripts/peasant_conversion_visual.gd")
+const RESIDENT_CONVERSION_VISUAL = preload("res://scripts/peasant_conversion_visual.gd")
 var placement = GROUP_PLACEMENT.new()
 var mission_hud: Control
 
@@ -216,7 +216,7 @@ func _setup_buildings() -> void:
 	var test_homes := {"HouseNW": "ResidentialStreet", "HouseNE": "HomeNorthApproach",
 		"HouseSE": "HomeSouthApproach"}
 	var markers_by_building := {"Church": "Church", "GuardPost": "GuardYard", "Tavern": "Tavern",
-		"Blacksmith": "SmithYard", "Carpenter": "Carpenter", "Weaver": "Weaver",
+		"Blacksmith": "SmithYard", "Weaver": "Weaver",
 		"Storage": "Storage", "Barn": "Barn"}
 	for child in region.find_children("*", "StaticBody2D", true, false):
 		var body := child as StaticBody2D
@@ -963,18 +963,24 @@ func _on_resident_converted(resident: Node) -> void:
 		return
 
 	var form := mission_build.roll_conversion_form() if mission_build != null else ""
-	var peasant := resident.get_node_or_null("PeasantVisual") as PEASANT_CONVERSION_VISUAL.PEASANT
+	var body: Sprite2D = resident.body_visual_sprite()
 	var plays_conversion: bool = (
-		form.is_empty() and peasant != null and get_meta(&"peasant_conversion_sprites", false))
+		form.is_empty() and body != null and get_meta(&"resident_conversion_sprites", false))
 	var spawn_position: Vector2 = resident.global_position
 	if is_instance_valid(resident.building_task):
 		spawn_position = resident.building_task.prepare_resident_conversion(resident, plays_conversion)
 	if plays_conversion:
-		var clip := PEASANT_CONVERSION_VISUAL.new()
-		clip.name = "PeasantConversionVisual"
-		clip.appearance = PEASANT_CONVERSION_VISUAL.ZOMBIE_ART.random_appearance()
-		clip.faces_west = peasant.vision_direction() > 4
-		clip.position = resident.to_local(spawn_position)
+		var clip := RESIDENT_CONVERSION_VISUAL.new()
+		clip.name = "ResidentConversionVisual"
+		clip.appearance = RESIDENT_CONVERSION_VISUAL.ZOMBIE_ART.random_appearance()
+		if body.has_method("vision_direction"):
+			clip.faces_west = body.vision_direction() > 4
+		elif resident.unit_vision != null:
+			clip.faces_west = cos(resident.unit_vision.facing_angle()) < -0.01
+		clip.is_artisan = body.name == &"ArtisanVisual"
+		if body.name != &"PeasantVisual" and not clip.is_artisan:
+			clip.human_body = body
+		resident.global_position = spawn_position
 		_pending_resident_conversions[resident_id] = true
 		resident.set_physics_process(false)
 		clip.finished.connect(_spawn_converted_resident.bind(

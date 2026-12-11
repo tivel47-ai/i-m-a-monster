@@ -172,7 +172,7 @@ func check_monster_roster() -> void:
 					ART._appearance_rng.seed = value
 					break
 		resident.player_infection_timer.timeout.emit()
-		var clip := resident.get_node_or_null("PeasantConversionVisual")
+		var clip := resident.get_node_or_null("ResidentConversionVisual")
 		if clip != null:
 			clip._physics_process(clip.DURATION)
 	var units: Array[Node] = mission._owned_zombies()

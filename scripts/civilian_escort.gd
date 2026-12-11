@@ -279,9 +279,6 @@ func choose_safety_marker() -> Node2D:
 	var public_sites: Array[Node2D] = []
 	var home = actor.private_shelter_marker()
 	if home is Node2D: private_sites.append(home)
-	if role() == "artisan":
-		var workshop = actor.get_node_or_null(actor.work_point_path)
-		if workshop is Node2D and workshop != home: private_sites.append(workshop)
 	var points = actor.get_node_or_null(actor.points_of_interest_path)
 	if points != null:
 		for name in ["Church", "Square"]:

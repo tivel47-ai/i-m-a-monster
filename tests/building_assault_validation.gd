@@ -754,7 +754,7 @@ func converted_target_during_assault() -> void:
 	resident.current_health = fighter.attack_damage
 	fighter.infection_chance = 1.0
 	fighter._on_encounter_attack_timer_timeout()
-	check(resident.has_node("PeasantConversionVisual") and mission.infected_residents == 0,
+	check(resident.has_node("ResidentConversionVisual") and mission.infected_residents == 0,
 		"The lethal attack starts the conversion clip before the zombie is counted")
 	check(pursuer.aggro_target == null, "Conversion clears the pursuit target before the peasant is freed")
 	var resident_ref: WeakRef = weakref(resident)

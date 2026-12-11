@@ -372,8 +372,9 @@ func test_wave_and_squad() -> void:
 	var expanded_count: int = original_count + squad.soldiers.size()
 	check(mission.total_residents == expanded_count and squad.soldiers.all(func(actor): return actor.global_position.distance_to(entries[1]) < 110.0 and not formation.eligible(actor)), "All soldiers arrive together and count for victory while keeping their own squad roster")
 	var expanded_goal := ceili(float(expanded_count * mission.TARGET_PERCENT) / 100.0)
-	await frames(9)
-	check(mission.mission_hud.objective_label.text.begins_with("Цель: %d из %d жителей" % [expanded_goal, expanded_count]), "The visible objective rises automatically when the wave deploys")
+	var objective_text := "Цель: %d из %d жителей" % [expanded_goal, expanded_count]
+	check(await until(func(): return mission.mission_hud.objective_label.text.begins_with(objective_text), 15),
+		"The visible objective rises automatically when the wave deploys")
 	var crossbows: int = squad.soldiers.filter(func(actor): return actor.defense_ranged_weapon).size()
 	check(crossbows > 0 and crossbows * 2 < squad.soldiers.size() and squad.guard_variants.has(&"spear")
 		and squad.guard_variants.has(&"shield") and squad.guard_variants.has(&"sword")
@@ -431,8 +432,10 @@ func test_wave_and_squad() -> void:
 	squad._update_cohesion(squad.waypoint, defense.elapsed + 20.0)
 	check(not squad.isolated.has(isolated), "An isolated living soldier can rejoin")
 	soldier.apply_player_infection(1000.0)
+	var soldier_id := soldier.get_instance_id()
 	soldier._complete_conversion()
-	check(mission.total_residents == expanded_count and mission.converted_resident_ids.has(soldier.get_instance_id()), "Converted reinforcements advance the objective without shrinking the population")
+	check(await until(func(): return mission.converted_resident_ids.has(soldier_id), 140)
+		and mission.total_residents == expanded_count, "Converted reinforcements advance the objective without shrinking the population")
 	var casualty: Node2D = squad.soldiers[1]
 	casualty._die()
 	check(mission.dead_resident_ids.has(casualty.get_instance_id()) and mission.total_residents == expanded_count, "Killed reinforcements also advance the objective exactly once")
@@ -775,12 +778,17 @@ func test_converted_melee_support() -> void:
 	var converted_id := converted.get_instance_id()
 	var enemy := spawn_monster(candidate.global_position + Vector2(30, 0))
 	for actor in actors.slice(1, 4):
+		if actor.escort != null:
+			actor.escort.clear_equipment()
 		formation.controller(actor).target = enemy
 	check(not formation.melee_support_available(candidate, enemy), "Three live defenders fill the melee support limit")
 	# Hold the periodic roster refresh so the real conversion frees the node
 	# while other defenders can still consult its controller.
 	formation.set_physics_process(false)
 	converted._complete_conversion()
+	var clip := converted.get_node_or_null("ResidentConversionVisual")
+	if clip != null:
+		clip._physics_process(clip.DURATION)
 	await frames(2)
 	check(not is_instance_valid(converted) and formation.controllers.has(converted_id), "Converted defender is freed before the roster refresh")
 	check(formation.melee_support_available(candidate, enemy), "Melee support excludes the freed defender before the roster refresh")

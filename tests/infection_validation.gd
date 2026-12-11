@@ -134,12 +134,19 @@ func run() -> void:
 	root.add_child(app)
 	await launch()
 	check_conversion_frames()
-	await outdoors_and_recovery()
-	await restart()
-	await interiors()
-	await restart()
-	await threshold_conversion()
-	await lifecycle()
+	if "--resident-conversion-only" in OS.get_cmdline_user_args():
+		await resident_conversion_clips(false)
+		await restart()
+		await resident_conversion_clips(true)
+		await restart()
+		await threshold_conversion()
+	else:
+		await outdoors_and_recovery()
+		await restart()
+		await interiors()
+		await restart()
+		await threshold_conversion()
+		await lifecycle()
 	app.queue_free()
 	await frame()
 	if FileAccess.file_exists(profile_path):
@@ -178,6 +185,40 @@ func check_conversion_frames() -> void:
 	check(all_frames_fit and covered_cells.size() == 64,
 		"All 64 transition cells have mipmaps and fit the shared foot anchor")
 	check(idle_matches, "All eight endings use the exact first idle frame of the same appearance and direction")
+	check_artisan_conversion_frames()
+
+
+func check_artisan_conversion_frames() -> void:
+	var artisan := CONVERSION.new()
+	artisan.is_artisan = true
+	var atlas := CONVERSION.ARTISAN_TRANSITION_ATLAS.get_image()
+	var cells_fit := atlas.has_mipmaps()
+	var frames_match := true
+	var common := CONVERSION.new()
+	for west in [false, true]:
+		artisan.faces_west = west
+		common.faces_west = west
+		artisan._show_frame(0)
+		frames_match = frames_match and artisan.texture == CONVERSION.ARTISAN_ATLAS
+		for pose in range(1, CONVERSION.VARIANT_START):
+			artisan._show_frame(pose)
+			common._show_frame(pose)
+			var bounds := atlas.get_region(Rect2i(artisan.region_rect)).get_used_rect()
+			cells_fit = cells_fit and bounds.has_area() and bounds.position.y >= 4 and bounds.end.y <= 119
+			frames_match = frames_match and artisan.texture == CONVERSION.ARTISAN_TRANSITION_ATLAS \
+				and artisan.flip_h == west and artisan.region_rect == common.region_rect
+		for appearance in ORDINARY_ART.VIEWS.size():
+			artisan.appearance = appearance
+			common.appearance = appearance
+			for pose in range(CONVERSION.VARIANT_START, CONVERSION.FRAME_COUNT):
+				artisan._show_frame(pose)
+				common._show_frame(pose)
+				frames_match = frames_match and artisan.texture == common.texture \
+					and artisan.region_rect == common.region_rect and artisan.flip_h == common.flip_h
+	check(cells_fit, "All 15 craftsman transition cels have mipmaps and fit the foot anchor")
+	check(frames_match, "Both craftsman diagonals keep their identity through frame 15 and match all four zombie endings")
+	artisan.free()
+	common.free()
 
 
 func outdoors_and_recovery() -> void:
@@ -245,9 +286,9 @@ func outdoors_and_recovery() -> void:
 	check(await until(func(): return is_instance_valid(peasant) and peasant.player_infection_timer.time_left < 0.2, 650),
 		"Pending infection persists until near the end of its ten-second timer")
 	check(mission.infected_residents == 0, "Pending infection adds no victory progress")
-	check(await until(func(): return peasant.has_node("PeasantConversionVisual"), 30),
+	check(await until(func(): return peasant.has_node("ResidentConversionVisual"), 30),
 		"Natural expiry starts the peasant conversion clip")
-	var clip := peasant.get_node_or_null("PeasantConversionVisual") as CONVERSION
+	var clip := peasant.get_node_or_null("ResidentConversionVisual") as CONVERSION
 	if clip == null:
 		return
 	var appearance := clip.appearance
@@ -255,7 +296,7 @@ func outdoors_and_recovery() -> void:
 	var anchor := peasant.global_position
 	mission._on_resident_converted(peasant)
 	check(mission.infected_residents == 0 and get_nodes_in_group("player_units").is_empty()
-		and not peasant.is_alive() and peasant.get_node("PeasantConversionVisual") == clip,
+		and not peasant.is_alive() and peasant.get_node("ResidentConversionVisual") == clip,
 		"Conversion is committed once while the body is inactive and the zombie has not spawned")
 	mission.toggle_tactical_pause()
 	var clip_time := clip._elapsed
@@ -293,8 +334,10 @@ func outdoors_and_recovery() -> void:
 	lethal_attack(artisan, zombie, 1.0)
 	artisan._on_transformation_timer_timeout()
 	artisan._complete_conversion()
-	check(mission.infected_residents == 2 and mission.killed_residents == 0 and ability.recovery_progress == 0
-		and get_nodes_in_group("player_units").size() == 2 and artisan.player_infection_timer.is_stopped(),
+	check(artisan.has_node("ResidentConversionVisual") and artisan.player_infection_timer.is_stopped()
+		and await until(func(): return mission.infected_residents == 2, CONVERSION_TICKS)
+		and mission.killed_residents == 0 and ability.recovery_progress == 0
+		and get_nodes_in_group("player_units").size() == 2,
 		"Lethal zombie hit converts secretly infected resident once and earns no kill credit")
 	var uncredited: Node2D = residents("peasant")[0]
 	uncredited.take_damage(1000.0)
@@ -349,6 +392,88 @@ func shelter(building: InteractiveBuilding, actor: Node2D) -> bool:
 	return building.request_shelter(actor) and await until(func(): return actor.interior_building == building, 150)
 
 
+func resident_conversion_clips(indoors: bool) -> void:
+	settle_residents()
+	var cases := {}
+	for resident in mission.villagers:
+		var role: String = resident.get_meta("village_role")
+		var label: String = resident.guard_variant if role == "guard" else role
+		if not cases.has(label):
+			cases[label] = resident
+	var location := "indoors" if indoors else "outdoors"
+	check(cases.size() == 8, "All five human types and all four guard variants covered " + location)
+	if not indoors:
+		var reinforcement: Node2D = mission._spawn_reinforcement(&"spear", Vector2(2200, 1520), null)
+		reinforcement.autonomous_movement_enabled = false
+		cases["reinforcement guard"] = reinforcement
+	if indoors:
+		var home := 1
+		for actor in cases.values():
+			var house: InteractiveBuilding = mission.shelter_buildings[mission.get_node("VillagePointsOfInterest/Home%d" % home)]
+			check(await shelter(house, actor), "%s reaches a cottage interior" % actor.name)
+			home += 1
+
+	var attacking: Array[Node2D] = []
+	var expected: Array[Dictionary] = []
+	for label in cases:
+		var actor: Node2D = cases[label]
+		var house: InteractiveBuilding = actor.interior_building
+		var attacker := spawn_zombie(actor.global_position + Vector2(12, 0))
+		if house != null:
+			house._enter_monster(attacker)
+		attacking.append(attacker)
+		var body: Sprite2D = actor.body_visual_sprite()
+		var human_region := body.region_rect
+		lethal_attack(actor, attacker, 1.0)
+		var clip := actor.get_node_or_null("ResidentConversionVisual") as CONVERSION
+		check(clip != null and actor.is_converted()
+			and (not indoors or house != null and house.battle_active),
+			"%s starts a conversion clip after lethal combat %s" % [label, location])
+		if clip == null:
+			continue
+		var selected_human := clip.human_body == body and body.visible and is_zero_approx(clip.self_modulate.a) \
+			and body.region_rect == human_region and not body.is_physics_processing()
+		match label:
+			"peasant": selected_human = clip.human_body == null and clip.texture == CONVERSION.PEASANT.ATLAS
+			"artisan": selected_human = clip.human_body == null and clip.texture == CONVERSION.ARTISAN_ATLAS
+		check(clip.get_parent() == actor and selected_human,
+			"%s opens on its human appearance %s" % [label, location])
+		expected.append({"clip": clip, "house": house, "point": actor.global_position,
+			"appearance": clip.appearance, "direction": clip.idle_direction(), "label": label,
+			"human_region": human_region})
+
+	for tick in 13:
+		await frame()
+	for entry in expected:
+		var clip := entry.clip as CONVERSION
+		var early_atlas := CONVERSION.ARTISAN_TRANSITION_ATLAS if entry.label == "artisan" else CONVERSION.TRANSITION_ATLAS
+		check(clip._frame == 2 and clip.texture == early_atlas
+			and clip.region_rect.position == Vector2(CONVERSION.PEASANT.CELL.x, 0)
+			and (clip.human_body == null or (clip.self_modulate.a > 0.0
+				and clip.human_body.region_rect == entry.human_region and not clip.human_body.is_physics_processing())),
+			"%s plays the first infection poses with the original human sprite frozen %s" % [entry.label, location])
+	for tick in 65:
+		await frame()
+	check(mission.infected_residents == 0 and mission.killed_residents == 0,
+		"Pending clips do not change the counters " + location)
+	for entry in expected:
+		var clip := entry.clip as CONVERSION
+		check(is_instance_valid(clip) and clip._frame >= CONVERSION.HUMAN_BLEND_FRAMES
+			and clip.self_modulate.a == 1.0 and (clip.human_body == null or not clip.human_body.visible),
+			"%s advances to the shared rise %s" % [entry.label, location])
+	check(await until(func(): return mission.infected_residents == cases.size(), CONVERSION_TICKS)
+		and mission.killed_residents == 0 and mission.reinforcement_units.is_empty(),
+		"Each completed clip creates one zombie and counts one outcome " + location)
+	var converted := get_nodes_in_group("player_units").filter(func(unit): return not attacking.has(unit))
+	for entry in expected:
+		var matches := func(unit) -> bool:
+			return (unit.interior_building == entry.house and has_conversion_visual(unit)
+				and unit.ordinary_appearance == entry.appearance and unit.conversion_idle_direction == entry.direction
+				and unit.global_position.distance_to(entry.point) < 3.0)
+		check(converted.any(matches),
+			"%s hands off to the same position, interior and appearance %s" % [entry.label, location])
+
+
 func interiors() -> void:
 	settle_residents()
 	var building: InteractiveBuilding = mission.shelter_buildings[mission.get_node("VillagePointsOfInterest/Home1")]
@@ -379,7 +504,7 @@ func interiors() -> void:
 	check(await until(func(): return walking.interior_building == null, 180)
 		and walking.has_player_infection(), "Indoor-to-outdoor transition retains the infection")
 	walking.take_damage(1000.0)
-	check(walking.has_node("PeasantConversionVisual")
+	check(walking.has_node("ResidentConversionVisual")
 		and await until(func(): return mission.infected_residents == 1, CONVERSION_TICKS)
 		and building.monsters.is_empty(),
 		"Lethal damage after exiting converts at the outdoor location")
@@ -390,7 +515,7 @@ func interiors() -> void:
 	building.door_closed = true
 	building._refresh_entrance()
 	first.take_damage(1000.0)
-	check(first.has_node("PeasantConversionVisual") and building.monsters.is_empty()
+	check(first.has_node("ResidentConversionVisual") and building.monsters.is_empty()
 		and await until(func(): return not building.monsters.is_empty(), CONVERSION_TICKS),
 		"A peasant inside the house animates before the building receives the new zombie")
 	var first_inside: Node2D = building.monsters[0]
@@ -432,7 +557,7 @@ func threshold_conversion() -> void:
 		check(false, "Resident reaches the threshold on their way out")
 		return
 	resident.take_damage(1000.0)
-	check(resident.has_node("PeasantConversionVisual") and building._crossing == null
+	check(resident.has_node("ResidentConversionVisual") and building._crossing == null
 		and building.monsters.is_empty(),
 		"Conversion at the threshold plays on the interior side and releases the crossing at once")
 	check(await until(func(): return building.monsters.size() == 1, CONVERSION_TICKS),

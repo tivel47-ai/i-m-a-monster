@@ -128,7 +128,7 @@ func run() -> void:
 
 
 func _finish_conversion_clip(resident: Node) -> void:
-	var clip := resident.get_node_or_null("PeasantConversionVisual")
+	var clip := resident.get_node_or_null("ResidentConversionVisual")
 	if clip != null:
 		clip._physics_process(clip.DURATION)
 

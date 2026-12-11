@@ -128,7 +128,7 @@ func check_conversion_and_evidence() -> void:
 	priest._start_transformation()
 	priest.transformation_timer.stop()
 	priest._on_transformation_timer_timeout()
-	await frames(5)
+	await frames(140)
 	var converted: Node2D
 	for enemy in get_nodes_in_group("player_units"):
 		if not units.has(enemy): converted = enemy

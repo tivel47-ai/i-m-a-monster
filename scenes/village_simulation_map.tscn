@@ -121,7 +121,7 @@ metadata/ordinary_zombie_sprites = true
 metadata/brute_sprites = true
 metadata/infected_form_sprites = true
 metadata/peasant_sprites = true
-metadata/peasant_conversion_sprites = true
+metadata/resident_conversion_sprites = true
 metadata/infection_mark_sprites = true
 metadata/artisan_sprites = true
 metadata/guard_sprites = true
@@ -5061,6 +5061,7 @@ position = Vector2(2230, 805)
 
 [node name="Carpenter" type="Marker2D" parent="VillagePointsOfInterest" unique_id=1416454247]
 position = Vector2(2453, 924)
+metadata/outdoor_workplace = true
 
 [node name="Weaver" type="Marker2D" parent="VillagePointsOfInterest" unique_id=1963418731]
 position = Vector2(2180, 1190)

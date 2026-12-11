@@ -311,6 +311,7 @@ func build() -> void:
 	village.set_meta("developer_process_bars", true)
 	village.set_meta("building_depth_sort", true)
 	village.set_meta("church_character_sprites", true)
+	village.set_meta("resident_conversion_sprites", true)
 	village.set_meta("map_size", Vector2(3000,2000))
 	var ground := patch(village,"Ground",Vector2(1500,1000),Vector2(3000,2000),Color.WHITE)
 	ground.z_index = -1
@@ -450,7 +451,7 @@ func build() -> void:
 		patch(anvil,"Neck",Vector2.ZERO,Vector2(12,10),Color("444a45"))
 	restore_authored_utility_building(workshops, "QuenchTub")
 	marker("SmithYard",Vector2(2230,805))
-	marker("Carpenter",carpenter.get_node("Approach").global_position)
+	marker("Carpenter",carpenter.get_node("Approach").global_position).set_meta(&"outdoor_workplace", true)
 	marker("Weaver",weaver.get_node("Approach").global_position)
 	marker("Storage",Vector2(2435,1180))
 	label_at(details,"SmithLabel","Кузница",Vector2(2220,544))

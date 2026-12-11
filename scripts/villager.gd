@@ -190,7 +190,9 @@ var _balance_profile: Dictionary = {}
 
 func private_shelter_marker(residential := false) -> Node2D:
 	if not residential and str(get_meta("village_role", "")) == "artisan":
-		return get_node_or_null(work_point_path) as Node2D if not work_point_path.is_empty() else null
+		var work := get_node_or_null(work_point_path) as Node2D if not work_point_path.is_empty() else null
+		if work != null and not work.get_meta(&"outdoor_workplace", false):
+			return work
 	return get_node_or_null(home_point_path) as Node2D if not home_point_path.is_empty() else null
 
 
@@ -1575,6 +1577,7 @@ func _complete_conversion() -> void:
 	if infection_source == InfectionSource.ZOMBIE_COMBAT:
 		polygon.color = converted_color
 	clear_bell_pose()
+	clear_well_pose()
 	clear_hearth_pose()
 	if _body_sprite != null:
 		_body_sprite.hide()

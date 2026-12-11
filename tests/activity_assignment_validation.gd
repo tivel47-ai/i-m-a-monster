@@ -33,7 +33,8 @@ func run() -> void:
 			ok = ok and home.size() == 1 and not work.is_empty() and actor.private_shelter_marker() == actor.get_node_or_null(actor.home_point_path)
 		else:
 			ok = ok and home.is_empty() and work.has(&"WorkWell") and actor.home_weight == 0.0
-			ok = ok and actor.private_shelter_marker() == actor.get_node_or_null(actor.work_point_path)
+			var shelter_path: NodePath = actor.home_point_path if actor.get_meta("work_site") == "Carpenter" else actor.work_point_path
+			ok = ok and actor.private_shelter_marker() == actor.get_node_or_null(shelter_path)
 	map.queue_free()
 	print("Activity assignment validation: ", "PASS" if ok else "FAIL")
 	quit(0 if ok else 1)

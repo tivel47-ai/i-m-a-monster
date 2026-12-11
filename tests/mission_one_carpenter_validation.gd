@@ -103,10 +103,42 @@ func _run() -> void:
 			ancestor = ancestor.get_parent() as Node2D
 		check(chain_sorted and mission.y_sort_enabled and pivot.z_index == 1 and
 				is_equal_approx(pivot.global_position.y, front_y - ACTOR_FEET_Y), "Actor-depth ground anchor: " + str(body.name))
+	await _check_shelter_route(mission, marker)
 	if render:
 		await _check_render(mission, shed, viewport)
 	print("Carpenter validation failures: ", failures)
 	quit(0 if failures == 0 else 1)
+
+
+func _check_shelter_route(mission: Node2D, work: Marker2D) -> void:
+	var carpenter := mission.get_node("Villagers/Artisan21")
+	var home := mission.get_node("VillagePointsOfInterest/Home9")
+	var cottage: InteractiveBuilding = mission.shelter_buildings[home]
+	check(carpenter.get_node(carpenter.work_point_path) == work and carpenter.private_shelter_marker() == home,
+		"Carpenter keeps the work assignment and uses Cottage09 as private shelter")
+	for resident in mission.villagers:
+		resident.autonomous_movement_enabled = resident == carpenter
+		if resident != carpenter and resident.get_meta("village_role") == "artisan":
+			var workshop: Node2D = resident.private_shelter_marker()
+			check(workshop == resident.get_node(resident.work_point_path) and mission.shelter_buildings.has(workshop),
+				"%s keeps a closed workshop as private shelter" % resident.name)
+
+	var nav: RID = carpenter.navigation_agent.get_navigation_map()
+	carpenter._stop_movement()
+	carpenter.global_position = work.global_position
+	var path := NavigationServer2D.map_get_path(nav, work.global_position, cottage.shelter_approach(), true)
+	check(path.size() > 1 and path[-1].distance_to(cottage.shelter_approach()) < 2.0,
+		"Cottage09 threshold is reachable from the carpenter yard")
+	var escort: Node = carpenter.escort
+	escort.alarm_home_probability = 1.0
+	check(escort.choose_safety_marker() == home, "ALARM private shelter selection uses Cottage09")
+	carpenter.defense.release_safety(carpenter)
+	carpenter.local_warning._accept_report(work.global_position + Vector2(70, 0))
+	for tick in 720:
+		await physics_frame
+		if carpenter.interior_building == cottage:
+			break
+	check(carpenter.interior_building == cottage, "A warned carpenter walks to Cottage09 and crosses the door")
 
 
 func _check_render(mission: Node2D, shed: Node2D, viewport: SubViewport) -> void:
