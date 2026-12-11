@@ -17,6 +17,7 @@ const HURT_CHANCE := 0.5
 
 enum Phase { FREE, ATTACK, HURT, DEATH }
 
+var starting_idle_direction := -1
 var _actor: Node2D
 var _timer: Timer
 var _last_position: Vector2
@@ -50,7 +51,12 @@ func _ready() -> void:
 	region_filter_clip_enabled = true
 	position.y = FEET_Y
 	offset = -Vector2(ART.ANCHOR)
-	_show_turn()
+	if starting_idle_direction >= 0:
+		_direction = starting_idle_direction * 2
+		_desired_direction = _direction
+		_show(0, first_idle_frame(_direction))
+	else:
+		_show_turn()
 
 
 func _physics_process(delta: float) -> void:
@@ -106,6 +112,10 @@ func _physics_process(delta: float) -> void:
 
 func vision_direction() -> int:
 	return posmod(_direction + 1, 16) >> 1
+
+
+static func first_idle_frame(direction: int) -> int:
+	return ART.IDLE_BREATHING[0] if direction == 2 else direction
 
 
 func play_attack(direction: Vector2, interval: float) -> void:

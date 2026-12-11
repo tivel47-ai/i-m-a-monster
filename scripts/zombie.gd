@@ -141,7 +141,9 @@ func _setup_form_visual() -> void:
 		if _uses_form_sprites(&"brute_sprites"):
 			_brute_visual = BRUTE_VISUAL.new()
 			_brute_visual.name = "BruteVisual"
+			_brute_visual.starting_idle_direction = conversion_idle_direction
 			_attach_form_visual(_brute_visual)
+			_portrait_region = Rect2(Vector2(2 * BRUTE_VISUAL.ART.CELL.x, 0), Vector2(BRUTE_VISUAL.ART.CELL))
 		return
 	if zombie_form in [PROGRESSION.CARRIER, PROGRESSION.HOUND] and _uses_form_sprites(&"infected_form_sprites"):
 		_infected_form_visual = INFECTED_FORM_VISUAL.new()

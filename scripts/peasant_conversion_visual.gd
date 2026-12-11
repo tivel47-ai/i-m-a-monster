@@ -6,6 +6,8 @@ const PEASANT = preload("res://scripts/peasant_visual.gd")
 const GUARD = preload("res://scripts/guard_visual.gd")
 const CROSSBOW = preload("res://scripts/crossbow_guard_visual.gd")
 const CHURCH_CHARACTER = preload("res://scripts/church_character_visual.gd")
+const BRUTE = preload("res://scripts/brute_visual.gd")
+const BRUTE_TRANSITION = preload("res://assets/sprites/characters/brute/conversion.png")
 const ZOMBIE_ART = preload("res://assets/sprites/characters/ordinary_zombie/frames.gd")
 const TRANSITION_ATLAS = preload("res://assets/sprites/characters/peasant/conversion.png")
 const ARTISAN_ATLAS = preload("res://assets/sprites/characters/artisan/frames.png")
@@ -29,13 +31,27 @@ const NON_BASE_APPEARANCES := 3
 const FIRST_VARIANT_CELL := FRAME_COUNT - 2
 const SOUTHEAST := 1
 const SOUTHWEST := 7
+const BRUTE_CELL := Vector2(192, 176)
+const BRUTE_ANCHOR := Vector2(96, 153)
+const HUMAN_PIXEL_SCALE := PEASANT.WORLD_HEIGHT / PEASANT.FRAME_HEIGHT
+const BRUTE_INTRO_FRAME_SECONDS := 0.09
+const BRUTE_MUTATION_FRAMES := 16
+const BRUTE_IDLE_FRAME := INTRO_FRAME_COUNT + BRUTE_MUTATION_FRAMES
+# Hold the planted fist and the roar for longer, as in the approved preview.
+const BRUTE_FRAME_SECONDS := [
+	0.10, 0.085, 0.08, 0.09, 0.09, 0.095, 0.10, 0.105,
+	0.09, 0.08, 0.075, 0.08, 0.155, 0.11, 0.11, 0.115, 0.125,
+]
+const KNEEL_GROWTH := [Vector2.ONE, Vector2(1.035, 1.025), Vector2(1.065, 1.065)]
 
 var appearance: int = ZOMBIE_ART.Appearance.PLAIN
+var is_brute := false
 var faces_west := false
 var is_artisan := false
 var human_transition: Texture2D
 var _elapsed := 0.0
 var _frame := -1
+var _brute_frame_end := BRUTE_INTRO_FRAME_SECONDS
 
 
 func idle_direction() -> int:
@@ -58,14 +74,15 @@ func _ready() -> void:
 	region_enabled = true
 	region_filter_clip_enabled = true
 	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST_WITH_MIPMAPS
-	scale = Vector2.ONE * (PEASANT.WORLD_HEIGHT / PEASANT.FRAME_HEIGHT)
 	position.y += PEASANT.FEET_Y
-	offset = -PEASANT.ANCHOR
 	_show_frame(0)
 
 
 func _physics_process(delta: float) -> void:
 	_elapsed += delta
+	if is_brute:
+		_advance_brute()
+		return
 	var frame := mini(int(_elapsed * FRAMES_PER_SECOND), FRAME_COUNT - 1)
 	if frame != _frame:
 		_show_frame(frame)
@@ -74,10 +91,26 @@ func _physics_process(delta: float) -> void:
 		finished.emit()
 
 
+func _advance_brute() -> void:
+	while _elapsed >= _brute_frame_end:
+		if _frame == BRUTE_IDLE_FRAME:
+			set_physics_process(false)
+			finished.emit()
+			return
+		var next := _frame + 1
+		_show_frame(next)
+		_brute_frame_end += (BRUTE_INTRO_FRAME_SECONDS if next < INTRO_FRAME_COUNT
+			else BRUTE_FRAME_SECONDS[next - INTRO_FRAME_COUNT])
+
+
 func _show_frame(frame: int) -> void:
 	_frame = frame
+	offset = -PEASANT.ANCHOR
+	scale = Vector2.ONE * HUMAN_PIXEL_SCALE
 	if frame < INTRO_FRAME_COUNT:
 		_show_human_frame(frame)
+	elif is_brute:
+		_show_brute_transition(frame - INTRO_FRAME_COUNT)
 	else:
 		_show_ordinary_transition(frame)
 
@@ -107,6 +140,29 @@ func _show_ordinary_transition(frame: int) -> void:
 		_display_transition(TRANSITION_ATLAS, cell, false)
 	else:
 		_display_transition(TRANSITION_ATLAS, frame - 1, faces_west)
+
+
+func _show_brute_transition(phase: int) -> void:
+	if phase == BRUTE_MUTATION_FRAMES:
+		var cell := BRUTE.first_idle_frame(idle_direction() * 2)
+		@warning_ignore("integer_division")
+		var row := cell / BRUTE.ART.COLUMNS
+		texture = BRUTE.ART.VIEWS[0].texture
+		region_rect = Rect2(Vector2(cell % BRUTE.ART.COLUMNS, row) * Vector2(BRUTE.ART.CELL), Vector2(BRUTE.ART.CELL))
+		offset = -Vector2(BRUTE.ART.ANCHOR)
+		scale = Vector2.ONE * (BRUTE.WORLD_HEIGHT / BRUTE.ART.STANDING_HEIGHT)
+		flip_h = false
+	elif (is_artisan or human_transition != null) and phase < KNEEL_GROWTH.size():
+		# The first growth beats still show the resident's own outfit.
+		_show_human_frame(INTRO_FRAME_COUNT - 1)
+		scale *= KNEEL_GROWTH[phase]
+	else:
+		@warning_ignore("integer_division")
+		var row := phase / ATLAS_COLUMNS + (2 if faces_west else 0)
+		texture = BRUTE_TRANSITION
+		region_rect = Rect2(Vector2(phase % ATLAS_COLUMNS, row) * BRUTE_CELL, BRUTE_CELL)
+		offset = -BRUTE_ANCHOR
+		flip_h = false
 
 
 func _display_transition(atlas: Texture2D, cell: int, mirror: bool) -> void:

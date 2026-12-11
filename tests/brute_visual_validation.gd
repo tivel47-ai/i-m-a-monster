@@ -62,6 +62,10 @@ func _run() -> void:
 			seed(value)
 			break
 	resident.player_infection_timer.timeout.emit()
+	var conversion := resident.get_node_or_null("ResidentConversionVisual")
+	_check(conversion != null and conversion.is_brute, "Infection timer starts the Brute conversion clip")
+	if conversion != null:
+		await conversion.finished
 	var converted: Node = mission._owned_zombies().back()
 	_check(converted != brute and converted.has_node("BruteVisual"), "Converted Brute uses the same sprite path")
 

@@ -5,7 +5,13 @@ const MAIN = preload("res://scenes/main.tscn")
 const ZOMBIE = preload("res://scenes/zombie.tscn")
 const ORDINARY_ART = preload("res://assets/sprites/characters/ordinary_zombie/frames.gd")
 const CONVERSION = preload("res://scripts/peasant_conversion_visual.gd")
+const PROGRESSION = preload("res://scripts/zombie_progression.gd")
 const CONVERSION_TICKS := 140
+
+class BruteBuild extends "res://scripts/zombie_mission_build.gd":
+	func roll_conversion_form() -> String:
+		return PROGRESSION.BRUTE
+
 
 var app: Node
 var mission: Node2D
@@ -140,6 +146,13 @@ func run() -> void:
 		await resident_conversion_clips(true)
 		await restart()
 		await threshold_conversion()
+	elif "--brute-conversion-only" in OS.get_cmdline_user_args():
+		check_brute_conversion_frames()
+		await resident_conversion_clips(false, true)
+		await restart()
+		await resident_conversion_clips(true, true)
+		await restart()
+		await threshold_conversion(true)
 	else:
 		await outdoors_and_recovery()
 		await restart()
@@ -220,6 +233,35 @@ func check_artisan_conversion_frames() -> void:
 	check(frames_match, "Both craftsman diagonals keep their identity through frame 15 and match all four zombie endings")
 	artisan.free()
 	common.free()
+
+
+func check_brute_conversion_frames() -> void:
+	var atlas := CONVERSION.BRUTE_TRANSITION.get_image()
+	var cells := {}
+	var fits := atlas.has_mipmaps()
+	for west in [false, true]:
+		var clip := CONVERSION.new()
+		clip.is_brute = true
+		clip.faces_west = west
+		for pose in range(CONVERSION.INTRO_FRAME_COUNT, CONVERSION.BRUTE_IDLE_FRAME):
+			clip._show_frame(pose)
+			var rect := Rect2i(clip.region_rect)
+			var bounds := atlas.get_region(rect).get_used_rect()
+			cells[rect.position] = true
+			fits = fits and clip.texture == CONVERSION.BRUTE_TRANSITION and not clip.flip_h \
+				and bounds.has_area() and bounds.position.y >= 3 and bounds.end.y <= 159
+		clip.free()
+	check(fits and cells.size() == 32, "All 32 drawn Brute mutation cells are anchored, visible and have mipmaps")
+	var peasant := CONVERSION.TRANSITION_ATLAS.get_image()
+	var knees := peasant.get_region(Rect2i(160, 128, 160, 128))
+	check(knees.get_pixel(80, 72).a > 0.94 and knees.get_pixel(77, 78).a > 0.94,
+		"Corrected peasant pose has solid pixels in the chest and tunic")
+
+
+func enable_brute_conversions() -> void:
+	var state := PROGRESSION._fresh_state()
+	state.paid[PROGRESSION.BRUTE] = [PROGRESSION.NODES[PROGRESSION.BRUTE].costs[0]]
+	mission.mission_build = BruteBuild.new(state, mission.ability_runtime()._character_width, mission.unit_balance_v03)
 
 
 func check_guard_and_church_conversion_frames() -> void:
@@ -441,8 +483,10 @@ func shelter(building: InteractiveBuilding, actor: Node2D) -> bool:
 	return building.request_shelter(actor) and await until(func(): return actor.interior_building == building, 150)
 
 
-func resident_conversion_clips(indoors: bool) -> void:
+func resident_conversion_clips(indoors: bool, as_brute := false) -> void:
 	settle_residents()
+	if as_brute:
+		enable_brute_conversions()
 	var cases := {}
 	for resident in mission.villagers:
 		var role: String = resident.get_meta("village_role")
@@ -479,9 +523,10 @@ func resident_conversion_clips(indoors: bool) -> void:
 		lethal_attack(actor, attacker, 1.0)
 		var clip := actor.get_node_or_null("ResidentConversionVisual") as CONVERSION
 		check(clip != null and actor.is_converted()
+			and clip.is_brute == as_brute
 			and (not indoors or house != null and house.battle_active),
 			"%s starts a conversion clip after lethal combat %s" % [label, location])
-		if clip == null:
+		if clip == null or clip.is_brute != as_brute:
 			continue
 		var opening_atlas: Texture2D = role_atlases.get(label)
 		var early_atlas := opening_atlas
@@ -514,13 +559,45 @@ func resident_conversion_clips(indoors: bool) -> void:
 		check(is_instance_valid(clip) and clip._frame == CONVERSION.INTRO_FRAME_COUNT - 1
 			and clip.texture == entry.early_atlas,
 			"%s ends the shared intro in its own outfit %s" % [entry.label, location])
+	if as_brute and not expected.is_empty():
+		var clip := expected[0].clip as CONVERSION
+		mission.toggle_tactical_pause()
+		var paused_pose := clip._frame
+		for tick in 9:
+			await frame()
+		check(clip._frame == paused_pose, "Tactical pause holds the kneeling Brute conversion pose " + location)
+		mission.toggle_tactical_pause()
+		check(await until(func(): return clip._frame >= CONVERSION.INTRO_FRAME_COUNT + 5, 65),
+			"Brute conversion reaches the stone-fist phase " + location)
+		for entry in expected:
+			var active := entry.clip as CONVERSION
+			check(active.texture == CONVERSION.BRUTE_TRANSITION and active.offset == -CONVERSION.BRUTE_ANCHOR
+				and not active.flip_h and (entry.house == null or entry.house.monsters.size() == 1),
+				"%s uses the approved Brute atlas before the new unit exists %s" % [entry.label, location])
+		var idle_pose := func() -> bool:
+			return is_instance_valid(clip) and clip._frame == CONVERSION.BRUTE_IDLE_FRAME
+		var idle_reached := await until(idle_pose, 100)
+		check(idle_reached, "Brute conversion reaches the exact idle stance " + location)
+		if not idle_reached:
+			return
+		for entry in expected:
+			var last := entry.clip as CONVERSION
+			entry.final_rect = last.region_rect
+			entry.final_atlas = last.texture
+			entry.final_scale = last.scale
 	check(await until(func(): return mission.infected_residents == cases.size(), CONVERSION_TICKS)
 		and mission.killed_residents == 0 and mission.reinforcement_units.is_empty(),
 		"Each completed clip creates one zombie and counts one outcome " + location)
 	var converted := get_nodes_in_group("player_units").filter(func(unit): return not attacking.has(unit))
 	for entry in expected:
 		var matches := func(unit) -> bool:
-			return (unit.interior_building == entry.house and has_conversion_visual(unit)
+			var handoff: bool = has_conversion_visual(unit) and not unit.is_brute
+			if as_brute:
+				var visual := unit.get_node_or_null("BruteVisual") as CONVERSION.BRUTE
+				handoff = (visual != null and visual.starting_idle_direction == entry.direction
+					and visual.texture == entry.final_atlas and visual.region_rect == entry.final_rect
+					and visual.scale.is_equal_approx(entry.final_scale))
+			return (unit.interior_building == entry.house and handoff
 				and unit.ordinary_appearance == entry.appearance and unit.conversion_idle_direction == entry.direction
 				and unit.global_position.distance_to(entry.point) < 3.0)
 		check(converted.any(matches),
@@ -596,8 +673,10 @@ func interiors() -> void:
 		"After clearing the exit with no global order, the converted zombie returns to autonomous AI")
 
 
-func threshold_conversion() -> void:
+func threshold_conversion(as_brute := false) -> void:
 	settle_residents()
+	if as_brute:
+		enable_brute_conversions()
 	var building: InteractiveBuilding = mission.shelter_buildings[mission.get_node("VillagePointsOfInterest/Home1")]
 	var resident: Node2D = residents("peasant")[0]
 	var sheltered := await shelter(building, resident)
@@ -610,11 +689,14 @@ func threshold_conversion() -> void:
 		check(false, "Resident reaches the threshold on their way out")
 		return
 	resident.take_damage(1000.0)
-	check(resident.has_node("ResidentConversionVisual") and building._crossing == null
+	var clip := resident.get_node_or_null("ResidentConversionVisual") as CONVERSION
+	check(clip != null and clip.is_brute == as_brute and building._crossing == null
 		and building.monsters.is_empty(),
 		"Conversion at the threshold plays on the interior side and releases the crossing at once")
-	check(await until(func(): return building.monsters.size() == 1, CONVERSION_TICKS),
+	check(await until(func(): return building.monsters.size() == 1, 200 if as_brute else CONVERSION_TICKS),
 		"The building receives the zombie after the threshold clip")
+	if building.monsters.is_empty():
+		return
 	var zombie: Node2D = building.monsters[0]
 	check(await until(func(): return zombie.can_receive_player_orders(), 480),
 		"Converted zombie can open a route out through the original blocked door")

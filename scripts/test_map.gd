@@ -965,14 +965,16 @@ func _on_resident_converted(resident: Node) -> void:
 	var form := mission_build.roll_conversion_form() if mission_build != null else ""
 	var body: Sprite2D = resident.body_visual_sprite()
 	var plays_conversion: bool = (
-		form.is_empty() and body != null and get_meta(&"resident_conversion_sprites", false))
+		(form.is_empty() or form == ZOMBIE_PROGRESSION.BRUTE)
+		and body != null and get_meta(&"resident_conversion_sprites", false))
 	var spawn_position: Vector2 = resident.global_position
 	if is_instance_valid(resident.building_task):
 		spawn_position = resident.building_task.prepare_resident_conversion(resident, plays_conversion)
 	if plays_conversion:
 		var clip := RESIDENT_CONVERSION_VISUAL.new()
 		clip.name = "ResidentConversionVisual"
-		clip.appearance = RESIDENT_CONVERSION_VISUAL.ZOMBIE_ART.random_appearance()
+		clip.is_brute = form == ZOMBIE_PROGRESSION.BRUTE
+		clip.appearance = -1 if clip.is_brute else RESIDENT_CONVERSION_VISUAL.ZOMBIE_ART.random_appearance()
 		clip.use_resident_visual(body)
 		if body.has_method("vision_direction"):
 			clip.faces_west = body.vision_direction() > 4
