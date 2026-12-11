@@ -973,13 +973,11 @@ func _on_resident_converted(resident: Node) -> void:
 		var clip := RESIDENT_CONVERSION_VISUAL.new()
 		clip.name = "ResidentConversionVisual"
 		clip.appearance = RESIDENT_CONVERSION_VISUAL.ZOMBIE_ART.random_appearance()
+		clip.use_resident_visual(body)
 		if body.has_method("vision_direction"):
 			clip.faces_west = body.vision_direction() > 4
 		elif resident.unit_vision != null:
 			clip.faces_west = cos(resident.unit_vision.facing_angle()) < -0.01
-		clip.is_artisan = body.name == &"ArtisanVisual"
-		if body.name != &"PeasantVisual" and not clip.is_artisan:
-			clip.human_body = body
 		resident.global_position = spawn_position
 		_pending_resident_conversions[resident_id] = true
 		resident.set_physics_process(false)

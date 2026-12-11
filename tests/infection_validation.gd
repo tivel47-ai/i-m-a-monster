@@ -186,6 +186,7 @@ func check_conversion_frames() -> void:
 		"All 64 transition cells have mipmaps and fit the shared foot anchor")
 	check(idle_matches, "All eight endings use the exact first idle frame of the same appearance and direction")
 	check_artisan_conversion_frames()
+	check_guard_and_church_conversion_frames()
 
 
 func check_artisan_conversion_frames() -> void:
@@ -218,6 +219,54 @@ func check_artisan_conversion_frames() -> void:
 	check(cells_fit, "All 15 craftsman transition cels have mipmaps and fit the foot anchor")
 	check(frames_match, "Both craftsman diagonals keep their identity through frame 15 and match all four zombie endings")
 	artisan.free()
+	common.free()
+
+
+func check_guard_and_church_conversion_frames() -> void:
+	var clips := CONVERSION.GUARD_TRANSITIONS.duplicate()
+	clips.merge({"crossbow": CONVERSION.CROSSBOW_TRANSITION,
+		"priest": CONVERSION.PRIEST_TRANSITION, "priest escort": CONVERSION.ESCORT_TRANSITION})
+	var human := CONVERSION.new()
+	var common := CONVERSION.new()
+	for role in clips:
+		var atlas: Texture2D = clips[role]
+		human.human_transition = atlas
+		var pixels := atlas.get_image()
+		var valid_frames := pixels.has_mipmaps()
+		var endings_match := true
+		var kneel_matches := true
+		for west in [false, true]:
+			human.faces_west = west
+			common.faces_west = west
+			var bounds := Rect2i()
+			for pose in CONVERSION.VARIANT_START:
+				human._show_frame(pose)
+				var rect := Rect2i(human.region_rect)
+				var cell: int = pose + (CONVERSION.VARIANT_START if west else 0)
+				@warning_ignore("integer_division")
+				var expected := Vector2i(cell % 8, cell / 8) * Vector2i(CONVERSION.PEASANT.CELL)
+				var region := pixels.get_region(rect).get_used_rect()
+				valid_frames = valid_frames and human.texture == atlas and not human.flip_h \
+					and rect.position == expected and region.has_area() \
+					and region.position.x > 0 and region.end.x < rect.size.x \
+					and region.position.y >= 4 and region.end.y <= 119
+				if pose == 0:
+					bounds = region
+				elif pose == CONVERSION.INTRO_FRAME_COUNT - 1:
+					kneel_matches = kneel_matches and region.size.y < bounds.size.y \
+						and absi(region.end.y - bounds.end.y) <= 8
+			for appearance in ORDINARY_ART.VIEWS.size():
+				human.appearance = appearance
+				common.appearance = appearance
+				for pose in range(CONVERSION.VARIANT_START, CONVERSION.FRAME_COUNT):
+					human._show_frame(pose)
+					common._show_frame(pose)
+					endings_match = endings_match and human.texture == common.texture \
+						and human.region_rect == common.region_rect and human.flip_h == common.flip_h
+		check(valid_frames, "%s has 32 anchored human frames with mipmaps" % role)
+		check(kneel_matches, "%s ends both shared intros on a low pose at the standing anchor" % role)
+		check(endings_match, "%s hands off to all four ordinary zombie endings in both directions" % role)
+	human.free()
 	common.free()
 
 
@@ -415,6 +464,10 @@ func resident_conversion_clips(indoors: bool) -> void:
 
 	var attacking: Array[Node2D] = []
 	var expected: Array[Dictionary] = []
+	var role_atlases := CONVERSION.GUARD_TRANSITIONS.duplicate()
+	role_atlases.merge({"crossbow": CONVERSION.CROSSBOW_TRANSITION,
+		"reinforcement guard": CONVERSION.GUARD_TRANSITIONS[CONVERSION.GUARD.SPEAR],
+		"priest": CONVERSION.PRIEST_TRANSITION, "priest_guard": CONVERSION.ESCORT_TRANSITION})
 	for label in cases:
 		var actor: Node2D = cases[label]
 		var house: InteractiveBuilding = actor.interior_building
@@ -423,7 +476,6 @@ func resident_conversion_clips(indoors: bool) -> void:
 			house._enter_monster(attacker)
 		attacking.append(attacker)
 		var body: Sprite2D = actor.body_visual_sprite()
-		var human_region := body.region_rect
 		lethal_attack(actor, attacker, 1.0)
 		var clip := actor.get_node_or_null("ResidentConversionVisual") as CONVERSION
 		check(clip != null and actor.is_converted()
@@ -431,36 +483,37 @@ func resident_conversion_clips(indoors: bool) -> void:
 			"%s starts a conversion clip after lethal combat %s" % [label, location])
 		if clip == null:
 			continue
-		var selected_human := clip.human_body == body and body.visible and is_zero_approx(clip.self_modulate.a) \
-			and body.region_rect == human_region and not body.is_physics_processing()
+		var opening_atlas: Texture2D = role_atlases.get(label)
+		var early_atlas := opening_atlas
 		match label:
-			"peasant": selected_human = clip.human_body == null and clip.texture == CONVERSION.PEASANT.ATLAS
-			"artisan": selected_human = clip.human_body == null and clip.texture == CONVERSION.ARTISAN_ATLAS
-		check(clip.get_parent() == actor and selected_human,
+			"peasant":
+				opening_atlas = CONVERSION.PEASANT.ATLAS
+				early_atlas = CONVERSION.TRANSITION_ATLAS
+			"artisan":
+				opening_atlas = CONVERSION.ARTISAN_ATLAS
+				early_atlas = CONVERSION.ARTISAN_TRANSITION_ATLAS
+		check(clip.get_parent() == actor and opening_atlas != null and clip.texture == opening_atlas
+			and not body.visible and not body.is_physics_processing(),
 			"%s opens on its human appearance %s" % [label, location])
 		expected.append({"clip": clip, "house": house, "point": actor.global_position,
 			"appearance": clip.appearance, "direction": clip.idle_direction(), "label": label,
-			"human_region": human_region})
+			"early_atlas": early_atlas})
 
 	for tick in 13:
 		await frame()
 	for entry in expected:
 		var clip := entry.clip as CONVERSION
-		var early_atlas := CONVERSION.ARTISAN_TRANSITION_ATLAS if entry.label == "artisan" else CONVERSION.TRANSITION_ATLAS
-		check(clip._frame == 2 and clip.texture == early_atlas
-			and clip.region_rect.position == Vector2(CONVERSION.PEASANT.CELL.x, 0)
-			and (clip.human_body == null or (clip.self_modulate.a > 0.0
-				and clip.human_body.region_rect == entry.human_region and not clip.human_body.is_physics_processing())),
-			"%s plays the first infection poses with the original human sprite frozen %s" % [entry.label, location])
-	for tick in 65:
+		check(clip._frame == 2 and clip.texture == entry.early_atlas,
+			"%s plays its first infection poses in its own outfit %s" % [entry.label, location])
+	for tick in 42:
 		await frame()
 	check(mission.infected_residents == 0 and mission.killed_residents == 0,
 		"Pending clips do not change the counters " + location)
 	for entry in expected:
 		var clip := entry.clip as CONVERSION
-		check(is_instance_valid(clip) and clip._frame >= CONVERSION.HUMAN_BLEND_FRAMES
-			and clip.self_modulate.a == 1.0 and (clip.human_body == null or not clip.human_body.visible),
-			"%s advances to the shared rise %s" % [entry.label, location])
+		check(is_instance_valid(clip) and clip._frame == CONVERSION.INTRO_FRAME_COUNT - 1
+			and clip.texture == entry.early_atlas,
+			"%s ends the shared intro in its own outfit %s" % [entry.label, location])
 	check(await until(func(): return mission.infected_residents == cases.size(), CONVERSION_TICKS)
 		and mission.killed_residents == 0 and mission.reinforcement_units.is_empty(),
 		"Each completed clip creates one zombie and counts one outcome " + location)
