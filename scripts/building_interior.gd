@@ -250,6 +250,8 @@ func _create_presentation(body: StaticBody2D) -> void:
 	if _fade_interior_with_roof:
 		door_visual.z_index = 5
 		_interior_art.modulate.a = 0.0
+		if exterior_door != null:
+			door_visual.modulate.a = 0.0
 	_floor_visual = _surface(outline, Color("85705a"))
 	_floor_visual.reparent(_interior_art, false)
 	for child in body.get_children():

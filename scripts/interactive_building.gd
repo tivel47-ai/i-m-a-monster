@@ -44,6 +44,7 @@ var _crossing_stalled := 0.0
 var _cottage_exit_goal := Vector2.INF
 var _opening_for_crossing := false
 var _cottage_entrance := false
+var _wait_for_door_swing := false
 var _doorway_actor: CharacterBody2D
 var _doorway_actor_z := 0
 var _next_exit_hit := 0.0
@@ -77,6 +78,8 @@ func configure(owner_map: Node2D, config: BuildingRules, body: StaticBody2D, hin
 		return false
 	_cottage_entrance = layout.exterior_door != null and (
 		body.is_in_group("simulation_houses") or body.get_meta(&"cottage_door_crossing", false))
+	_wait_for_door_swing = _cottage_entrance or (
+		layout.exterior_door != null and body.get_meta(&"wait_for_door_swing", false))
 	if layout.exterior_door != null and not layout.exterior_door.initially_open:
 		door_closed = true
 		_refresh_entrance()
@@ -516,12 +519,12 @@ func _move_crossing(actor: CharacterBody2D, delta: float, pass_allies: bool) -> 
 				_damage_entrance(actor.entrance_damage())
 			if _blocked():
 				return
-		if _cottage_entrance and not zombie and door_closed and door_hp > 0.0:
+		if _wait_for_door_swing and not zombie and door_closed and door_hp > 0.0:
 			if not _opening_for_crossing:
 				_opening_for_crossing = true
 				_refresh_entrance()
 			if not layout.exterior_door.is_fully_open():
-				if not _crossing_out:
+				if _cottage_entrance and not _crossing_out:
 					_step(actor, layout.exterior(layout.clearance(actor) + 1.0), speed, delta)
 					_sort_doorway_actor(actor)
 				return

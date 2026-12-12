@@ -13,6 +13,7 @@ const TAVERN := preload("res://scenes/mission_one_tavern.tscn")
 const WINDMILL := preload("res://scenes/mission_one_windmill.tscn")
 const CARPENTER := preload("res://scenes/mission_one_carpenter.tscn")
 const WEAVER := preload("res://scenes/mission_one_weaver.tscn")
+const STORAGE := preload("res://scenes/mission_one_storage.tscn")
 const ROAD := Color("71654f")
 const PATH := Color("645d47")
 const DOOR_APPROACHES := {
@@ -72,6 +73,7 @@ var authored_church: StaticBody2D
 var authored_windmill: StaticBody2D
 var authored_carpenter: StaticBody2D
 var authored_weaver: StaticBody2D
+var authored_storage: StaticBody2D
 var guard_post: StaticBody2D
 
 func _initialize() -> void:
@@ -439,7 +441,11 @@ func build() -> void:
 		weaver = WEAVER.instantiate() as StaticBody2D
 		weaver.position = Vector2(2180, 1085)
 	attach(workshops, weaver, "Weaver")
-	var storage := building(workshops,"Storage",Vector2(2440,1090),Vector2(120,80),0.08,"storage",3)
+	var storage := authored_storage
+	if storage == null:
+		storage = STORAGE.instantiate() as StaticBody2D
+		storage.position = Vector2(2440, 1090)
+	attach(workshops, storage, "Storage")
 	var work_yard := polygon(details, "WorkYard", PackedVector2Array([
 		Vector2(-77.5, -55), Vector2(-58, -86), Vector2(-14, -91), Vector2(57, -86),
 		Vector2(77.5, -55), Vector2(77.5, 55), Vector2(-77.5, 55),
@@ -475,6 +481,14 @@ func build() -> void:
 	]), PATH)
 	weaver_yard.hide()
 	entrance_path(storage,"StoragePath",Vector2(2480,1230))
+	var storage_outline := PackedVector2Array([
+		Vector2(-32, 34), Vector2(-17, 31), Vector2(6, 34), Vector2(25, 33),
+		Vector2(32, 40), Vector2(35, 50), Vector2(23, 60), Vector2(12, 64),
+		Vector2(9, 77), Vector2(-8, 81), Vector2(-18, 70), Vector2(-25, 58), Vector2(-34, 47),
+	])
+	var storage_approach := polygon(roads, "StorageApproachGround", storage.global_transform * storage_outline, PATH)
+	storage_approach.hide()
+	storage_approach.set_meta(&"preserve_decoration_layout", true)
 
 	var tavern := tavern_nodes.get("building") as StaticBody2D
 	if tavern == null:
@@ -650,6 +664,12 @@ func read_npc_preferences() -> void:
 			var saved_weaver_transform := weaver.global_transform
 			previous_workshops.remove_child(weaver)
 			weaver.transform = saved_weaver_transform
+		var storage := previous_workshops.get_node_or_null("Storage") as StaticBody2D
+		if storage != null and storage.scene_file_path == STORAGE.resource_path:
+			authored_storage = storage
+			var saved_storage_transform := storage.global_transform
+			previous_workshops.remove_child(storage)
+			storage.transform = saved_storage_transform
 		for title in [&"Blacksmith", &"Anvil", &"QuenchTub"]:
 			utility_buildings.append(previous_workshops.get_node_or_null(NodePath(title)))
 	for candidate in utility_buildings:

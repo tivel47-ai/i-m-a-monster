@@ -84,7 +84,7 @@ const YARDS := {
 		[Prop.BARRELS, Vector2(2145, 789)],
 		[Prop.TOOLS, Vector2(2143, 827)],
 		[Prop.CRATES, Vector2(2514, 1085)],
-		[Prop.SACK_CART, Vector2(2502, 1127)], [Prop.BARRELS, Vector2(2374, 1160)],
+		[Prop.SACK_CART, Vector2(2537, 1122)], [Prop.BARRELS, Vector2(2374, 1160)],
 	],
 	"Outskirts": [
 		[Prop.TOOLS, Vector2(1510, 455)], [Prop.BARRELS, Vector2(1290, 493)],

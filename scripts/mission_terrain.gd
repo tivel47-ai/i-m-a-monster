@@ -303,6 +303,11 @@ func _add_roads(roads: Node2D, yard: Polygon2D, map_bounds: Rect2, guard_surface
 		var weaver_dirt := _surface(Kind.ROAD, DIRT, ROAD_TILE_SIZE * 0.72)
 		weaver_dirt.set_shader_parameter("road_tint", Vector3(0.91, 0.87, 0.78))
 		_fill_mask(&"WeaverGround", TERRAIN_DISTANCE.build([_outline(weaver_yard)]), map_bounds, weaver_dirt)
+	var storage_approach := roads.get_node_or_null("StorageApproachGround") as Polygon2D
+	if storage_approach != null:
+		var storage_dirt := _surface(Kind.ROAD, DIRT, ROAD_TILE_SIZE * 0.82)
+		storage_dirt.set_shader_parameter("road_tint", Vector3(0.91, 0.88, 0.81))
+		_fill_mask(&"StorageGround", TERRAIN_DISTANCE.build([_outline(storage_approach)]), map_bounds, storage_dirt)
 
 
 func _extend_to_map_edge(points: PackedVector2Array, bounds: Rect2, axis: int, tolerance: float) -> PackedVector2Array:
