@@ -457,8 +457,14 @@ func build() -> void:
 	label_at(details,"SmithLabel","Кузница",Vector2(2220,544))
 	entrance_path(smith,"SmithPath",Vector2(2250,940))
 	var carpenter_entry: Vector2 = carpenter.get_node("Approach").global_position
-	road("WorkshopPath", [carpenter_entry, Vector2(2450,946), nearest_street(Vector2(2446,969))], 22, PATH, true, str(village.get_path_to(carpenter)))
-	var carpenter_yard := polygon(roads, "CarpenterYardGround", PackedVector2Array([Vector2(2364,751), Vector2(2531,763), Vector2(2559,776.6), Vector2(2554,848), Vector2(2539,908), Vector2(2521,930.8), Vector2(2441,936), Vector2(2379,930), Vector2(2340,915.4), Vector2(2342.8,866), Vector2(2348.6,824)]), PATH)
+	road("WorkshopPath", [carpenter_entry, carpenter_entry + Vector2(-3, 26.2), nearest_street(Vector2(2446,969))], 22, PATH, true, str(village.get_path_to(carpenter)))
+	var carpenter_outline := PackedVector2Array([
+		Vector2(-80.1, -80.1), Vector2(70.2, -69.3), Vector2(95.4, -57.06),
+		Vector2(90.9, 7.2), Vector2(77.4, 61.2), Vector2(61.2, 81.72),
+		Vector2(-10.8, 86.4), Vector2(-66.6, 81), Vector2(-101.7, 67.86),
+		Vector2(-99.18, 23.4), Vector2(-93.96, -14.4),
+	])
+	var carpenter_yard := polygon(roads, "CarpenterYardGround", carpenter.global_transform * carpenter_outline, PATH)
 	carpenter_yard.hide()
 	entrance_path(weaver,"WeaverPath",Vector2(2060,1200))
 	var weaver_yard := polygon(roads, "WeaverYardGround", PackedVector2Array([
@@ -839,7 +845,8 @@ func build_activity_zones() -> void:
 	zone_box("WorkSquare",1,Vector2(1510,965),Vector2(150,100),"center","Roads/Square",PackedStringArray(["peasant"]))
 	zone_box("WorkBell",1,Vector2(1660,945),Vector2(100,100),"center","NavigationRegion2D/Buildings/Public/AlarmBell",PackedStringArray(["peasant"]))
 	zone_box("WorkSouthRoad",1,Vector2(1540,1760),Vector2(160,70),"south","Roads/FarmLane0",PackedStringArray(["peasant"]))
-	for entry in [["SmithYard",Vector2(2205,838),Vector2(90,95),"Blacksmith"],["Carpenter",Vector2(2453,926),Vector2(60,32),"Carpenter"],["Weaver",Vector2(2180,1190),Vector2(40,40),"Weaver"],["Storage",Vector2(2440,1210),Vector2(150,90),"Storage"]]:
+	var carpenter_work: Vector2 = points.get_node("Carpenter").global_position + Vector2(0, 1.8)
+	for entry in [["SmithYard",Vector2(2205,838),Vector2(90,95),"Blacksmith"],["Carpenter",carpenter_work,Vector2(54,28.8),"Carpenter"],["Weaver",Vector2(2180,1190),Vector2(40,40),"Weaver"],["Storage",Vector2(2440,1210),Vector2(150,90),"Storage"]]:
 		zone_box("Work"+entry[0],1,entry[1],entry[2],"artisan","NavigationRegion2D/Buildings/Workshops/"+entry[3],PackedStringArray(["artisan"]))
 	var guards := PackedStringArray(["guard"])
 	var guard_yard := guard_post.to_global(Vector2(-10, 84))

@@ -4,6 +4,7 @@ const SCENE := preload("res://scenes/village_simulation_map.tscn")
 const PROGRESSION := preload("res://scripts/zombie_progression.gd")
 const CARPENTER := NodePath("NavigationRegion2D/Buildings/Workshops/Carpenter")
 const ACTOR_FEET_Y := preload("res://scripts/peasant_visual.gd").FEET_Y
+const WORKSHOP_SCALE := 0.9
 var failures := 0
 
 func _initialize() -> void:
@@ -86,7 +87,11 @@ func _run() -> void:
 			contact = contact or hit.collider == body
 		check(contact, "Physics blocks solid: " + str(body.name))
 	var exterior := shed.get_node("Exterior/Sprite") as Sprite2D
-	check(exterior.scale.is_equal_approx(Vector2(0.2, 0.2)), "Reference uses uniform scale, with no reprojection")
+	var sprites := shed.find_children("*", "Sprite2D", true, false)
+	var uniform := sprites.size() == 9
+	for sprite: Sprite2D in sprites:
+		uniform = uniform and sprite.global_scale.is_equal_approx(Vector2.ONE * (0.2 * WORKSHOP_SCALE))
+	check(uniform, "All nine workshop textures use a uniform 90% of the previous scale")
 	check(exterior.texture.get_image().get_pixel(0, 0).a < 0.01, "Exterior has transparent ground cutout")
 	check(shed.modulate.is_equal_approx(Color(0.85, 0.77, 0.68, 1)), "Muted brown palette is applied uniformly without changing the source texture")
 	for body in [shed, shed.get_node("Sawhorse"), shed.get_node("ChoppingBlock"), shed.get_node("Stool"),
@@ -103,11 +108,56 @@ func _run() -> void:
 			ancestor = ancestor.get_parent() as Node2D
 		check(chain_sorted and mission.y_sort_enabled and pivot.z_index == 1 and
 				is_equal_approx(pivot.global_position.y, front_y - ACTOR_FEET_Y), "Actor-depth ground anchor: " + str(body.name))
+	await _check_patrol_passage(mission, shed)
 	await _check_shelter_route(mission, marker)
 	if render:
 		await _check_render(mission, shed, viewport)
 	print("Carpenter validation failures: ", failures)
 	quit(0 if failures == 0 else 1)
+
+
+func _check_patrol_passage(mission: Node2D, shed: Node2D) -> void:
+	var routes := mission.get_node("GuardPatrolRoutes")
+	var nav := mission.get_world_2d().navigation_map
+	var guard := mission.get_node("Villagers/Guard28") as CharacterBody2D
+	var collider := guard.get_node("CollisionShape2D") as CollisionShape2D
+	var query := PhysicsShapeQueryParameters2D.new()
+	query.shape = collider.shape
+	query.collision_mask = 1
+	var space := mission.get_world_2d().direct_space_state
+	var bounds := Rect2(shed.global_position + Vector2(-85, -100), Vector2(210, 235))
+	for route_name in ["NorthCircuit", "BridgeCircuit"]:
+		var route := routes.get_node(route_name) as GuardPatrolRoute2D
+		var points := route.world_points()
+		var checked := 0
+		var blocked := 0
+		for i in range(1, points.size()):
+			if not bounds.has_point(points[i - 1]) or not bounds.has_point(points[i]):
+				continue
+			var steps := ceili(points[i - 1].distance_to(points[i]) / 4.0)
+			for step in range(steps + 1):
+				var point := points[i - 1].lerp(points[i], float(step) / maxi(steps, 1))
+				query.transform = Transform2D(0.0, point) * collider.transform
+				if NavigationServer2D.map_get_closest_point(nav, point).distance_to(point) > 1.0 or not space.intersect_shape(query, 1).is_empty():
+					blocked += 1
+				checked += 1
+		check(checked > 0 and blocked == 0, "%s near the workshop: %d/%d samples on mesh and clear for guard body" % [route_name, checked - blocked, checked])
+
+	for resident in mission.villagers:
+		resident.autonomous_movement_enabled = resident == guard
+	var patrol: Node = guard.get_node("GuardPatrol")
+	# Start on the eastern lane and let the normal patrol controller follow the bend.
+	var entrance := Vector2(2566, 755)
+	var exit := Vector2(2458, 968)
+	guard.global_position = entrance
+	patrol.cancel_patrol()
+	var crossed := false
+	for tick in range(900):
+		await physics_frame
+		if guard.global_position.distance_to(exit) < 10.0:
+			crossed = true
+			break
+	check(crossed and patrol.state == patrol.State.PATROL, "Guard walks the eastern lane and turns onto the southern road in patrol mode")
 
 
 func _check_shelter_route(mission: Node2D, work: Marker2D) -> void:
@@ -162,7 +212,7 @@ func _check_render(mission: Node2D, shed: Node2D, viewport: SubViewport) -> void
 		probe.polygon = PackedVector2Array([Vector2(-2, -2), Vector2(2, -2), Vector2(2, 2), Vector2(-2, 2)])
 		actor.add_child(probe)
 		for behind in [true, false]:
-			actor.global_position = shed.global_position + (Vector2(0, -95) if behind else Vector2(65, 10))
+			actor.global_position = shed.global_position + WORKSHOP_SCALE * (Vector2(0, -95) if behind else Vector2(65, 10))
 			probe.position = Vector2(0, -8 if behind else -14)
 			viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
 			await RenderingServer.frame_post_draw
@@ -173,10 +223,10 @@ func _check_render(mission: Node2D, shed: Node2D, viewport: SubViewport) -> void
 		probe.queue_free()
 		actor.hide()
 	zombie.show()
-	zombie.global_position = shed.global_position + Vector2(65, 10)
+	zombie.global_position = shed.global_position + WORKSHOP_SCALE * Vector2(65, 10)
 	var rear := mission.villagers[1] as CharacterBody2D
 	rear.show()
-	rear.global_position = shed.global_position + Vector2(0, -95)
+	rear.global_position = shed.global_position + WORKSHOP_SCALE * Vector2(0, -95)
 	viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
 	await RenderingServer.frame_post_draw
 	var destination := OS.get_environment("TEMP").path_join("carpenter-depth-check.png")
