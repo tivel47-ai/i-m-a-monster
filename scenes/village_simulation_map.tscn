@@ -41,6 +41,7 @@
 [ext_resource type="Texture2D" path="res://assets/sprites/buildings/cottages/cottage_02.png" id="cottage_02"]
 [ext_resource type="Texture2D" path="res://assets/sprites/buildings/cottages/cottage_03.png" id="cottage_03"]
 [ext_resource type="Texture2D" path="res://assets/sprites/buildings/cottages/cottage_04.png" id="cottage_04"]
+[ext_resource type="Texture2D" path="res://assets/sprites/buildings/cottages/cottage_04_interior.png" id="cottage_04_interior"]
 [ext_resource type="Texture2D" path="res://assets/sprites/buildings/cottages/cottage_05.png" id="cottage_05"]
 [ext_resource type="Texture2D" path="res://assets/sprites/buildings/cottages/cottage_06.png" id="cottage_06"]
 [ext_resource type="Texture2D" path="res://assets/sprites/buildings/cottages/cottage_07.png" id="cottage_07"]
@@ -1739,6 +1740,18 @@ visible = false
 position = Vector2(0, 38)
 color = Color(0.15686275, 0.17254902, 0.15686275, 1)
 polygon = PackedVector2Array(-8, -4, 8, -4, 8, 4, -8, 4)
+
+[node name="InteriorCutaway" type="Sprite2D" parent="NavigationRegion2D/Buildings/Residential/Cottage04"]
+visible = false
+position = Vector2(-60.14905, -31.17581)
+rotation = -0.11
+scale = Vector2(0.0854, 0.0854)
+texture_filter = 4
+texture = ExtResource("cottage_04_interior")
+centered = false
+metadata/door_half_width = 7.6
+metadata/floor_obstacles = Array[Rect2]([Rect2(-39, -7, 15, 27), Rect2(-23, -19, 16, 12), Rect2(10, -11, 29, 12), Rect2(11, 5, 27, 6), Rect2(-39, 26, 13, 9), Rect2(31, 30, 11, 7)])
+metadata/repair_points = PackedVector2Array(18, 23, -18, 23)
 
 [node name="Exterior" type="Sprite2D" parent="NavigationRegion2D/Buildings/Residential/Cottage04"]
 self_modulate = Color(0.82, 0.865, 0.91, 1)

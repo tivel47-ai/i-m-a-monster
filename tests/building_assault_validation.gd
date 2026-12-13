@@ -272,7 +272,7 @@ func mission_home_reservations() -> void:
 
 func cottage_doorways() -> void:
 	await setup(SIMULATION_MAP)
-	for id in [5, 9, 10]:
+	for id in [4, 5, 9, 10]:
 		var house: InteractiveBuilding = mission.shelter_buildings[mission.get_node("VillagePointsOfInterest/Home%d" % id)]
 		var label: String = house.get_parent().name
 		var door := house.layout.exterior_door
@@ -291,6 +291,8 @@ func cottage_doorways() -> void:
 		check(await until(func(): return is_zero_approx(float(door.get_instance_shader_parameter(&"opening"))), 60)
 			and house.door_closed and not house.layout.door_shape.disabled,
 			label + " closes behind the resident")
+		if id == 4:
+			await furnished_cottage(house, resident)
 		house.request_resident_exit(resident)
 		check(await until(func(): return resident.interior_building == null, 240)
 			and await until(func(): return is_zero_approx(float(door.get_instance_shader_parameter(&"opening"))), 60)
@@ -321,6 +323,26 @@ func cottage_doorways() -> void:
 			label + " shows the attacker at the sill and passes it through the middle into the interior")
 		zombie.queue_free()
 		await frames(3)
+
+
+func furnished_cottage(house: InteractiveBuilding, resident: CharacterBody2D) -> void:
+	var partner := mission.get_node("Villagers/Peasant16") as CharacterBody2D
+	partner.global_position = house.layout.exterior(64.0, 10.0)
+	check(house.request_shelter(partner), "Cottage04 reserves a place for its second resident")
+	var settled := func() -> bool:
+		return house.residents.size() == 2 and house.door_hp >= house.max_door_hp() and (
+			house.residents.all(func(actor): return actor.global_position.distance_to(house._rest.get(actor, Vector2.INF)) <= 2.0))
+	check(await until(settled, 750), "Cottage04 residents reinforce the door and settle away from the furniture")
+	check(resident.global_position.distance_to(partner.global_position) >= 20.0,
+		"Cottage04 has separated places for both residents")
+	var bed := house.layout.to_global(Vector2(-32, 7))
+	check(not house._can_stand(resident, bed, 1)
+		and NavigationServer2D.map_get_closest_point(house.layout.map, bed).distance_to(bed) > 4.0,
+		"Cottage04 keeps bodies and paths out of the bed")
+	house.request_resident_exit(partner)
+	check(await until(func(): return partner.interior_building == null, 360),
+		"Cottage04 admits and releases the second resident through the original threshold")
+	partner.global_position = house.layout.exterior(80.0, 65.0)
 
 
 func ordinary_warning() -> void:

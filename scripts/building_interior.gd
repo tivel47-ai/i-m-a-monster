@@ -7,6 +7,7 @@ const ACCESS_LAYER := 16
 const WALL_WIDTH := 5.0
 const DOOR_HALF_DEPTH := WALL_WIDTH / 2.0
 const NAV_CLEARANCE := 14.0
+const FURNITURE_CLEARANCE := Vector2(5.0, 8.0)
 const PORTAL_OFFSET := 18.0
 const EXTERIOR_OFFSET := 32.0
 const ACTOR_FEET_Y := preload("res://scripts/peasant_visual.gd").FEET_Y
@@ -32,6 +33,9 @@ var map := RID()
 var region := RID()
 var _fade_interior_with_roof := false
 var _interior_art: Node2D
+var _painted_cutaway: CanvasItem
+var _floor_obstacles: Array[Rect2] = []
+var _navigation_obstacles: Array[Rect2] = []
 var _floor_visual: Polygon2D
 var _entrance_marker: Polygon2D
 var _combat_fluid_decals: Node2D
@@ -62,21 +66,33 @@ func configure(body: StaticBody2D, door_hint: Vector2) -> bool:
 	_interior_art.name = &"InteriorArt"
 	add_child(_interior_art)
 	church_cutaway = body.get_node_or_null("ChurchCutaway") as ChurchCutaway
+	_painted_cutaway = church_cutaway
+	if church_cutaway != null:
+		_floor_obstacles = ChurchCutaway.FLOOR_OBSTACLES
+	else:
+		_painted_cutaway = body.get_node_or_null("InteriorCutaway") as Sprite2D
+		if _painted_cutaway != null and _painted_cutaway.has_meta(&"floor_obstacles"):
+			_floor_obstacles.assign(_painted_cutaway.get_meta(&"floor_obstacles"))
+	for obstacle in _floor_obstacles:
+		_navigation_obstacles.append(obstacle.grow(10.0) if church_cutaway != null else
+			obstacle.grow_individual(FURNITURE_CLEARANCE.x, FURNITURE_CLEARANCE.y,
+				FURNITURE_CLEARANCE.x, FURNITURE_CLEARANCE.y))
 	_build_walls(body, edge, floor)
 	if polygon != null:
 		polygon.disabled = true
 	else:
 		shape.disabled = true
 	_create_navigation(floor)
+	if _painted_cutaway != null:
+		_painted_cutaway.reparent(_interior_art, false)
+		_painted_cutaway.show()
 	_create_presentation(body)
-	if church_cutaway != null:
-		church_cutaway.reparent(_interior_art, false)
-		_interior_art.move_child(church_cutaway, 0)
-		_floor_visual.hide()
 	repair_points = PackedVector2Array([
 		_floor_point(entrance - outward * 22.0 - across * (half_width - 4.0), floor),
 		_floor_point(entrance - outward * 22.0 + across * (half_width - 4.0), floor),
 	])
+	if _painted_cutaway != null:
+		repair_points = _painted_cutaway.get_meta(&"repair_points", repair_points)
 	rest_points = _rest_positions(floor)
 	return true
 
@@ -108,7 +124,7 @@ func _choose_entrance(hint: Vector2, preferred_half_width: float) -> int:
 
 
 func _build_walls(body: StaticBody2D, edge: int, floor: PackedVector2Array) -> void:
-	var draw_segments: bool = church_cutaway == null and not (
+	var draw_segments: bool = _painted_cutaway == null and not (
 		body.get_meta(&"inset_interior_walls", false) and _create_inset_wall())
 	for i in outline.size():
 		var a := outline[i]
@@ -119,14 +135,13 @@ func _build_walls(body: StaticBody2D, edge: int, floor: PackedVector2Array) -> v
 		else:
 			_wall(body, a, b, draw_segments)
 	_add_partition(body, floor)
-	if church_cutaway != null:
-		for bounds in ChurchCutaway.FLOOR_OBSTACLES:
-			var shape := RectangleShape2D.new()
-			shape.size = bounds.size
-			var collider := CollisionShape2D.new()
-			collider.shape = shape
-			collider.position = bounds.get_center()
-			body.add_child(collider)
+	for bounds in _floor_obstacles:
+		var shape := RectangleShape2D.new()
+		shape.size = bounds.size
+		var collider := CollisionShape2D.new()
+		collider.shape = shape
+		collider.position = bounds.get_center()
+		body.add_child(collider)
 	threshold = StaticBody2D.new()
 	threshold.name = "EntranceAccess"
 	threshold.collision_layer = ACCESS_LAYER
@@ -151,6 +166,16 @@ func _build_walls(body: StaticBody2D, edge: int, floor: PackedVector2Array) -> v
 		door_visual.uv = _rectangle(Rect2(4.0, 46.0, 104.0, 21.0))
 		door_visual.texture = ChurchCutaway.DOOR_WOOD
 		door_visual.color = Color.WHITE
+	elif _painted_cutaway != null:
+		# The original physical slab stays available to the passage controller.
+		# Its painted counterpart spans only the opening between the jambs.
+		var side := across * float(_painted_cutaway.get_meta(&"door_half_width", half_width))
+		var strip := outward * 1.5
+		door_visual.polygon = PackedVector2Array([entrance - side - strip, entrance + side - strip,
+			entrance + side + strip, entrance - side + strip])
+		door_visual.uv = _rectangle(Rect2(4.0, 46.0, 104.0, 21.0))
+		door_visual.texture = ChurchCutaway.DOOR_WOOD
+		door_visual.color = Color("a8957d")
 	door_visual.hide()
 
 
@@ -254,6 +279,8 @@ func _create_presentation(body: StaticBody2D) -> void:
 			door_visual.modulate.a = 0.0
 	_floor_visual = _surface(outline, Color("85705a"))
 	_floor_visual.reparent(_interior_art, false)
+	if _painted_cutaway != null:
+		_floor_visual.hide()
 	for child in body.get_children():
 		if child is Polygon2D or child is Sprite2D or child is Line2D or child is Label:
 			child.z_index = 5
@@ -267,7 +294,7 @@ func _create_presentation(body: StaticBody2D) -> void:
 	var step := entrance + outward * 6.0
 	_entrance_marker = _segment(step - across * half_width, step + across * half_width, Color("b8a17e"), 4.0)
 	_entrance_marker.z_index = 3
-	_entrance_marker.visible = church_cutaway == null
+	_entrance_marker.visible = _painted_cutaway == null
 	if exterior_art != null:
 		_entrance_marker.modulate.a = 0.0
 	door_health_bar = Node2D.new()
@@ -349,7 +376,7 @@ func combat_fluid_layer() -> Node2D:
 	if _combat_fluid_decals == null:
 		_combat_fluid_decals = Node2D.new()
 		_combat_fluid_decals.name = &"CombatFluidDecals"
-		_floor_visual.clip_children = CanvasItem.CLIP_CHILDREN_ONLY if church_cutaway != null else CanvasItem.CLIP_CHILDREN_AND_DRAW
+		_floor_visual.clip_children = CanvasItem.CLIP_CHILDREN_ONLY if _painted_cutaway != null else CanvasItem.CLIP_CHILDREN_AND_DRAW
 		_floor_visual.add_child(_combat_fluid_decals)
 		_floor_visual.show()
 	return _combat_fluid_decals
@@ -381,12 +408,12 @@ func _create_navigation(floor: PackedVector2Array) -> void:
 	NavigationServer2D.map_set_active(map, true)
 	region = NavigationServer2D.region_create()
 	var nav := NavigationPolygon.new()
-	if church_cutaway != null:
+	if not _navigation_obstacles.is_empty():
 		# The shell is already inset. Expand the visible interior obstructions.
 		var source := NavigationMeshSourceGeometryData2D.new()
 		source.add_traversable_outline(floor)
-		for bounds in ChurchCutaway.FLOOR_OBSTACLES:
-			source.add_obstruction_outline(_rectangle(bounds.grow(10.0)))
+		for bounds in _navigation_obstacles:
+			source.add_obstruction_outline(_rectangle(bounds))
 		nav.agent_radius = 0.0
 		NavigationServer2D.bake_from_source_geometry_data(nav, source)
 	else:
@@ -415,10 +442,14 @@ func _rest_positions(floor: PackedVector2Array) -> PackedVector2Array:
 	for point in floor:
 		bounds = bounds.expand(point)
 	var candidates: Array[Vector2] = []
-	for y in range(ceili(bounds.position.y + 1), floori(bounds.end.y), 18):
-		for x in range(ceili(bounds.position.x + 1), floori(bounds.end.x), 18):
+	var furnished_cottage := _painted_cutaway != null and church_cutaway == null and not _navigation_obstacles.is_empty()
+	var spacing := 2 if furnished_cottage else 18
+	for y in range(ceili(bounds.position.y + 1), floori(bounds.end.y), spacing):
+		for x in range(ceili(bounds.position.x + 1), floori(bounds.end.x), spacing):
 			var point := Vector2(x, y)
 			if church_cutaway != null and not church_cutaway.permits_rest_at(point):
+				continue
+			if furnished_cottage and _navigation_obstacles.any(func(obstacle: Rect2): return obstacle.has_point(point)):
 				continue
 			if point.distance_to(entrance) > 33.0 and Geometry2D.is_point_in_polygon(point, floor):
 				candidates.append(point)

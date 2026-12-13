@@ -55,6 +55,8 @@ func _validate() -> void:
 		layout.set_roof_alpha(0.0)
 		_check(is_zero_approx(exterior.modulate.a) and is_equal_approx(interior.modulate.a, 1.0),
 			label + " fades the exterior and reveals the interior")
+		if house.name == &"Cottage04":
+			_validate_painted_cutaway(layout, interior)
 		layout.set_roof_alpha(1.0)
 		layout.set_blocked(true, true)
 		layouts.append(layout)
@@ -70,6 +72,33 @@ func _validate() -> void:
 			"Broken cottage door clears the opening")
 	print("Mission 1 cottage art: %d/%d checks passed" % [checks - failures, checks])
 	quit(0 if failures == 0 else 1)
+
+
+func _validate_painted_cutaway(layout: BuildingInterior, interior: Node2D) -> void:
+	var cutaway := interior.get_node_or_null("InteriorCutaway") as Sprite2D
+	_check(cutaway != null and cutaway.visible
+		and cutaway.texture.resource_path.ends_with("/cottage_04_interior.png"),
+		"Cottage04 reveals the approved painted interior")
+	if cutaway == null:
+		return
+	_check(is_zero_approx(cutaway.global_rotation)
+		and is_equal_approx(cutaway.global_scale.x, cutaway.global_scale.y),
+		"Cottage04 preserves the painted perspective and uniform scale")
+	_check(cutaway.to_global(Vector2(606, 929)).distance_to(layout.to_global(layout.entrance)) < 0.1,
+		"Cottage04 registers its painted sill at the existing physical entrance")
+	layout.set_roof_alpha(0.4)
+	_check(is_equal_approx(interior.modulate.a, 0.6)
+		and is_equal_approx(layout.door_visual.modulate.a, 0.6)
+		and is_equal_approx(layout.exterior_art.modulate.a, 0.4),
+		"Cottage04 crossfades the cutaway and both door presentations")
+	_check(not layout._entrance_marker.visible and layout.door_visual.visible,
+		"Cottage04 shows the closed leaf on the painted sill without a second marker")
+	layout.set_blocked(false, false)
+	_check(not layout.door_visual.visible and layout.door_shape.disabled,
+		"Cottage04 removes the visual leaf and its blocking slab on breach")
+	var decals := layout.combat_fluid_layer()
+	_check(decals.get_parent().clip_children == CanvasItem.CLIP_CHILDREN_ONLY,
+		"Cottage04 clips floor effects without drawing over the paint")
 
 
 func _check(condition: bool, message: String) -> void:
