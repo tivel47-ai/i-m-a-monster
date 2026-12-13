@@ -38,18 +38,26 @@
 [ext_resource type="Shader" path="res://assets/sprites/buildings/guard_post/door.gdshader" id="cottage_door_shader"]
 [ext_resource type="Shader" path="res://assets/sprites/buildings/guard_post/chimney_smoke.gdshader" id="cottage_smoke"]
 [ext_resource type="Texture2D" path="res://assets/sprites/buildings/cottages/cottage_01.png" id="cottage_01"]
+[ext_resource type="Texture2D" path="res://assets/sprites/buildings/cottages/cottage_01_interior.png" id="cottage_01_interior"]
 [ext_resource type="Texture2D" path="res://assets/sprites/buildings/cottages/cottage_02.png" id="cottage_02"]
+[ext_resource type="Texture2D" path="res://assets/sprites/buildings/cottages/cottage_02_interior.png" id="cottage_02_interior"]
 [ext_resource type="Texture2D" path="res://assets/sprites/buildings/cottages/cottage_03.png" id="cottage_03"]
+[ext_resource type="Texture2D" path="res://assets/sprites/buildings/cottages/cottage_03_interior.png" id="cottage_03_interior"]
 [ext_resource type="Texture2D" path="res://assets/sprites/buildings/cottages/cottage_04.png" id="cottage_04"]
 [ext_resource type="Texture2D" path="res://assets/sprites/buildings/cottages/cottage_04_interior.png" id="cottage_04_interior"]
 [ext_resource type="Texture2D" path="res://assets/sprites/buildings/cottages/cottage_05.png" id="cottage_05"]
+[ext_resource type="Texture2D" path="res://assets/sprites/buildings/cottages/cottage_05_interior.png" id="cottage_05_interior"]
 [ext_resource type="Texture2D" path="res://assets/sprites/buildings/cottages/cottage_06.png" id="cottage_06"]
+[ext_resource type="Texture2D" path="res://assets/sprites/buildings/cottages/cottage_06_interior.png" id="cottage_06_interior"]
 [ext_resource type="Texture2D" path="res://assets/sprites/buildings/cottages/cottage_07.png" id="cottage_07"]
+[ext_resource type="Texture2D" path="res://assets/sprites/buildings/cottages/cottage_07_interior.png" id="cottage_07_interior"]
 [ext_resource type="Texture2D" path="res://assets/sprites/buildings/cottages/cottage_08.png" id="cottage_08"]
+[ext_resource type="Texture2D" path="res://assets/sprites/buildings/cottages/cottage_08_interior.png" id="cottage_08_interior"]
 [ext_resource type="Texture2D" path="res://assets/sprites/buildings/cottages/cottage_09.png" id="cottage_09"]
 [ext_resource type="Texture2D" path="res://assets/sprites/buildings/cottages/cottage_10.png" id="cottage_10"]
 [ext_resource type="Texture2D" path="res://assets/sprites/buildings/cottages/cottage_11.png" id="cottage_11"]
 [ext_resource type="Texture2D" path="res://assets/sprites/buildings/cottages/cottage_12.png" id="cottage_12"]
+[ext_resource type="Texture2D" path="res://assets/sprites/buildings/cottages/cottage_12_interior.png" id="cottage_12_interior"]
 [ext_resource type="Texture2D" path="res://assets/sprites/buildings/utility/river-store.png" id="utility_river_store"]
 [ext_resource type="Texture2D" path="res://assets/sprites/buildings/utility/barn.png" id="utility_barn"]
 [ext_resource type="Texture2D" path="res://assets/sprites/buildings/utility/field-store.png" id="utility_field_store"]
@@ -1580,6 +1588,19 @@ color = Color(0.15686275, 0.17254902, 0.15686275, 1)
 offset = Vector2(-6.4019165, -9.5199585)
 polygon = PackedVector2Array(-8.166199, -3.3163452, 7.958191, -3.3865356, 7.993286, 4.675659, -8.130981, 4.7458496)
 
+[node name="InteriorCutaway" type="Sprite2D" parent="NavigationRegion2D/Buildings/Residential/Cottage01"]
+visible = false
+position = Vector2(26.4166335, 40.4399028)
+rotation = 0.12
+scale = Vector2(0.120481928, 0.120481928)
+texture_filter = 4
+texture = ExtResource("cottage_01_interior")
+centered = false
+offset = Vector2(-558.9985415, -770.4889215)
+metadata/door_half_width = 8.45
+metadata/floor_obstacles = Array[Rect2]([Rect2(-25, -33, 16, 25), Rect2(-4, -30, 14, 10), Rect2(50, -32, 18, 15), Rect2(-21, 13, 25, 14), Rect2(-21, 29, 26, 6), Rect2(56, 24, 14, 11)])
+metadata/repair_points = PackedVector2Array(18, 21, 47, 19)
+
 [node name="Exterior" type="Sprite2D" parent="NavigationRegion2D/Buildings/Residential/Cottage01"]
 self_modulate = Color(0.82, 0.865, 0.91, 1)
 texture_filter = 4
@@ -1631,6 +1652,19 @@ position = Vector2(0, 40)
 color = Color(0.15686275, 0.17254902, 0.15686275, 1)
 polygon = PackedVector2Array(-8, -4, 8, -4, 8, 4, -8, 4)
 
+[node name="InteriorCutaway" type="Sprite2D" parent="NavigationRegion2D/Buildings/Residential/Cottage02"]
+visible = false
+position = Vector2(0, 44)
+rotation = -0.16
+scale = Vector2(0.120481928, 0.120481928)
+texture_filter = 4
+texture = ExtResource("cottage_02_interior")
+centered = false
+offset = Vector2(-379.4297663, -767.7790729)
+metadata/door_half_width = 8.7
+metadata/floor_obstacles = Array[Rect2]([Rect2(-23, -29, 16, 13), Rect2(22, -28, 16, 28), Rect2(-39, 3, 20, 14), Rect2(-30, 20, 8, 7), Rect2(22, 31, 15, 10)])
+metadata/repair_points = PackedVector2Array(-12, 22, 14, 24)
+
 [node name="Exterior" type="Sprite2D" parent="NavigationRegion2D/Buildings/Residential/Cottage02"]
 self_modulate = Color(0.82, 0.865, 0.91, 1)
 texture_filter = 4
@@ -1681,6 +1715,19 @@ visible = false
 position = Vector2(0, 35)
 color = Color(0.15686275, 0.17254902, 0.15686275, 1)
 polygon = PackedVector2Array(-8, -4, 8, -4, 8, 4, -8, 4)
+
+[node name="InteriorCutaway" type="Sprite2D" parent="NavigationRegion2D/Buildings/Residential/Cottage03"]
+visible = false
+position = Vector2(0, 39)
+rotation = 0.2
+scale = Vector2(0.120481928, 0.120481928)
+texture_filter = 4
+texture = ExtResource("cottage_03_interior")
+centered = false
+offset = Vector2(-502.2914729, -669.002724)
+metadata/door_half_width = 7.6
+metadata/floor_obstacles = Array[Rect2]([Rect2(-38, -19, 15, 33), Rect2(17, -22, 16, 19), Rect2(16, 4, 20, 10), Rect2(25, 19, 6, 7), Rect2(-36, 25, 16, 11), Rect2(24, 28, 12, 8)])
+metadata/repair_points = PackedVector2Array(13, 22, -12, 22)
 
 [node name="Exterior" type="Sprite2D" parent="NavigationRegion2D/Buildings/Residential/Cottage03"]
 self_modulate = Color(0.82, 0.865, 0.91, 1)
@@ -1804,6 +1851,19 @@ position = Vector2(0, 50)
 color = Color(0.15686275, 0.17254902, 0.15686275, 1)
 polygon = PackedVector2Array(-8, -4, 8, -4, 8, 4, -8, 4)
 
+[node name="InteriorCutaway" type="Sprite2D" parent="NavigationRegion2D/Buildings/Residential/Cottage05"]
+visible = false
+position = Vector2(0, 54)
+rotation = -0.08
+scale = Vector2(0.120481928, 0.120481928)
+texture_filter = 4
+texture = ExtResource("cottage_05_interior")
+centered = false
+offset = Vector2(-561.8925536, -817.403116)
+metadata/door_half_width = 8.85
+metadata/floor_obstacles = Array[Rect2]([Rect2(-59, -25, 33, 28), Rect2(20, -24, 19, 16), Rect2(25, 12, 32, 17), Rect2(25, 31, 32, 8), Rect2(-56, 37, 15, 10), Rect2(44, 42, 15, 9)])
+metadata/repair_points = PackedVector2Array(-21, 32, 17, 32)
+
 [node name="Exterior" type="Sprite2D" parent="NavigationRegion2D/Buildings/Residential/Cottage05"]
 self_modulate = Color(0.82, 0.865, 0.91, 1)
 texture_filter = 4
@@ -1854,6 +1914,19 @@ visible = false
 position = Vector2(0, 54)
 color = Color(0.15686275, 0.17254902, 0.15686275, 1)
 polygon = PackedVector2Array(-8, -4, 8, -4, 8, 4, -8, 4)
+
+[node name="InteriorCutaway" type="Sprite2D" parent="NavigationRegion2D/Buildings/Residential/Cottage06"]
+visible = false
+position = Vector2(0, 58)
+rotation = 0.13
+scale = Vector2(0.120481928, 0.120481928)
+texture_filter = 4
+texture = ExtResource("cottage_06_interior")
+centered = false
+offset = Vector2(-609.0449626, -846.2434231)
+metadata/door_half_width = 7.95
+metadata/floor_obstacles = Array[Rect2]([Rect2(-26, -23, 19, 13), Rect2(14, -24, 37, 33), Rect2(-52, 7, 25, 16), Rect2(-52, 26, 25, 8), Rect2(37, 40, 16, 10), Rect2(-54, 44, 13, 10)])
+metadata/repair_points = PackedVector2Array(-17, 39, 18, 39)
 
 [node name="Exterior" type="Sprite2D" parent="NavigationRegion2D/Buildings/Residential/Cottage06"]
 self_modulate = Color(0.82, 0.865, 0.91, 1)
@@ -1906,6 +1979,19 @@ position = Vector2(0, 48)
 color = Color(0.15686275, 0.17254902, 0.15686275, 1)
 polygon = PackedVector2Array(-8, -4, 8, -4, 8, 4, -8, 4)
 
+[node name="InteriorCutaway" type="Sprite2D" parent="NavigationRegion2D/Buildings/Residential/Cottage07"]
+visible = false
+position = Vector2(0, 52)
+rotation = -0.17
+scale = Vector2(0.120481928, 0.120481928)
+texture_filter = 4
+texture = ExtResource("cottage_07_interior")
+centered = false
+offset = Vector2(-526.7574771, -774.5433117)
+metadata/door_half_width = 8.25
+metadata/floor_obstacles = Array[Rect2]([Rect2(-55, -15, 16, 30), Rect2(13, -18, 18, 15), Rect2(18, 17, 33, 17), Rect2(18, 35, 33, 8), Rect2(-55, 39, 13, 9), Rect2(39, 44, 12, 5)])
+metadata/repair_points = PackedVector2Array(-17, 33, 11, 33)
+
 [node name="Exterior" type="Sprite2D" parent="NavigationRegion2D/Buildings/Residential/Cottage07"]
 self_modulate = Color(0.82, 0.865, 0.91, 1)
 texture_filter = 4
@@ -1956,6 +2042,19 @@ visible = false
 position = Vector2(0, 52)
 color = Color(0.15686275, 0.17254902, 0.15686275, 1)
 polygon = PackedVector2Array(-8, -4, 8, -4, 8, 4, -8, 4)
+
+[node name="InteriorCutaway" type="Sprite2D" parent="NavigationRegion2D/Buildings/Residential/Cottage08"]
+visible = false
+position = Vector2(0, 56)
+rotation = 0.1
+scale = Vector2(0.120481928, 0.120481928)
+texture_filter = 4
+texture = ExtResource("cottage_08_interior")
+centered = false
+offset = Vector2(-472.3241745, -844.2489953)
+metadata/door_half_width = 8.25
+metadata/floor_obstacles = Array[Rect2]([Rect2(-19, -28, 18, 12), Rect2(24, -29, 14, 28), Rect2(-39, 8, 20, 14), Rect2(-31, 24, 7, 11), Rect2(21, 35, 17, 13), Rect2(-39, 43, 16, 8)])
+metadata/repair_points = PackedVector2Array(-13, 37, 13, 37)
 
 [node name="Exterior" type="Sprite2D" parent="NavigationRegion2D/Buildings/Residential/Cottage08"]
 self_modulate = Color(0.82, 0.865, 0.91, 1)
@@ -2170,6 +2269,19 @@ visible = false
 position = Vector2(0, 42)
 color = Color(0.15686275, 0.17254902, 0.15686275, 1)
 polygon = PackedVector2Array(-8, -4, 8, -4, 8, 4, -8, 4)
+
+[node name="InteriorCutaway" type="Sprite2D" parent="NavigationRegion2D/Buildings/Residential/Farmhouse12"]
+visible = false
+position = Vector2(0, 46)
+rotation = 0.16
+scale = Vector2(0.120481928, 0.120481928)
+texture_filter = 4
+texture = ExtResource("cottage_12_interior")
+centered = false
+offset = Vector2(-752.4001385, -691.6678443)
+metadata/door_half_width = 8.05
+metadata/floor_obstacles = Array[Rect2]([Rect2(-72, -13, 14, 27), Rect2(-32, -14, 19, 14), Rect2(17, -6, 33, 19), Rect2(17, 14, 33, 10), Rect2(55, -12, 11, 12), Rect2(-69, 31, 14, 12), Rect2(56, 33, 14, 8)])
+metadata/repair_points = PackedVector2Array(-18, 27, 11, 28)
 
 [node name="Exterior" type="Sprite2D" parent="NavigationRegion2D/Buildings/Residential/Farmhouse12"]
 self_modulate = Color(0.82, 0.865, 0.91, 1)

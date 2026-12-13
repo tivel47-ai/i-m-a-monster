@@ -104,6 +104,10 @@ func run() -> void:
 		await mission_home_reservations()
 		await finish()
 		return
+	if "--furnished-cottages-only" in OS.get_cmdline_user_args():
+		await furnished_cottage_passages()
+		await finish()
+		return
 	if "--cottage-doorways-only" in OS.get_cmdline_user_args():
 		await cottage_doorways()
 		await crowded_assault()
@@ -252,6 +256,55 @@ func _shelter_settled(building: InteractiveBuilding) -> bool:
 			if other != resident and resident.global_position.distance_to(other.global_position) < 20.0:
 				return false
 	return true
+
+
+func furnished_cottage_passages() -> void:
+	await setup(SIMULATION_MAP)
+	for id in [1, 2, 3, 5, 6, 7, 8, 12]:
+		var house: InteractiveBuilding = mission.shelter_buildings[mission.get_node("VillagePointsOfInterest/Home%d" % id)]
+		var label: String = house.get_parent().name
+		var layout := house.layout
+		var residents: Array = mission.villagers.filter(func(actor):
+			return mission.shelter_buildings.get(actor.private_shelter_marker(true)) == house)
+		var ready := func() -> bool:
+			return NavigationServer2D.map_get_iteration_id(layout.map) > 0 and house.shelter_approach().is_finite()
+		await until(ready, 120)
+		var probe := residents[0] as CharacterBody2D
+		var cutaway := layout.get_node("InteriorArt/InteriorCutaway") as Sprite2D
+		var obstacles: Array[Rect2] = cutaway.get_meta(&"floor_obstacles")
+		var furniture_blocks := obstacles.all(func(box: Rect2):
+			var center := layout.to_global(box.get_center())
+			return not house._can_stand(probe, center, 1) and (
+				NavigationServer2D.map_get_closest_point(layout.map, center).distance_to(center) > 2.0))
+		check(not obstacles.is_empty() and furniture_blocks, label + " excludes each furnishing from movement and paths")
+		var repair_access := Array(layout.repair_points).all(func(point: Vector2):
+			var goal := layout.to_global(point)
+			return house._can_stand(probe, goal, 1) and not house._path(layout.interior(), goal, layout.map, 1.0).is_empty())
+		check(repair_access, label + " has clear paths to both door work positions")
+		var exterior_nav := mission.get_world_2d().navigation_map
+		var accepted := 0
+		for i in residents.size():
+			var raw := layout.exterior(46.0 + i * 19.0, float(i % 2) * 13.0)
+			residents[i].global_position = NavigationServer2D.map_get_closest_point(exterior_nav, raw)
+			if house.request_shelter(residents[i]):
+				accepted += 1
+		check(accepted == residents.size(), label + " reserves separate reachable places for all assigned residents")
+		var settled := func() -> bool:
+			return house.residents.size() == residents.size() and house.door_hp >= house.max_door_hp() and (
+				house.residents.all(func(actor): return actor.global_position.distance_to(house._rest.get(actor, Vector2.INF)) <= 2.1))
+		var reached := await until(settled, 950) if accepted == residents.size() else false
+		if not reached:
+			print(label, " residents: ", house.residents.size(), "/", residents.size(), " HP ", house.door_hp,
+				" positions: ", residents.map(func(actor): return layout.to_local(actor.global_position)),
+				" targets: ", house._rest.values().map(func(point): return layout.to_local(point)))
+			for actor in house.residents:
+				print(actor.name, " -> ", layout.to_local(house._rest.get(actor, Vector2.INF)),
+					" route: ", house._paths.get(actor, {}))
+		check(reached, label + " residents walk in, reinforce the door, and reach their places")
+		for resident in house.residents.duplicate():
+			house.request_resident_exit(resident)
+		check(await until(func(): return house.residents.is_empty() and house.door_closed, 750),
+			label + " residents walk out around the furnishings and close the door")
 
 
 func mission_home_reservations() -> void:
