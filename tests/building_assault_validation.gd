@@ -3,6 +3,11 @@ extends SceneTree
 const TEST_MAP = preload("res://scenes/test_map.tscn")
 const SIMULATION_MAP = preload("res://scenes/village_simulation_map.tscn")
 const ZOMBIE = preload("res://scenes/zombie.tscn")
+const COTTAGE_WING_STATIONS := {
+	9: [Vector2(-58, 75), Vector2(15, 30)],
+	10: [Vector2(-40, 47), Vector2(25, 1)],
+	11: [Vector2(-46, 45), Vector2(25, 3)],
+}
 
 var failures := 0
 var checks := 0
@@ -84,6 +89,7 @@ func run() -> void:
 		return
 	if "--group-assault-only" in OS.get_cmdline_user_args():
 		await crowded_assault()
+		await crowded_assault(9)
 		await crowded_assault(10)
 		await crowded_assault(11)
 		await setup(SIMULATION_MAP)
@@ -260,7 +266,7 @@ func _shelter_settled(building: InteractiveBuilding) -> bool:
 
 func furnished_cottage_passages() -> void:
 	await setup(SIMULATION_MAP)
-	for id in [1, 2, 3, 5, 6, 7, 8, 12]:
+	for id in [1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12]:
 		var house: InteractiveBuilding = mission.shelter_buildings[mission.get_node("VillagePointsOfInterest/Home%d" % id)]
 		var label: String = house.get_parent().name
 		var layout := house.layout
@@ -301,6 +307,17 @@ func furnished_cottage_passages() -> void:
 				print(actor.name, " -> ", layout.to_local(house._rest.get(actor, Vector2.INF)),
 					" route: ", house._paths.get(actor, {}))
 		check(reached, label + " residents walk in, reinforce the door, and reach their places")
+		if reached and COTTAGE_WING_STATIONS.has(id):
+			for resident in house.residents.duplicate():
+				if resident != probe:
+					house.request_resident_exit(resident)
+			check(await until(func(): return house.residents.size() == 1, 750),
+				label + " clears the room for the route between wings")
+			for station: Vector2 in COTTAGE_WING_STATIONS[id]:
+				house.assign_resident_work(probe, station)
+				check(await until(func(): return house.resident_at_work(probe), 400),
+					"%s has a walkable route to %s" % [label, station])
+			house.release_resident_work(probe)
 		for resident in house.residents.duplicate():
 			house.request_resident_exit(resident)
 		check(await until(func(): return house.residents.is_empty() and house.door_closed, 750),

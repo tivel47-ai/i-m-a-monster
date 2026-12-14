@@ -1,8 +1,6 @@
 extends SceneTree
 
 const MISSION := preload("res://scenes/village_simulation_map.tscn")
-const PAINTED_HOUSES := [&"Cottage01", &"Cottage02", &"Cottage03", &"Cottage04", &"Cottage05",
-	&"Cottage06", &"Cottage07", &"Cottage08", &"Farmhouse12"]
 
 var checks := 0
 var failures := 0
@@ -57,10 +55,7 @@ func _validate() -> void:
 		layout.set_roof_alpha(0.0)
 		_check(is_zero_approx(exterior.modulate.a) and is_equal_approx(interior.modulate.a, 1.0),
 			label + " fades the exterior and reveals the interior")
-		if house.name in PAINTED_HOUSES:
-			_validate_painted_cutaway(label, layout, interior)
-		else:
-			_check(not interior.has_node("InteriorCutaway"), label + " keeps its existing interior")
+		_validate_painted_cutaway(label, layout, interior)
 		layout.set_roof_alpha(1.0)
 		layout.set_blocked(true, true)
 		layouts.append(layout)
