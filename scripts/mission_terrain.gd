@@ -76,6 +76,7 @@ var _blocked_ground: Array[Dictionary] = []
 var _decoration_clearances: Array[Dictionary] = []
 var _non_meadow_surfaces: Array[Dictionary] = []
 var _motion_time := 0.0
+var _vegetation_wind: Array[ShaderMaterial] = []
 
 @onready var _tree_canopies: Node2D = $"../TreeCanopies"
 
@@ -149,11 +150,15 @@ func _add_audio_dirt(points: PackedVector2Array) -> void:
 func _process(delta: float) -> void:
 	_motion_time += delta
 	_water.set_shader_parameter("motion_time", _motion_time)
-	_grass_wind.set_shader_parameter("motion_time", _motion_time)
-	_tree_wind.set_shader_parameter("motion_time", _motion_time)
-	_bush_wind.set_shader_parameter("motion_time", _motion_time)
-	_wheat_wind.set_shader_parameter("motion_time", _motion_time)
+	for wind in _vegetation_wind:
+		wind.set_shader_parameter("motion_time", _motion_time)
 	_boundary_fog.set_shader_parameter("motion_time", _motion_time)
+
+
+func set_atmosphere_wind(direction: Vector2, strength: float) -> void:
+	for wind in _vegetation_wind:
+		wind.set_shader_parameter("wind_direction", direction)
+		wind.set_shader_parameter("wind_strength", strength)
 
 
 func _add_boundary_fog(bounds: Rect2) -> void:
@@ -329,7 +334,7 @@ func _extend_to_map_edge(points: PackedVector2Array, bounds: Rect2, axis: int, t
 
 func _add_fields(environment: Node2D) -> void:
 	# The shared wind deforms the tips of the wheat sprites in atlas pixels.
-	_wheat_wind = _wind(7.0, 62.0)
+	_wheat_wind = _wind(18.0, 62.0)
 	var crops := Node2D.new()
 	crops.name = &"FieldCrops"
 	crops.y_sort_enabled = true
@@ -387,14 +392,15 @@ func _wind(bend: float, height: float) -> ShaderMaterial:
 	result.shader = WIND
 	result.set_shader_parameter("bend", bend)
 	result.set_shader_parameter("flexible_height", height)
+	_vegetation_wind.append(result)
 	return result
 
 
 func _add_vegetation(region: Node2D, map_bounds: Rect2, water_outline: PackedVector2Array,
 		roads: Node2D, environment: Node2D) -> void:
-	_grass_wind = _wind(53.0, 250.0)
-	_tree_wind = _wind(25.0, 320.0)
-	_bush_wind = _wind(18.0, 170.0)
+	_grass_wind = _wind(119.0, 250.0)
+	_tree_wind = _wind(58.0, 320.0)
+	_bush_wind = _wind(52.0, 170.0)
 	var puddles := Node2D.new()
 	puddles.name = "Puddles"
 	add_child(puddles)

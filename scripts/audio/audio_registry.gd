@@ -23,7 +23,7 @@ const CIVILIAN_WEAPONS := {
 const EVENTS := {
 	&"ambience.wind.base": {"bus": &"Ambience",
 		"file": "ambience/global/amb_wind_base", "count": 1,
-		"loop": true, "db": -13, "fade": 1.8, "background": true},
+		"loop": true, "db": -13, "fade": 0.36, "background": true},
 	&"ambience.village.distant": {"bus": &"Ambience",
 		"file": "ambience/global/amb_village_distant", "count": 1,
 		"loop": true, "db": -4, "fade": 1.8, "background": true},

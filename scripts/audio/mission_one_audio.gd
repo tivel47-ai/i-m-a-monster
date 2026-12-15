@@ -5,6 +5,7 @@ const AUDIO = preload("res://scripts/audio/audio_manager.gd")
 
 const REGISTRY = preload("res://scripts/audio/audio_registry.gd")
 const WEAPON_AUDIO = preload("res://scripts/audio/civilian_weapon_audio.gd")
+const ATMOSPHERE = preload("res://scripts/mission_atmosphere.gd")
 const WIND := &"ambience.wind.base"
 const VILLAGE := &"ambience.village.distant"
 const RIVER := &"ambience.river.flow"
@@ -27,6 +28,7 @@ const FIRE_KEY := &"beacon"
 
 var _mission: Node2D
 var _alert: Node
+var _atmosphere: ATMOSPHERE
 var _beacon: Node2D
 var _river := PackedVector2Array()
 var _groves := PackedVector2Array()
@@ -57,6 +59,7 @@ func initialize(mission: Node2D) -> void:
 	if _active:
 		return
 	_mission = mission
+	_atmosphere = mission.get_node_or_null("MissionAtmosphere") as ATMOSPHERE
 	var camera := mission.get_node("Camera2D") as Camera2D
 	_alert = mission.get_node("VillageAlert")
 	_alert.level_changed.connect(_on_alert_level_changed)
@@ -233,7 +236,8 @@ func _sample() -> void:
 	var level := clampi(_alert.level, 0, DANGER.size() - 1)
 	var density := minf(nearby_activity / 7.0, 1.0)
 	var population := minf(calm.size() / maxf(float(_initial_civilians) * 0.65, 1.0), 1.0)
-	_audio.set_loop_target(&"wind", 0.62 if is_paused else 1.0)
+	var wind_gain := _atmosphere.wind_audio_gain() if is_instance_valid(_atmosphere) else 1.0
+	_audio.set_loop_target(&"wind", wind_gain * (0.62 if is_paused else 1.0))
 	_audio.set_loop_target(&"village", 0.0 if is_paused else density * population * PEACE[level])
 	_audio.set_loop_target(&"tension", DANGER[level] * (0.6 if is_paused else 1.0))
 	_river_source = _closest_river_point(listener)

@@ -74,6 +74,7 @@
 [ext_resource type="Texture2D" path="res://assets/sprites/buildings/blacksmith/anvil.png" id="smithy_anvil"]
 [ext_resource type="Texture2D" path="res://assets/sprites/buildings/blacksmith/quench-tub.png" id="smithy_tub"]
 [ext_resource type="Shader" path="res://assets/sprites/buildings/blacksmith/embers.gdshader" id="smithy_embers"]
+[ext_resource type="Script" uid="uid://dqpsbqdswfu3s" path="res://scripts/mission_atmosphere.gd" id="mission_atmosphere"]
 
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_cottage_door"]
 shader = ExtResource("cottage_door_shader")
@@ -6843,6 +6844,9 @@ route_path = NodePath("../../../GuardPatrolRoutes/SouthEastCircuit")
 post_access_path = NodePath("../../../GuardPatrolRoutes/PostAccess")
 post_zone_path = NodePath("../../../ActivityZones/HomeGuardPost")
 post_center_path = NodePath("../../../NavigationRegion2D/Buildings/Public/GuardPost")
+
+[node name="MissionAtmosphere" type="Node2D" parent="."]
+script = ExtResource("mission_atmosphere")
 
 [connection signal="minimum_size_changed" from="CanvasLayer/MissionPanel" to="CanvasLayer/MissionPanel" method="reset_size"]
 

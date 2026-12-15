@@ -6,6 +6,7 @@ const OUTPUT := "res://scenes/village_simulation_map.tscn"
 const NAVIGATION := "res://scenes/village_simulation_navigation.tres"
 const TERRAIN := preload("res://assets/maps/mission_01_terrain.png")
 const MISSION_AUDIO := preload("res://scripts/audio/mission_one_audio.gd")
+const MISSION_ATMOSPHERE := preload("res://scripts/mission_atmosphere.gd")
 const SQUARE_ALARM_BELL := preload("res://scenes/square_alarm_bell.tscn")
 const SQUARE_WELL := preload("res://scenes/square_well.tscn")
 const GUARD_POST := preload("res://scenes/mission_one_guard_post.tscn")
@@ -52,6 +53,7 @@ var zones: Dictionary = {}
 var zone_preferences: Dictionary = {}
 var alert_preferences: Dictionary = {}
 var defense_preferences: Dictionary = {}
+var atmosphere_preferences: Dictionary = {}
 var zone_root: Node2D
 var patrol_root: Node2D
 var patrol_preferences: Dictionary = {}
@@ -594,6 +596,9 @@ func build() -> void:
 		navigation.take_over_path(NAVIGATION)
 	ground.set_script(preload("res://scripts/mission_terrain.gd"))
 	attach(village, MISSION_AUDIO.new(), "MissionAudio")
+	var atmosphere := attach(village, Node2D.new(), "MissionAtmosphere")
+	atmosphere.set_script(MISSION_ATMOSPHERE)
+	for key in atmosphere_preferences: atmosphere.set(key, atmosphere_preferences[key])
 	container(region, "CemeteryAndFences").set_script(preload("res://scripts/mission_one_boundary_art.gd"))
 	village.set_script(load("res://scripts/test_map.gd"))
 	village.unit_balance_v03 = true
@@ -755,6 +760,8 @@ func read_npc_preferences() -> void:
 	alert_preferences = exported_values(previous.get_node("VillageAlert"))
 	var previous_defense := previous.get_node_or_null("VillageDefense")
 	if previous_defense != null: defense_preferences = exported_values(previous_defense)
+	var previous_atmosphere := previous.get_node_or_null("MissionAtmosphere")
+	if previous_atmosphere != null: atmosphere_preferences = exported_values(previous_atmosphere)
 	previous.placement.free()
 	previous.free()
 
