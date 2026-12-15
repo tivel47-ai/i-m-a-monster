@@ -3,6 +3,7 @@ extends SceneTree
 const MISSION := "res://scenes/village_simulation_map.tscn"
 const STORAGE := NodePath("NavigationRegion2D/Buildings/Workshops/Storage")
 const FEET_Y := preload("res://scripts/peasant_visual.gd").FEET_Y
+const ZOMBIE := preload("res://scenes/zombie.tscn")
 
 var checks := 0
 var failures := 0
@@ -22,6 +23,7 @@ func _run() -> void:
 		if argument.begins_with("--render-dir="):
 			render_directory = argument.trim_prefix("--render-dir=")
 	var mission := (load(mission_path) as PackedScene).instantiate() as Node2D
+	var camera := mission.get_node("Camera2D")
 	if render_directory.is_empty():
 		root.add_child(mission)
 	else:
@@ -29,7 +31,7 @@ func _run() -> void:
 		viewport.size = Vector2i(700, 540)
 		viewport.world_2d = World2D.new()
 		root.add_child(viewport)
-		(mission.get_node("Camera2D") as Camera2D).enabled = false
+		camera.enabled = false
 		viewport.add_child(mission)
 	for frame in range(5):
 		await physics_frame
@@ -54,11 +56,29 @@ func _run() -> void:
 			and facade.get_parent().z_index == 1 and is_zero_approx(facade.global_rotation)
 			and is_equal_approx(facade.global_scale.x, facade.global_scale.y),
 			"Ground-depth sorting and orthographic art placement")
+	var interior := layout.get_node("InteriorArt") as Node2D
+	var cutaway := interior.get_node_or_null("InteriorCutaway") as Sprite2D
+	_check(cutaway != null and cutaway.visible
+			and cutaway.texture.resource_path == "res://assets/sprites/buildings/storage/interior.png",
+			"Warehouse uses its own painted cutaway")
+	if cutaway == null:
+		quit(1)
+		return
+	var jambs_match := true
+	for index in [2, 3]:
+		jambs_match = jambs_match and cutaway.to_global(gate.polygon[index] + cutaway.offset).distance_to(
+				gate.to_global(gate.polygon[index])) < 0.02
+	_check(jambs_match and cutaway.to_global(Vector2.ZERO).distance_to(sill) < 0.02
+			and is_zero_approx(cutaway.global_rotation) and cutaway.global_scale.is_equal_approx(facade.global_scale),
+			"Painted jambs and sill register to the exterior at the same scale")
 	_check(not shelter.door_closed and layout.door_shape.disabled and leaves.is_fully_open(),
 			"Storage retains its open initial entrance")
 	var marker := mission.get_node("VillagePointsOfInterest/Storage") as Marker2D
 	var work := mission.get_node("ActivityZones/WorkStorage") as ActivityZone2D
 	var nav := mission.get_world_2d().navigation_map
+	var navigation_ready := func() -> bool:
+		return NavigationServer2D.map_get_iteration_id(nav) > 0 and NavigationServer2D.map_get_iteration_id(layout.map) > 0
+	await _until(navigation_ready)
 	var approach := shelter.shelter_approach()
 	_check(work.contains_world_point(marker.global_position) and approach.is_finite()
 			and NavigationServer2D.map_get_closest_point(nav, approach).distance_to(approach) < 1.0,
@@ -91,6 +111,16 @@ func _run() -> void:
 		viewport.canvas_transform = Transform2D(0.0, Vector2(2, 2), 0.0, -origin * 2.0)
 		await _capture("storage-open")
 	var artisan := mission.get_node("Villagers/Artisan23") as CharacterBody2D
+	var cargo: Array[Rect2] = cutaway.get_meta(&"floor_obstacles")
+	_check(cargo.size() == 6 and cargo.all(func(bounds: Rect2):
+		var point := layout.to_global(bounds.get_center())
+		return not shelter._can_stand(artisan, point, 1) and (
+				NavigationServer2D.map_get_closest_point(layout.map, point).distance_to(point) > 2.0)),
+			"All six cargo groups block bodies and routes at their painted bases")
+	_check(Array(layout.repair_points).all(func(point: Vector2):
+		var goal := layout.to_global(point)
+		return shelter._can_stand(artisan, goal, 1) and not shelter._path(layout.interior(), goal, layout.map, 1.0).is_empty()),
+			"Both door repair positions are clear of the cargo")
 	await _enter(shelter, artisan, false)
 	await create_timer(ChurchDoorVisual.SWING_SECONDS + 0.05).timeout
 	_check(shelter.door_closed and not layout.door_shape.disabled
@@ -101,13 +131,46 @@ func _run() -> void:
 		await _capture("storage-closed")
 	var visitor := mission.get_node("Villagers/Artisan22") as CharacterBody2D
 	await _enter(shelter, visitor, true)
-	shelter.show_interior(true)
+	camera._set_zoom_level(camera.max_zoom)
 	await create_timer(0.35).timeout
 	_check(is_zero_approx(layout.roof_alpha()) and is_zero_approx(facade.modulate.a)
-			and is_equal_approx(layout.door_visual.modulate.a, 1.0),
-			"Facade and gate fade while the interior door becomes visible")
+			and is_equal_approx(interior.modulate.a, 1.0) and is_equal_approx(layout.door_visual.modulate.a, 1.0),
+			"Zooming in fades the facade and gate while revealing the cutaway door")
 	if viewport != null:
 		await _capture("storage-interior")
+
+	shelter.request_resident_exit(visitor)
+	_check(await _until(func(): return visitor.interior_building == null),
+			"The second resident exits while the first stays inside")
+	for station: Vector2 in [Vector2(-21, -23), Vector2(21, -23)]:
+		shelter.assign_resident_work(artisan, station)
+		_check(await _until(func(): return shelter.resident_at_work(artisan)),
+				"The resident walks to the rear aisle at %s" % station)
+	shelter.release_resident_work(artisan)
+	_check(layout.combat_fluid_layer().get_parent().clip_children == CanvasItem.CLIP_CHILDREN_ONLY,
+			"Floor effects clip to the warehouse without drawing over the cutaway")
+	shelter.request_resident_exit(artisan)
+	_check(await _until(func(): return artisan.interior_building == null and not shelter.door_closed),
+			"The last resident leaves the rear of the warehouse through its open gate")
+	artisan.global_position = layout.exterior(100.0, -75.0)
+
+	await _enter(shelter, visitor, false)
+	var attacker := ZOMBIE.instantiate() as CharacterBody2D
+	attacker.position = mission.to_local(NavigationServer2D.map_get_closest_point(nav, layout.exterior(55.0)))
+	attacker.attack_damage = shelter.max_door_hp()
+	attacker.get_node("AggroArea").monitoring = false
+	mission.add_child(attacker)
+	attacker.issue_player_building_order(shelter)
+	_check(await _until(func(): return attacker.interior_building == shelter),
+			"A zombie breaches the warehouse gate and crosses it")
+	_check(is_zero_approx(shelter.door_hp) and layout.door_shape.disabled and not layout.door_visual.visible,
+			"The breach clears the passage and removes its strip from the cutaway")
+	if viewport != null:
+		await _capture("storage-interior-open")
+	camera._set_zoom_level(camera.min_zoom)
+	await create_timer(0.35).timeout
+	_check(is_equal_approx(facade.modulate.a, 1.0) and is_zero_approx(interior.modulate.a),
+			"Zooming out covers the warehouse again")
 
 	print("Storage validation: ", checks - failures, "/", checks, " passed")
 	quit(0 if failures == 0 else 1)
@@ -136,6 +199,15 @@ func _capture(title: String) -> void:
 	await RenderingServer.frame_post_draw
 	var image := viewport.get_texture().get_image()
 	_check(image.save_png(render_directory.path_join(title + ".png")) == OK, "Rendered " + title)
+
+
+func _until(condition: Callable) -> bool:
+	for frame in range(420):
+		if condition.call():
+			return true
+		await physics_frame
+		await process_frame
+	return condition.call()
 
 
 func _check(condition: bool, message: String) -> void:

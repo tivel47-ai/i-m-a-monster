@@ -1,6 +1,7 @@
 [gd_scene format=3]
 
 [ext_resource type="Texture2D" path="res://assets/sprites/buildings/storage/exterior.png" id="exterior"]
+[ext_resource type="Texture2D" path="res://assets/sprites/buildings/storage/interior.png" id="interior"]
 [ext_resource type="Texture2D" path="res://assets/sprites/buildings/storage/gate.png" id="gate"]
 [ext_resource type="Shader" path="res://assets/sprites/buildings/guard_post/door.gdshader" id="door_shader"]
 [ext_resource type="Script" path="res://scripts/church_door_visual.gd" id="door_visual"]
@@ -24,6 +25,19 @@ polygon = PackedVector2Array(-60, -40, 60, -40, 60, 40, -60, 40)
 
 [node name="CollisionPolygon2D" type="CollisionPolygon2D" parent="."]
 polygon = PackedVector2Array(-60, -40, 60, -40, 60, 40, -60, 40)
+
+[node name="InteriorCutaway" type="Sprite2D" parent="."]
+visible = false
+texture_filter = 4
+position = Vector2(0, 40)
+rotation = -0.08
+scale = Vector2(0.12254902, 0.12254902)
+texture = ExtResource("interior")
+centered = false
+offset = Vector2(-515.113765, -977.513365)
+metadata/door_half_width = 28.0
+metadata/floor_obstacles = Array[Rect2]([Rect2(-50.7, -28.5, 20, 9.6), Rect2(-48.9, -7.2, 14.2, 16.1), Rect2(-49.1, 18, 14.4, 11.7), Rect2(32.5, -29.2, 20.7, 13.8), Rect2(34, -5.1, 17.5, 12.8), Rect2(33.7, 16.8, 17.7, 9.8)])
+metadata/repair_points = PackedVector2Array(-18, 22, 18, 22)
 
 [node name="Exterior" type="Sprite2D" parent="."]
 texture_filter = 4
