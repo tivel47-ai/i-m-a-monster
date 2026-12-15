@@ -1,6 +1,7 @@
 extends RefCounted
 
 const ATLAS := preload("res://assets/maps/mission_01/field_crops.png")
+const UNIT_FEET_Y := preload("res://scripts/peasant_visual.gd").FEET_Y
 
 enum Crop { WHEAT, WHEAT_LEANING, STUBBLE, SHEAF, CABBAGE, CABBAGE_OPEN, LEEK, TURNIP }
 
@@ -120,5 +121,13 @@ static func _place_crop(plot: Node2D, point: Vector2, outline: PackedVector2Arra
 	var tint := Color(0.90, 0.88, 0.80) if crop <= Crop.SHEAF else Color(0.83, 0.94, 0.95)
 	sprite.modulate = tint * Color(shade, shade, shade)
 	if crop in [Crop.WHEAT, Crop.WHEAT_LEANING]:
+		# Sort the roots against the units' feet. The sprite origin stays at the roots for the wind shader.
+		var depth_anchor := Node2D.new()
+		depth_anchor.position = sprite.position - Vector2(0, UNIT_FEET_Y)
+		depth_anchor.z_index = 1
+		sprite.position = Vector2(0, UNIT_FEET_Y)
 		sprite.material = wind
-	plot.add_child(sprite)
+		plot.add_child(depth_anchor)
+		depth_anchor.add_child(sprite)
+	else:
+		plot.add_child(sprite)
