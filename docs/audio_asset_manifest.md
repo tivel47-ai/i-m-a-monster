@@ -108,3 +108,16 @@
 | Охотничий лук | `bow_release` | Выпуск тетивы | 0,22 | Синтез |
 | Охотничий лук | `bow_impact` | Попадание стрелы в монстра | 0,18 | Синтез и телесный слой Living Village |
 | Охотничий лук | `bow_obstacle` | Стрела о твёрдую преграду | 0,22 | Синтез |
+
+## Погода Миссии №1
+
+Файлы находятся в `assets/audio/local/ambience/weather/`. Все восемь WAV — локальный синтез PCM16, 24 кГц. [Генератор, происхождение и контрольные суммы](../assets/audio/PROVENANCE.md#погода-миссии-1)
+
+| Запись | Событие | Длина | Каналы | Назначение |
+|---|---|---:|---:|---|
+| `rain_open_01` | `ambience.weather.rain` | 14 с | 2 | Общая петля осадков |
+| `rain_leaves_01` | `ambience.weather.leaves` | 10 с | 1 | Петля капель по листве |
+| `rain_roof_01` | `ambience.weather.roof` | 10 с | 1 | Петля капель по крыше |
+| `rain_water_01` | `ambience.weather.water` | 10 с | 1 | Петля капель по воде |
+| `thunder_near_01–02` | `ambience.weather.thunder_near` | 6,7–7,4 с | 1 | Ближний гром |
+| `thunder_far_01–02` | `ambience.weather.thunder_far` | 7,5–8 с | 1 | Дальний гром |

@@ -19,7 +19,7 @@ static func build(contours: Array[PackedVector2Array]) -> Dictionary:
 	var coverage := Image.create_empty(size.x, size.y, false, Image.FORMAT_L8)
 	var to_texel := Transform2D(0.0, Vector2.ONE / TEXEL_SIZE, 0.0, -bounds.position / TEXEL_SIZE)
 	for outline in contours:
-		_rasterize(coverage, to_texel * outline)
+		rasterize_coverage(coverage, to_texel * outline)
 	var occupied := coverage.get_data()
 	var distance := PackedByteArray()
 	distance.resize(occupied.size())
@@ -34,7 +34,7 @@ static func build(contours: Array[PackedVector2Array]) -> Dictionary:
 	return {"bounds": bounds, "texture": ImageTexture.create_from_image(image)}
 
 
-static func _rasterize(coverage: Image, outline: PackedVector2Array) -> void:
+static func rasterize_coverage(coverage: Image, outline: PackedVector2Array) -> void:
 	# Fill scanlines at texel centers so overlaps are part of the same silhouette.
 	var edges: Array[Vector4] = []
 	var top := INF

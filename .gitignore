@@ -60,3 +60,7 @@
 !/assets/audio/local/music/menu_theme_c_the_ancient_hunger.ogg.import
 !/assets/audio/local/ui/ui_click_soft.wav
 !/assets/audio/local/ui/ui_click_soft.wav.import
+
+# Mission 1 procedural weather. See assets/audio/PROVENANCE.md.
+!/assets/audio/local/ambience/weather/*.wav
+!/assets/audio/local/ambience/weather/*.wav.import

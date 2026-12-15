@@ -37,6 +37,7 @@ var _camera: WeakRef
 var _streams: Dictionary = {}
 var _voices: Array[Voice] = []
 var _loops: Dictionary = {}
+var _extra_loop_slots := 0
 var _last_variant: Dictionary = {}
 var _event_until: Dictionary = {}
 var _source_until: Dictionary = {}
@@ -81,8 +82,9 @@ func set_bus_volume(bus: StringName, linear: float) -> void:
 		AudioServer.set_bus_mute(index, muted)
 
 
-func begin_mission(owner: Node, camera: Camera2D) -> void:
+func begin_mission(owner: Node, camera: Camera2D, extra_loop_slots := 0) -> void:
 	stop_mission_audio()
+	_extra_loop_slots = maxi(0, extra_loop_slots)
 	_owner = weakref(owner)
 	_camera = weakref(camera)
 	owner.tree_exiting.connect(_mission_exiting.bind(owner.get_instance_id()), CONNECT_ONE_SHOT)
@@ -105,6 +107,7 @@ func stop_mission_audio() -> void:
 		voice.player.queue_free()
 	_voices.clear()
 	_loops.clear()
+	_extra_loop_slots = 0
 	_event_until.clear()
 	_source_until.clear()
 	_last_variant.clear()
@@ -389,7 +392,7 @@ func start_loop(event: StringName, key: StringName, position := Vector2.INF,
 		source: Node2D = null, preview := false, variant := -1) -> bool:
 	if _owner == null or _loops.has(key):
 		return false
-	if _loops.size() >= LOOP_LIMIT:
+	if _loops.size() >= LOOP_LIMIT + _extra_loop_slots:
 		return _reject(event, "Лимит петель")
 	if not REGISTRY.EVENTS.has(event) or not REGISTRY.EVENTS[event].get("loop", false):
 		return _reject(event, "Ожидалась петля")
@@ -418,9 +421,15 @@ func set_loop_target(key: StringName, gain: float, position := Vector2.INF) -> v
 	var voice: Voice = _loops.get(key)
 	if voice != null:
 		voice.target = clampf(gain, 0.0, 1.0)
+		if voice.target > 0.0:
+			voice.stop_when_silent = false
 		if position.is_finite() and voice.player is AudioStreamPlayer2D:
 			voice.position = position
 			voice.player.global_position = position
+
+
+func has_loop(key: StringName) -> bool:
+	return _loops.has(key)
 
 
 func stop_loop(key: StringName, fade_seconds := 0.25) -> void:

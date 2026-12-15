@@ -9,6 +9,7 @@ uniform float sunlight_intensity = 1.0;
 uniform float sunlight_warmth = 0.72;
 uniform float environmental_brightness = 1.0;
 uniform float cloud_influence = 1.0;
+uniform float lightning = 0.0;
 
 varying vec2 world_point;
 
@@ -26,5 +27,6 @@ void fragment() {
 	vec3 sky = vec3(0.71, 0.80, 0.91);
 	vec3 diffuse_light = mix(sun, sky, cover * 0.72);
 	diffuse_light *= mix(vec3(1.0), vec3(0.72, 0.77, 0.84), shade * cloud_influence);
-	COLOR = vec4(mix(vec3(1.0), diffuse_light, sunlight_intensity) * environmental_brightness, 1.0);
+	vec3 light = mix(vec3(1.0), diffuse_light, sunlight_intensity) * environmental_brightness;
+	COLOR = vec4(mix(light, vec3(0.96, 1.02, 1.09), lightning), 1.0);
 }

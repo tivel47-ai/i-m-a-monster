@@ -1,5 +1,6 @@
 shader_type canvas_item;
 render_mode unshaded;
+#include "mission_weather_surface.gdshaderinc"
 
 uniform sampler2D surface_texture : source_color, filter_linear_mipmap, repeat_enable;
 uniform vec2 tile_size = vec2(200.0);
@@ -159,12 +160,36 @@ vec4 terrain_surface(vec2 world, float opacity) {
 }
 
 void fragment() {
+	vec4 surface;
 	if (surface_kind == 7) {
 		if (COLOR.a <= 0.0) {
 			discard;
 		}
-		COLOR = vec4(detail_artwork(COLOR.rgb, world_position), COLOR.a);
+		surface = vec4(detail_artwork(COLOR.rgb, world_position), COLOR.a);
 	} else {
-		COLOR = terrain_surface(world_position, COLOR.a);
+		surface = terrain_surface(world_position, COLOR.a);
 	}
+	if (surface_kind == 3) {
+		if (weather_rain > 0.005) {
+			float edge = smoothstep(0.0, 4.0, terrain_distance());
+			float rings = water_ring(world_position, 23.0, 1.42);
+			surface.rgb += vec3(0.17, 0.23, 0.26) * rings * edge * mix(0.56, 1.05, weather_rain);
+		}
+	} else {
+		bool grass = surface_kind == 0;
+		bool wood = surface_kind == 4 || surface_kind == 6;
+		if (weather_wetness > 0.003) {
+			surface.rgb = wet_finish(surface.rgb, grass ? 0.11 : (wood ? 0.25 : 0.23),
+				grass ? 0.006 : (wood ? 0.026 : 0.060));
+			if (grass) {
+				surface.rgb *= mix(vec3(1.0), vec3(0.96, 1.025, 0.99), weather_wetness);
+			}
+		}
+		if (weather_rain > 0.005 && surface_kind != 6) {
+			float splash = surface_splash(world_position, 31.0);
+			surface.rgb += vec3(0.25, 0.30, 0.34) * splash * mix(0.27, 1.0, weather_rain)
+				* (grass ? 0.65 : 1.0);
+		}
+	}
+	COLOR = surface;
 }

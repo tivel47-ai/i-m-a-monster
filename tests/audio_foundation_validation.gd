@@ -7,6 +7,7 @@ const ZOMBIE = preload("res://scenes/zombie.tscn")
 const AUDIO = preload("res://scripts/audio/audio_manager.gd")
 const REGISTRY = preload("res://scripts/audio/audio_registry.gd")
 const SETTINGS = preload("res://scripts/game_settings.gd")
+const WEATHER = preload("res://scripts/mission_weather_profile.gd")
 const PROFILE = preload("res://scripts/zombie_progression.gd")
 const SETTINGS_FILE := "user://audio_foundation_validation.cfg"
 const WIND := &"ambience.wind.base"
@@ -57,6 +58,9 @@ func move_camera(point: Vector2, zoom: float = 1.15) -> void:
 func add_mission() -> void:
 	_mission = MISSION.instantiate()
 	_mission.configure_progression(PROFILE.new("user://audio_foundation_progress.cfg"))
+	var profile := WEATHER.new()
+	profile.initial_weights = PackedFloat32Array([1.0])
+	_mission.get_node("MissionAtmosphere").weather_profile = profile
 	root.add_child(_mission)
 	_camera = _mission.get_node("Camera2D")
 	_alert = _mission.get_node("VillageAlert")
@@ -77,6 +81,8 @@ func check_registry() -> int:
 		var definition: Dictionary = REGISTRY.EVENTS[event]
 		var file: String = definition.file
 		if file.begins_with(REGISTRY.CIVILIAN_DIR) or file.begins_with(REGISTRY.PRIEST_DIR):
+			continue
+		if file.begins_with(REGISTRY.WEATHER_DIR):
 			continue
 		events += 1
 		expected += int(definition.count)

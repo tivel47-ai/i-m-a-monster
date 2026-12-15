@@ -11,6 +11,12 @@ const VILLAGE := &"ambience.village.distant"
 const RIVER := &"ambience.river.flow"
 const FOREST := &"ambience.forest.vegetation"
 const TENSION := &"ambience.tension.dark"
+const RAIN := &"ambience.weather.rain"
+const RAIN_LEAVES := &"ambience.weather.leaves"
+const RAIN_ROOF := &"ambience.weather.roof"
+const RAIN_WATER := &"ambience.weather.water"
+const THUNDER_NEAR := &"ambience.weather.thunder_near"
+const THUNDER_FAR := &"ambience.weather.thunder_far"
 const CROW := &"environment.animal.crow"
 const BIRDS := &"environment.animal.birds"
 const FIRE := &"environment.fire.loop"
@@ -32,6 +38,8 @@ var _atmosphere: ATMOSPHERE
 var _beacon: Node2D
 var _river := PackedVector2Array()
 var _groves := PackedVector2Array()
+var _roofs := PackedVector2Array()
+var _rain_sources := {}
 var _emitters: Array[Dictionary] = []
 var _idle_due: Dictionary = {}
 var _conversations: Array[Dictionary] = []
@@ -65,7 +73,9 @@ func initialize(mission: Node2D) -> void:
 	_alert.level_changed.connect(_on_alert_level_changed)
 	if is_instance_valid(_alert.bell_audio):
 		_alert.bell_audio.bus = &"Alerts"
-	_audio.begin_mission(mission, camera)
+	_audio.begin_mission(mission, camera, 4 if _atmosphere != null else 0)
+	if _atmosphere != null:
+		_atmosphere.thunder_due.connect(_play_weather_thunder)
 	_defense = mission.get_node("VillageDefense")
 	_defense.priest_registered.connect(_connect_priest_audio)
 	for actor in mission.villagers:
@@ -74,8 +84,11 @@ func initialize(mission: Node2D) -> void:
 	_weapon_audio = WEAPON_AUDIO.new()
 	add_child(_weapon_audio)
 	_weapon_audio.initialize(_audio, mission.villagers)
-	_river = mission.get_node("Ground").audio_river_geometry()
-	_collect_groves(mission.get_node("NavigationRegion2D/Trees"))
+	var ground := mission.get_node("Ground")
+	_river = ground.audio_river_geometry()
+	_groves = ground.forest_centers()
+	for building: InteractiveBuilding in mission.buildings:
+		_roofs.append(building.global_position)
 	var points := mission.get_node("VillagePointsOfInterest")
 	for name_of_point in [&"Cemetery", &"Church"]:
 		_add_emitter(CROW, points.get_node(NodePath(name_of_point)).global_position)
@@ -104,6 +117,9 @@ func shutdown() -> void:
 	if not _active:
 		return
 	_active = false
+	if is_instance_valid(_atmosphere) and _atmosphere.thunder_due.is_connected(_play_weather_thunder):
+		_atmosphere.thunder_due.disconnect(_play_weather_thunder)
+	_rain_sources.clear()
 	_disconnect_priest_audio()
 	_emitters.clear()
 	_idle_due.clear()
@@ -159,23 +175,6 @@ func _play_priest_cue(source: Node2D, event: StringName) -> void:
 func _start_layer(event: StringName, key: StringName, position := Vector2.INF) -> void:
 	if _audio.has_recordings(event):
 		_audio.start_loop(event, key, position)
-
-
-func _collect_groves(trees: Node) -> void:
-	var clusters: Dictionary = {}
-	for tree in trees.get_children():
-		var node_name := String(tree.name)
-		if not tree is Node2D or not node_name.begins_with("Grove") or not node_name.contains("Tree"):
-			continue
-		var group := node_name.get_slice("Tree", 0)
-		var positions: Array = clusters.get(group, [])
-		positions.append(tree.global_position)
-		clusters[group] = positions
-	for positions: Array in clusters.values():
-		var center := Vector2.ZERO
-		for point: Vector2 in positions:
-			center += point
-		_groves.append(center / positions.size())
 
 
 func _add_emitter(event: StringName, position: Vector2) -> void:
@@ -243,13 +242,15 @@ func _sample() -> void:
 	_river_source = _closest_river_point(listener)
 	_audio.set_loop_target(&"river",
 		_falloff(listener.distance_to(_river_source), RIVER_RADIUS) * (0.7 if is_paused else 1.0), _river_source)
-	_forest_source = _nearest_grove(listener)
+	_forest_source = _nearest_point(listener, _groves)
 	var forest_distance := listener.distance_to(_forest_source)
 	var bounds: Rect2 = _mission.get_node("Camera2D").map_bounds
 	var border := minf(minf(listener.x - bounds.position.x, bounds.end.x - listener.x),
 		minf(listener.y - bounds.position.y, bounds.end.y - listener.y))
 	var forest := maxf(_falloff(forest_distance, FOREST_RADIUS), 0.65 * _falloff(border, 320.0))
 	_audio.set_loop_target(&"forest", forest * (0.7 if is_paused else 1.0))
+	if is_instance_valid(_atmosphere):
+		_sample_weather_audio(listener, is_paused)
 
 	if not is_paused:
 		_weapon_audio.sample_torches(listener)
@@ -276,10 +277,10 @@ func _closest_river_point(listener: Vector2) -> Vector2:
 	return closest
 
 
-func _nearest_grove(listener: Vector2) -> Vector2:
+func _nearest_point(listener: Vector2, sources: PackedVector2Array) -> Vector2:
 	var nearest := Vector2.INF
 	var distance := INF
-	for point in _groves:
+	for point in sources:
 		var squared := listener.distance_squared_to(point)
 		if squared < distance:
 			nearest = point
@@ -287,15 +288,54 @@ func _nearest_grove(listener: Vector2) -> Vector2:
 	return nearest
 
 
+func _sample_weather_audio(listener: Vector2, is_paused: bool) -> void:
+	var rain := _atmosphere.rain_intensity
+	var level := rain * (0.62 if is_paused else 1.0)
+	var leaves := _falloff(listener.distance_to(_forest_source), 470.0)
+	var roof := _nearest_point(listener, _roofs)
+	var roofs := _falloff(listener.distance_to(roof), 325.0)
+	var water := _falloff(listener.distance_to(_river_source), 510.0)
+	var exposure := 1.0 - 0.22 * maxf(leaves, roofs)
+	_weather_layer(RAIN, level * exposure)
+	_weather_layer(RAIN_LEAVES, level * leaves, _forest_source)
+	_weather_layer(RAIN_ROOF, level * roofs, roof)
+	_weather_layer(RAIN_WATER, level * water, _river_source)
+
+
+func _weather_layer(event: StringName, gain: float, point := Vector2.INF) -> void:
+	if gain <= 0.003:
+		if _audio.has_loop(event):
+			_audio.stop_loop(event, 2.8)
+		else:
+			_rain_sources.erase(event)
+		return
+	var position := point
+	if point.is_finite():
+		var before: Vector2 = _rain_sources.get(event, point)
+		position = before.lerp(point, 0.37)
+		_rain_sources[event] = position
+	if not _audio.has_loop(event):
+		_start_layer(event, event, position)
+	_audio.set_loop_target(event, gain, position)
+
+
+func _play_weather_thunder(distance: float) -> void:
+	if _active:
+		_audio.play_global(THUNDER_NEAR if distance < 0.42 else THUNDER_FAR)
+
+
 func _update_environment() -> void:
+	var rain := _atmosphere.rain_intensity if is_instance_valid(_atmosphere) else 0.0
 	for emitter in _emitters:
 		var suppressed: bool = emitter.event == BIRDS and _near_combat(emitter.point, 230.0)
 		if suppressed:
 			_audio.stop_source_event(emitter.event, emitter.source)
 		if _game_clock < float(emitter.due):
 			continue
-		emitter.due = _game_clock + _audio.random_interval(emitter.event)
-		if not suppressed:
+		var bird: bool = emitter.event == BIRDS
+		var interval_scale := 1.0 + rain * 2.4 if bird else 1.0
+		emitter.due = _game_clock + _audio.random_interval(emitter.event) * interval_scale
+		if not suppressed and (not bird or rain < 0.73):
 			_audio.play_at(emitter.event, emitter.point, emitter.source)
 
 

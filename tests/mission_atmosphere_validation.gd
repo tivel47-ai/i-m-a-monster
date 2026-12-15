@@ -24,8 +24,10 @@ func _check(condition: bool, label: String) -> void:
 func _run() -> void:
 	var mission := MISSION.instantiate() as Node2D
 	mission.configure_progression(PROFILE.new("res://.godot/mission_atmosphere_validation.cfg"))
-	root.add_child(mission)
 	var weather := mission.get_node("MissionAtmosphere") as ATMOSPHERE
+	weather.weather_profile = ATMOSPHERE.WEATHER.new()
+	weather.weather_profile.initial_weights = PackedFloat32Array([1.0])
+	root.add_child(mission)
 	var camera := mission.get_node("Camera2D") as Camera2D
 	var light := weather.get_node("Sunlight") as Polygon2D
 	var ground := mission.get_node("Ground")

@@ -3,6 +3,7 @@ extends Polygon2D
 const SURFACE := preload("res://scripts/mission_terrain_surface.gdshader")
 const WIND := preload("res://scripts/mission_terrain_wind.gdshader")
 const BOUNDARY_FOG := preload("res://scripts/mission_boundary_fog.gdshader")
+const WEATHER_PROP := preload("res://scripts/mission_weather_prop.gdshader")
 const TERRAIN_DISTANCE := preload("res://scripts/mission_terrain_distance.gd")
 const VILLAGE_LIFE := preload("res://scripts/mission_village_life.gd")
 const FIELD_CROPS := preload("res://scripts/mission_field_crops.gd")
@@ -77,6 +78,11 @@ var _decoration_clearances: Array[Dictionary] = []
 var _non_meadow_surfaces: Array[Dictionary] = []
 var _motion_time := 0.0
 var _vegetation_wind: Array[ShaderMaterial] = []
+var _weather_materials: Array[ShaderMaterial] = []
+var _puddle_weather: ShaderMaterial
+var _stone_weather: ShaderMaterial
+var _rain := -1.0
+var _wetness := -1.0
 
 @onready var _tree_canopies: Node2D = $"../TreeCanopies"
 
@@ -91,6 +97,8 @@ func _ready() -> void:
 	texture = null
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	material = _surface(Kind.MEADOW, MEADOW, MEADOW_TILE_SIZE)
+	_puddle_weather = _weather_prop(2)
+	_stone_weather = _weather_prop(0)
 	_edge_fade = GradientTexture2D.new()
 	_edge_fade.gradient = Gradient.new()
 	_edge_fade.gradient.offsets = PackedFloat32Array([0.0, 0.52, 1.0])
@@ -161,6 +169,49 @@ func set_atmosphere_wind(direction: Vector2, strength: float) -> void:
 		wind.set_shader_parameter("wind_strength", strength)
 
 
+func set_surface_weather(clock: float, rain: float, wetness: float) -> void:
+	var new_rain := not is_equal_approx(rain, _rain)
+	var new_wetness := not is_equal_approx(wetness, _wetness)
+	if not new_rain and not new_wetness and rain <= 0.005:
+		return
+	for surface in _weather_materials:
+		if new_rain:
+			surface.set_shader_parameter("weather_rain", rain)
+		if new_wetness:
+			surface.set_shader_parameter("weather_wetness", wetness)
+		if rain > 0.005:
+			surface.set_shader_parameter("weather_time", clock)
+	_rain = rain
+	_wetness = wetness
+
+
+func _weather_prop(kind: int) -> ShaderMaterial:
+	var result := ShaderMaterial.new()
+	result.shader = WEATHER_PROP
+	result.set_shader_parameter("surface_kind", kind)
+	_weather_materials.append(result)
+	return result
+
+
+func forest_centers() -> PackedVector2Array:
+	var clusters: Dictionary = {}
+	for tree: Node2D in get_parent().get_node("NavigationRegion2D/Trees").get_children():
+		var label := String(tree.name)
+		if not label.begins_with("Grove") or not label.contains("Tree"):
+			continue
+		var key := label.get_slice("Tree", 0)
+		var positions: Array = clusters.get(key, [])
+		positions.append(tree.global_position)
+		clusters[key] = positions
+	var centers := PackedVector2Array()
+	for positions: Array in clusters.values():
+		var center := Vector2.ZERO
+		for point: Vector2 in positions:
+			center += point
+		centers.append(center / positions.size())
+	return centers
+
+
 func _add_boundary_fog(bounds: Rect2) -> void:
 	var fog_width := minf(BOUNDARY_FOG_WIDTH, minf(bounds.size.x, bounds.size.y) * 0.25)
 	var inner := bounds.grow(-fog_width)
@@ -195,6 +246,7 @@ func _surface(kind: Kind, detail: Texture2D, tile_size: Vector2) -> ShaderMateri
 	result.set_shader_parameter("surface_kind", kind)
 	result.set_shader_parameter("surface_texture", detail)
 	result.set_shader_parameter("tile_size", tile_size)
+	_weather_materials.append(result)
 	return result
 
 
@@ -552,8 +604,11 @@ func _place_detail(kind: Detail, layer: Node2D, anchor: Vector2, bounds: Rect2,
 	var flat := kind == Detail.GROUND_SCATTER or (kind == Detail.WILD_GROWTH and variant == 2)
 	if kind == Detail.PUDDLE:
 		sprite.rotation = rng.randf_range(-0.48, 0.48)
+		sprite.material = _puddle_weather
 	else:
 		sprite.offset.y = -cell.size.y * (0.12 if flat else 0.29)
+	if kind == Detail.STONE:
+		sprite.material = _stone_weather
 	if kind == Detail.BUSH or kind == Detail.THICKET or (kind == Detail.WILD_GROWTH and not flat):
 		sprite.material = _bush_wind
 	# Reserve the seeded slot even when a new building or path clears its decoration.

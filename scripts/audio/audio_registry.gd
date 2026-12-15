@@ -2,6 +2,7 @@ extends RefCounted
 ## Runtime names match the inventory. Definitions remain valid in a checkout without local audio.
 
 const ROOT := "res://assets/audio/local/"
+const WEATHER_DIR := "ambience/weather/"
 const CIVILIAN_DIR := "combat/civilians/"
 const CIVILIAN_BUDGET := &"civilian_weapon"
 const TORCH_LOOP := &"environment.civilian.torch"
@@ -21,6 +22,18 @@ const CIVILIAN_WEAPONS := {
 		"impact": &"combat.civilian.bow.impact", "obstacle": &"combat.civilian.bow.obstacle"},
 }
 const EVENTS := {
+	&"ambience.weather.rain": {"bus": &"Ambience", "file": WEATHER_DIR + "rain_open",
+		"count": 1, "loop": true, "db": -9, "fade": 0.73, "background": true},
+	&"ambience.weather.leaves": {"bus": &"Ambience", "file": WEATHER_DIR + "rain_leaves",
+		"count": 1, "loop": true, "db": -18, "fade": 0.84, "background": true, "distance": 590, "pan": 0.44},
+	&"ambience.weather.roof": {"bus": &"Ambience", "file": WEATHER_DIR + "rain_roof",
+		"count": 1, "loop": true, "db": -18, "fade": 0.84, "background": true, "distance": 475, "pan": 0.55},
+	&"ambience.weather.water": {"bus": &"Ambience", "file": WEATHER_DIR + "rain_water",
+		"count": 1, "loop": true, "db": -18, "fade": 0.78, "background": true, "distance": 690, "pan": 0.43},
+	&"ambience.weather.thunder_near": {"bus": &"Ambience", "file": WEATHER_DIR + "thunder_near",
+		"count": 2, "db": -7, "priority": 44, "limit": 1, "db_jitter": 1.4, "pitch": Vector2(0.95, 1.04)},
+	&"ambience.weather.thunder_far": {"bus": &"Ambience", "file": WEATHER_DIR + "thunder_far",
+		"count": 2, "db": -14, "priority": 40, "limit": 1, "db_jitter": 1.7, "pitch": Vector2(0.89, 1.02)},
 	&"ambience.wind.base": {"bus": &"Ambience",
 		"file": "ambience/global/amb_wind_base", "count": 1,
 		"loop": true, "db": -13, "fade": 0.36, "background": true},
