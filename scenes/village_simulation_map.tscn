@@ -62,8 +62,10 @@
 [ext_resource type="Texture2D" path="res://assets/sprites/buildings/cottages/cottage_12.png" id="cottage_12"]
 [ext_resource type="Texture2D" path="res://assets/sprites/buildings/cottages/cottage_12_interior.png" id="cottage_12_interior"]
 [ext_resource type="Texture2D" path="res://assets/sprites/buildings/utility/river-store.png" id="utility_river_store"]
+[ext_resource type="Texture2D" path="res://assets/sprites/buildings/utility/river-store-interior.png" id="utility_river_store_interior"]
 [ext_resource type="Texture2D" path="res://assets/sprites/buildings/utility/barn.png" id="utility_barn"]
 [ext_resource type="Texture2D" path="res://assets/sprites/buildings/utility/field-store.png" id="utility_field_store"]
+[ext_resource type="Texture2D" path="res://assets/sprites/buildings/utility/field-store-interior.png" id="utility_field_store_interior"]
 [ext_resource type="Texture2D" path="res://assets/sprites/buildings/utility/shed-01.png" id="utility_shed_01"]
 [ext_resource type="Texture2D" path="res://assets/sprites/buildings/utility/shed-06.png" id="utility_shed_06"]
 [ext_resource type="Texture2D" path="res://assets/sprites/buildings/utility/shed-11.png" id="utility_shed_11"]
@@ -2954,6 +2956,19 @@ scale = Vector2(0.24991520, 0.24991520)
 texture = ExtResource("utility_field_store")
 centered = false
 
+[node name="InteriorCutaway" type="Sprite2D" parent="NavigationRegion2D/Buildings/Agricultural/FieldStore"]
+visible = false
+texture_filter = 4
+position = Vector2(0, 27)
+rotation = -0.16
+scale = Vector2(0.12495760, 0.12495760)
+texture = ExtResource("utility_field_store_interior")
+centered = false
+offset = Vector2(-321.011813, -660.710302)
+metadata/door_half_width = 6.93
+metadata/floor_obstacles = Array[Rect2]([Rect2(-30.2, -18.3, 16.8, 9.3), Rect2(15.1, -18.5, 16.2, 10.1), Rect2(-29.5, 4.1, 14.5, 9.2), Rect2(18.3, 4.6, 12.6, 8.9)])
+metadata/repair_points = PackedVector2Array(-7, 11, 7, 11)
+
 [node name="Windmill" parent="NavigationRegion2D/Buildings/Agricultural" instance=ExtResource("windmill")]
 position = Vector2(285, 1295)
 
@@ -3940,6 +3955,7 @@ position = Vector2(2890, 670)
 collision_mask = 0
 metadata/building_type = "shed"
 metadata/fade_interior_with_roof = true
+metadata/shelter_door_clearance = 35.0
 
 [node name="Footprint" type="Polygon2D" parent="NavigationRegion2D/River/RiverStore" unique_id=1549455296]
 visible = false
@@ -3961,6 +3977,18 @@ position = Vector2(-25.776393, -43.293509)
 scale = Vector2(0.25039422, 0.25039422)
 texture = ExtResource("utility_river_store")
 centered = false
+
+[node name="InteriorCutaway" type="Sprite2D" parent="NavigationRegion2D/River/RiverStore"]
+visible = false
+texture_filter = 4
+position = Vector2(0, 25)
+scale = Vector2(0.12519711, 0.12519711)
+texture = ExtResource("utility_river_store_interior")
+centered = false
+offset = Vector2(-217.886486, -557.487903)
+metadata/door_half_width = 5.95
+metadata/floor_obstacles = Array[Rect2]([Rect2(-18.7, -15.4, 9.1, 7.1), Rect2(10.4, -16.3, 9.8, 8.9), Rect2(-19.5, 4, 8.3, 6.8), Rect2(11.3, 3.6, 9.4, 7.2)])
+metadata/repair_points = PackedVector2Array(-4.6, 10, 4.6, 10)
 
 [node name="Fences" type="Node2D" parent="NavigationRegion2D" unique_id=1116555035]
 visible = false

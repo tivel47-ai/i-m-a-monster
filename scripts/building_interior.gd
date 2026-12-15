@@ -275,7 +275,7 @@ func _create_presentation(body: StaticBody2D) -> void:
 	if _fade_interior_with_roof:
 		door_visual.z_index = 5
 		_interior_art.modulate.a = 0.0
-		if exterior_door != null:
+		if exterior_door != null or _painted_cutaway != null:
 			door_visual.modulate.a = 0.0
 	_floor_visual = _surface(outline, Color("85705a"))
 	_floor_visual.reparent(_interior_art, false)
@@ -352,7 +352,7 @@ func set_roof_alpha(alpha: float) -> void:
 		_entrance_marker.modulate.a = 1.0 - alpha
 	if _fade_interior_with_roof:
 		_interior_art.modulate.a = 1.0 - alpha
-		if exterior_door != null:
+		if exterior_door != null or _painted_cutaway != null:
 			door_visual.modulate.a = _interior_art.modulate.a
 	if _airborne_effects != null:
 		_airborne_effects.modulate.a = 1.0 - alpha
