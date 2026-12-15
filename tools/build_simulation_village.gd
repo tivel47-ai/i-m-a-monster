@@ -1083,6 +1083,7 @@ func populate() -> void:
 		var district: String
 		if role == "peasant":
 			npc.civilian_profile = "Peasant"
+			npc.peasant_skin = (number - 1) % 3
 			job = extra_peasants[extra][2] if new_peasant else peasant_jobs[i]
 			district = extra_peasants[extra][3] if new_peasant else peasant_districts[i]
 		elif i<24:

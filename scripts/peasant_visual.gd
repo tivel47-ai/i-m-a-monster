@@ -6,6 +6,7 @@ signal equipment_phase_ended(weapon: StringName, phase: StringName)
 signal torch_visibility_changed(active: bool)
 
 const ATLAS = preload("res://assets/sprites/characters/peasant/frames.png")
+const SKINS = preload("res://scripts/peasant_skins.gd")
 const EQUIPMENT = preload("res://scripts/civilian_equipment_visual.gd")
 const PEASANT_BOW = preload("res://assets/sprites/characters/civilian_equipment/peasant_bow_poses.png")
 const ARTISAN_BOW = preload("res://assets/sprites/characters/civilian_equipment/artisan_bow_poses.png")
@@ -51,6 +52,7 @@ enum Motion { IDLE, WALK, RUN }
 enum Clip { NONE, ATTACK, HURT, DEATH, SHOT }
 
 var _actor: CharacterBody2D
+var peasant_skin: int = SKINS.Variant.BROWN
 var _reaction: Node
 var _timer: Timer
 var _body_atlas: Texture2D
@@ -96,9 +98,9 @@ func _ready() -> void:
 	_next_attack = variation.randi_range(0, ATTACK_COUNT - 1)
 	_death_variant = variation.randi_range(0, 1)
 	if texture == null:
-		texture = ATLAS
+		texture = SKINS.atlas(peasant_skin, &"body", ATLAS)
 	_body_atlas = texture
-	_bow_atlas = ARTISAN_BOW if texture == EQUIPMENT.ARTISAN_ATLAS else PEASANT_BOW
+	_bow_atlas = ARTISAN_BOW if texture == EQUIPMENT.ARTISAN_ATLAS else SKINS.atlas(peasant_skin, &"bow", PEASANT_BOW)
 	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST_WITH_MIPMAPS
 	centered = false
 	region_enabled = true
@@ -178,6 +180,7 @@ func set_equipment(weapon: StringName) -> void:
 	if _equipment == null and not weapon.is_empty():
 		_equipment = EQUIPMENT.new()
 		_equipment.name = "Equipment"
+		_equipment.peasant_skin = peasant_skin
 		add_child(_equipment)
 		_equipment.visibility_changed.connect(_publish_torch_visibility)
 	if _equipment == null:
@@ -458,7 +461,8 @@ func _show_idle() -> void:
 
 
 func _show_turn(breath := 1.0) -> void:
-	if _direction == 6 and _body_atlas == ATLAS and _has_equipment() and _equipment.weapon == &"hunting_bow":
+	var peasant_body := _body_atlas == ATLAS or SKINS.ATLASES.has(peasant_skin)
+	if _direction == 6 and peasant_body and _has_equipment() and _equipment.weapon == &"hunting_bow":
 		# The peasant's northeast combat cel faces the bow's actual firing direction.
 		_show_pose(0, ACTION_ROW + ACTION_ROWS_PER_VIEW, false, breath)
 		return

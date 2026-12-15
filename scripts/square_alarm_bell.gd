@@ -193,6 +193,11 @@ func _show_pose(actor: Node2D, pose: int) -> Vector2:
 		atlas = CIVILIAN_POSES
 		row = maxi(0, CIVILIAN_ROLES.find(role))
 		hands = CIVILIAN_HANDS[row]
+		if role == &"peasant":
+			atlas = HUMAN_VISUAL.SKINS.atlas(actor.peasant_skin, &"bell", atlas)
+			var outfit_grips := HUMAN_VISUAL.SKINS.grips(actor.peasant_skin)
+			if outfit_grips != null:
+				hands = outfit_grips.BELL
 	else:
 		hands = GUARD_HANDS[row]
 	var frame := Rect2(Vector2(pose, row) * cell, cell)

@@ -975,7 +975,7 @@ func _on_resident_converted(resident: Node) -> void:
 		clip.name = "ResidentConversionVisual"
 		clip.is_brute = form == ZOMBIE_PROGRESSION.BRUTE
 		clip.appearance = -1 if clip.is_brute else RESIDENT_CONVERSION_VISUAL.ZOMBIE_ART.random_appearance()
-		clip.use_resident_visual(body)
+		clip.use_resident_visual(body, resident.peasant_skin)
 		if body.has_method("vision_direction"):
 			clip.faces_west = body.vision_direction() > 4
 		elif resident.unit_vision != null:

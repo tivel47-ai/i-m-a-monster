@@ -42,7 +42,11 @@ const ENTRIES := {
 	"peasant": {
 		"about": "Житель деревни. Работает в поле и по хозяйству. При опасности ищет укрытие.",
 		"atlas": "peasant/frames.png", "region": Rect2(381, 11, 39, 109),
-		"skins": [{"art": "peasant"}],
+		"skins": [
+			{"art": "peasant", "title": "Коричневая туника"},
+			{"art": "peasant-olive", "title": "Оливковая туника"},
+			{"art": "peasant-flax", "title": "Льняной платок"},
+		],
 	},
 	"artisan": {
 		"about": "Работает в деревенской мастерской. При нападении может дать отпор.",

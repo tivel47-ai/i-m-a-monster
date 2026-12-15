@@ -3,6 +3,7 @@ extends Node2D
 
 const PEASANT_POSES = preload("res://assets/sprites/characters/well_work/peasant.png")
 const ARTISAN_POSES = preload("res://assets/sprites/characters/well_work/artisan.png")
+const PEASANT_SKINS = preload("res://scripts/peasant_skins.gd")
 const PAIL_TEXTURE = preload("res://assets/sprites/buildings/square_well/pail.png")
 const POSE_SIZE := Vector2(128, 128)
 const POSE_FEET := Vector2(52, 114)
@@ -231,13 +232,24 @@ func _animate_drawing() -> void:
 	_grounded = _time >= PUT_DOWN_AT
 
 
+static func poses_for(actor: Node2D) -> Texture2D:
+	if actor.civilian_profile == "Craftsman":
+		return ARTISAN_POSES
+	return PEASANT_SKINS.atlas(actor.peasant_skin, &"well", PEASANT_POSES)
+
+
 func _show_pose(index: int) -> void:
-	var atlas := ARTISAN_POSES if _worker.civilian_profile == "Craftsman" else PEASANT_POSES
+	var atlas := poses_for(_worker)
 	var cell := Vector2(index % 4, floori(index / 4.0))
 	_worker.show_well_pose(atlas, Rect2(cell * POSE_SIZE, POSE_SIZE), POSE_FEET)
 	_contact = Vector2.INF
 	if CRANK_CONTACTS.has(index):
-		_contact = to_local(_worker.to_global(CRANK_CONTACTS[index] + Vector2(0, 5.5)))
+		var point: Vector2 = CRANK_CONTACTS[index]
+		if _worker.civilian_profile == "Peasant":
+			var outfit_grips := PEASANT_SKINS.grips(_worker.peasant_skin)
+			if outfit_grips != null:
+				point = outfit_grips.CRANK[index - 2]
+		_contact = to_local(_worker.to_global(point + Vector2(0, 5.5)))
 
 
 func _draw_mechanism() -> void:

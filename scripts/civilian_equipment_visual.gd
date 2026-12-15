@@ -2,6 +2,7 @@ extends Node2D
 ## Weapon-only layer in the coordinate system and canvas depth of the civilian body.
 
 const GRIPS = preload("res://scripts/civilian_weapon_grips.gd")
+const PEASANT_SKINS = preload("res://scripts/peasant_skins.gd")
 const ARTISAN_ATLAS = preload("res://assets/sprites/characters/artisan/frames.png")
 const FLAME = preload("res://assets/sprites/characters/civilian_equipment/torch_flame.png")
 const GLOW = preload("res://assets/sprites/characters/civilian_equipment/torch_glow.png")
@@ -91,6 +92,7 @@ var _bow_arrow_origin := Vector2.ZERO
 var _bow_aim := Vector2.RIGHT
 var _bow_projection := 1.0
 var _bow_arrow_rect := Rect2()
+var peasant_skin: int = PEASANT_SKINS.Variant.BROWN
 
 
 func _ready() -> void:
@@ -98,6 +100,10 @@ func _ready() -> void:
 	_artisan = _body.texture == ARTISAN_ATLAS
 	_grips = GRIPS.ARTISAN if _artisan else GRIPS.PEASANT
 	_bow_grips = GRIPS.ARTISAN_BOW if _artisan else GRIPS.PEASANT_BOW
+	var outfit_grips := PEASANT_SKINS.grips(peasant_skin)
+	if outfit_grips != null:
+		_grips = outfit_grips.BODY
+		_bow_grips = outfit_grips.BOW
 	hide()
 
 

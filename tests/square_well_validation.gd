@@ -165,8 +165,8 @@ func run() -> void:
 	check(peasant.global_position.distance_to(well.work_position()) <= WELL.ARRIVAL_DISTANCE + 0.75,
 		"The peasant reaches the operating point with his physical body")
 	var work_sprite: Sprite2D = peasant.body_visual_sprite()
-	check(work_sprite != original_sprite and work_sprite.texture == WELL.PEASANT_POSES,
-		"Work displays the existing peasant appearance with the dedicated pose atlas")
+	check(work_sprite != original_sprite and work_sprite.texture == WELL.poses_for(peasant),
+		"Work displays the peasant's assigned appearance with the dedicated pose atlas")
 	var artisan_start := artisan.global_position
 	artisan.autonomous_movement_enabled = true
 	artisan.global_position = well.work_position()

@@ -6,6 +6,8 @@ const VILLAGER = preload("res://scenes/villager.tscn")
 const VISUAL = preload("res://scripts/peasant_visual.gd")
 const PROGRESSION = preload("res://scripts/zombie_progression.gd")
 const BELL_CIVILIANS = preload("res://assets/sprites/characters/bell_pull/civilians.png")
+const WELL = preload("res://scripts/square_well.gd")
+const CONVERSION = preload("res://scripts/peasant_conversion_visual.gd")
 
 var _checks := 0
 var _failures := 0
@@ -25,6 +27,7 @@ func _run() -> void:
 	_check(craftspeople.size() == 5, "Mission 1 keeps all five craftspeople")
 	await _check_profile(mission, "Peasant", "PeasantVisual", "peasant", Vector2(350, 1000))
 	await _check_profile(mission, "Craftsman", "ArtisanVisual", "artisan", Vector2(500, 1000))
+	_check_peasant_skins(mission)
 	_check_artisan_bell_transition(mission)
 	var outside_mission := VILLAGER.instantiate()
 	outside_mission.civilian_profile = "Craftsman"
@@ -33,6 +36,57 @@ func _run() -> void:
 		"The craftsman keeps the prototype body on maps without the graphics flag")
 	print("Civilian visual validation: %d/%d passed" % [_checks - _failures, _checks])
 	quit(1 if _failures else 0)
+
+
+func _check_peasant_skins(mission: Node) -> void:
+	var counts := {}
+	for resident in mission.villagers:
+		if resident.civilian_profile == "Peasant" and resident.get_parent().name == &"Villagers":
+			counts[resident.peasant_skin] = counts.get(resident.peasant_skin, 0) + 1
+	_check(counts == {0: 9, 1: 9, 2: 8}, "All three peasant outfits are present on the main map")
+	for actor_name in ["Peasant2", "Peasant3"]:
+		var actor: Node2D = mission.get_node("Villagers/" + actor_name)
+		var sprite := actor.get_node("PeasantVisual") as VISUAL
+		var skin: Dictionary = VISUAL.SKINS.ATLASES[actor.peasant_skin]
+		_check(sprite.texture == skin.body, "Authored resident uses its own body atlas")
+		_check_atlas(skin.body)
+
+		var bell: Node2D = mission.get_node("VillageDefense").square_bell
+		bell._show_pose(actor, 2)
+		_check(actor.body_visual_sprite().texture == skin.bell and not sprite.visible,
+			"Pulling the rope shows only the selected outfit")
+		actor.clear_bell_pose()
+		_check(actor.body_visual_sprite() == sprite and sprite.visible, "Releasing restores the same body")
+		var well := mission.get_node("SquareWell") as WELL
+		var original_position := actor.global_position
+		actor.global_position = well.approach_position()
+		var joined := well.join_queue(actor)
+		actor.global_position = well.work_position()
+		var working := well.work(actor, WELL.LOWER_START)
+		_check(joined and working and well._contact.is_finite()
+			and actor.body_visual_sprite().texture == skin.well and not sprite.visible,
+			"Drawing water keeps the outfit visible and a registered crank contact")
+		well.release(actor)
+		actor.global_position = original_position
+		_check(actor.body_visual_sprite() == sprite and sprite.visible,
+			"Interrupting work returns to the same body")
+
+		sprite.set_equipment(&"hunting_bow")
+		sprite._show_pose(2, 1, false, 1.0, VISUAL.EQUIPMENT.Pose.SHOT)
+		_check(sprite.texture == skin.bow and sprite._equipment._bow_grips == VISUAL.SKINS.grips(actor.peasant_skin).BOW,
+			"The bow uses the selected outfit and its sampled palms")
+		sprite.set_equipment(&"")
+		sprite._show_turn()
+		_check(sprite.texture == skin.body, "Returning from the bow restores the same outfit")
+
+		var clip := CONVERSION.new()
+		clip.use_resident_visual(sprite, actor.peasant_skin)
+		clip.faces_west = true
+		clip._show_frame(0)
+		_check(clip.texture == skin.body, "The conversion opens in the resident's own outfit")
+		clip._show_frame(CONVERSION.INTRO_FRAME_COUNT - 1)
+		_check(clip.texture == skin.conversion and clip.flip_h, "The human intro keeps the outfit through the kneel")
+		clip.free()
 
 
 func _check_profile(mission: Node, profile: String, visual_name: String, kind: String, point: Vector2) -> void:

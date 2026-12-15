@@ -87,6 +87,7 @@ var _one_way_contacts: Array[Node2D] = []
 
 @export_group("Peaceful activities")
 @export_enum("Villager", "Peasant", "Craftsman") var civilian_profile: String = "Villager"
+@export_enum("Brown tunic", "Olive tunic", "Linen kerchief") var peasant_skin: int = 0
 @export var home_point_path: NodePath
 @export var work_point_path: NodePath
 @export var home_weight: float = 25.0
@@ -478,6 +479,8 @@ func _setup_civilian_sprite(visual_name: String, atlas: Texture2D = null) -> voi
 	_civilian_visual = PEASANT_VISUAL.new()
 	_civilian_visual.name = visual_name
 	_civilian_visual.texture = atlas
+	if civilian_profile == "Peasant":
+		_civilian_visual.peasant_skin = peasant_skin
 	_body_sprite = _civilian_visual
 	visual_ui_offset_y = PEASANT_VISUAL.COMBAT_HEALTH_BAR_Y - HEALTH_BAR_Y
 	civilian_weapon_changed.connect(_civilian_visual.set_equipment)

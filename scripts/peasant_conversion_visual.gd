@@ -49,6 +49,7 @@ var is_brute := false
 var faces_west := false
 var is_artisan := false
 var human_transition: Texture2D
+var peasant_skin: int = PEASANT.SKINS.Variant.BROWN
 var _elapsed := 0.0
 var _frame := -1
 var _brute_frame_end := BRUTE_INTRO_FRAME_SECONDS
@@ -58,7 +59,7 @@ func idle_direction() -> int:
 	return SOUTHWEST if faces_west else SOUTHEAST
 
 
-func use_resident_visual(body: Sprite2D) -> void:
+func use_resident_visual(body: Sprite2D, skin: int = PEASANT.SKINS.Variant.BROWN) -> void:
 	if body is GUARD:
 		human_transition = GUARD_TRANSITIONS[body.appearance]
 	elif body is CROSSBOW:
@@ -67,6 +68,7 @@ func use_resident_visual(body: Sprite2D) -> void:
 		human_transition = ESCORT_TRANSITION if body.is_escort else PRIEST_TRANSITION
 	else:
 		is_artisan = body.name == &"ArtisanVisual"
+		peasant_skin = skin
 
 
 func _ready() -> void:
@@ -119,10 +121,10 @@ func _show_human_frame(frame: int) -> void:
 	if human_transition != null:
 		_display_transition(human_transition, frame + (VARIANT_START if faces_west else 0), false)
 	elif frame == 0:
-		var neutral := ARTISAN_ATLAS if is_artisan else PEASANT.ATLAS
+		var neutral := ARTISAN_ATLAS if is_artisan else PEASANT.SKINS.atlas(peasant_skin, &"body", PEASANT.ATLAS)
 		_display(neutral, Vector2(6, 1) if faces_west else Vector2(2, 0), false)
 	else:
-		var atlas := ARTISAN_TRANSITION_ATLAS if is_artisan else TRANSITION_ATLAS
+		var atlas := ARTISAN_TRANSITION_ATLAS if is_artisan else PEASANT.SKINS.atlas(peasant_skin, &"conversion", TRANSITION_ATLAS)
 		_display_transition(atlas, frame - 1, faces_west)
 
 
@@ -152,7 +154,7 @@ func _show_brute_transition(phase: int) -> void:
 		offset = -Vector2(BRUTE.ART.ANCHOR)
 		scale = Vector2.ONE * (BRUTE.WORLD_HEIGHT / BRUTE.ART.STANDING_HEIGHT)
 		flip_h = false
-	elif (is_artisan or human_transition != null) and phase < KNEEL_GROWTH.size():
+	elif (is_artisan or human_transition != null or PEASANT.SKINS.ATLASES.has(peasant_skin)) and phase < KNEEL_GROWTH.size():
 		# The first growth beats still show the resident's own outfit.
 		_show_human_frame(INTRO_FRAME_COUNT - 1)
 		scale *= KNEEL_GROWTH[phase]

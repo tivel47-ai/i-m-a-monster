@@ -122,13 +122,17 @@ func hearth_pose(actor: Node2D, frame: int) -> void:
 			actor.show_hearth_pose(visual.ATLAS, Rect2(Vector2(reach, visual.BELL_ROW) * visual.CELL, visual.CELL), visual.ANCHOR)
 			tip = BELL.CROSSBOW_HANDS[2] - visual.ANCHOR
 		else:
-			var atlas: Texture2D = WELL.ARTISAN_POSES if role == &"artisan" else WELL.PEASANT_POSES
+			var atlas := WELL.poses_for(actor)
 			var pose: int = [0, 10, 13, 13, 14, 15][frame]
 			@warning_ignore("integer_division")
 			var cell := Vector2(pose % 4, pose / 4)
 			var mirrored_feet := Vector2(WELL.POSE_SIZE.x - WELL.POSE_FEET.x, WELL.POSE_FEET.y)
 			actor.show_hearth_pose(atlas, Rect2(cell * WELL.POSE_SIZE, WELL.POSE_SIZE), mirrored_feet, true)
 			tip = Vector2(-17, -35)
+			if actor.civilian_profile == "Peasant":
+				var outfit_grips := WELL.PEASANT_SKINS.grips(actor.peasant_skin)
+				if outfit_grips != null:
+					tip = outfit_grips.HEARTH
 	var contact := tip * BELL.POSE_SCALE + Vector2.DOWN * BELL.HUMAN_VISUAL.FEET_Y
 	_taper_origin = to_local(actor.to_global(contact)) if frame == 3 else Vector2.INF
 	queue_redraw()
