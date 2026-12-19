@@ -1,4 +1,5 @@
 extends CharacterBody2D
+const COMBAT_MOVEMENT = preload("res://scripts/combat_movement.gd")
 const ATTACK_CYCLE = preload("res://scripts/attack_cycle.gd")
 const AUDIO = preload("res://scripts/audio/audio_manager.gd")
 const BARRICADE = preload("res://scripts/last_stand_barricade.gd")
@@ -550,12 +551,8 @@ func _prepare_for_player_order() -> void:
 	stalled_seconds = 0.0
 	last_move_reached = false
 	_cancel_crowd_displacement()
-	if (
-		aggro_target != null
-		and is_instance_valid(aggro_target)
-		and aggro_target.has_method("leave_encounter")
-	):
-		aggro_target.call("leave_encounter", self)
+	if is_instance_valid(aggro_target) and aggro_target.is_encounter_owner(self):
+		aggro_target.release_zombie_contact(self, true)
 
 	aggro_target = null
 	attack_cycle.interrupt()
@@ -583,8 +580,8 @@ func engage_defender(defender: Node2D) -> bool:
 	# A nearby autonomous defender uses the same combat cycle as aggro.
 	if is_dead or _pounce_elapsed >= 0.0 or not _can_reach_melee(defender):
 		return false
-	if is_instance_valid(aggro_target) and aggro_target != defender:
-		# Additional defenders strike independently of this zombie's target.
+	if has_player_order or (is_instance_valid(aggro_target) and aggro_target != defender):
+		# A defender may hit a withdrawing unit without overriding its order.
 		return defender.begin_encounter(zombie_visual.color, self, true)
 	if not defender.begin_encounter(zombie_visual.color, self): return false
 	aggro_target = defender
@@ -730,7 +727,7 @@ func _pursue_aggro_target(delta: float, ordered := false) -> bool:
 			has_target = false
 			if attack_cycle.is_stopped():
 				_start_encounter_attack_timer()
-			return false
+			return _follow_in_contact(target, delta)
 		target.release_zombie_contact(self)
 		aggro_target = target
 	if delta > 0.0 and _try_begin_pounce(target, distance):
@@ -740,7 +737,7 @@ func _pursue_aggro_target(delta: float, ordered := false) -> bool:
 			has_target = false
 			velocity = Vector2.ZERO
 			_start_encounter_attack_timer()
-			return false
+			return _follow_in_contact(target, delta)
 		if not ordered:
 			aggro_target = null
 			has_target = false
@@ -748,6 +745,13 @@ func _pursue_aggro_target(delta: float, ordered := false) -> bool:
 	if not has_target or aggro_destination_origin.distance_squared_to(target.global_position) >= 64.0:
 		_set_aggro_destination()
 	return false
+
+
+func _follow_in_contact(target: Node2D, delta: float) -> bool:
+	navigation_agent.velocity = Vector2.ZERO
+	return not is_instance_valid(interior_building) and COMBAT_MOVEMENT.follow(
+		self, target, INFECTION_DISTANCE, INFECTION_DISTANCE - VILLAGER_APPROACH_DISTANCE, running_speed(), delta
+	)
 
 
 func _start_encounter_attack_timer() -> void:
@@ -887,7 +891,9 @@ func _uses_local_melee_route() -> bool:
 
 
 func _pursue_moving_resident(delta: float) -> bool:
-	if melee_route == null or not is_instance_valid(aggro_target) or not aggro_target.is_available_for_infection():
+	if melee_route == null or not is_instance_valid(aggro_target) or not (
+		aggro_target.is_available_for_infection() or aggro_target.can_join_encounter()
+	):
 		return false
 	var offset := aggro_target.global_position - global_position
 	var distance_squared := offset.length_squared()

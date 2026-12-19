@@ -47,12 +47,14 @@ func _repeat_order() -> void:
 	check(first.current_health == first.max_health - unit.attack_damage and unit.current_health == unit.max_health - first.attack_damage,
 		"Exactly one hit each at the original deadlines")
 	_attack(unit, [other])
-	check(not first.is_in_collision() and unit.aggro_target == other and timer.is_stopped(),
-		"Excluding the current opponent redirects pursuit")
+	check(not first.is_encounter_owner(unit) and first.encounter_attack_timer.target == unit
+		and unit.aggro_target == other and timer.is_stopped(),
+		"Redirecting pursuit cancels only the attacker's swing")
 	_attack(unit, [first])
 	unit.issue_player_move_order(ARENA - Vector2(120, 0))
-	check(not first.is_in_collision() and timer.is_stopped() and unit.has_player_order,
-		"Move still breaks contact immediately")
+	check(not first.is_encounter_owner(unit) and first.encounter_attack_timer.target == unit
+		and timer.is_stopped() and unit.has_player_order,
+		"Move immediately ends the outgoing attack but leaves the defender in reach")
 	first.queue_free()
 	other.queue_free()
 	unit.queue_free()

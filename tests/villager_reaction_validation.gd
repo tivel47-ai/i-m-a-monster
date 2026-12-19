@@ -259,8 +259,14 @@ func check_warning_and_recovery() -> void:
 	await clear_map()
 
 
+func _combat_fixture(freeze: bool) -> void:
+	await response_fixture(4 if freeze else 1)
+	response.hesitation_probability = 1.0 if freeze else 0.0
+	if resident.unit_vision != null: resident.unit_vision.face_for_pose(Vector2.RIGHT)
+
+
 func check_frozen_and_combat() -> void:
-	await response_fixture(4)
+	await _combat_fixture(true)
 	response.frozen_duration = Vector2(1, 1)
 	await frames(10)
 	var stopped: Vector2 = resident.position
@@ -269,30 +275,40 @@ func check_frozen_and_combat() -> void:
 	await frames(25)
 	check(response.reaction_state == response.Reaction.FLEEING and response.freeze_used,
 		"Freeze ends with escape instead of another random freeze")
-	resident.begin_encounter(Color.GREEN, zombie)
+	zombie.position = resident.position + Vector2(18, 0)
+	zombie.engage_defender(resident)
 	stopped = resident.position
-	resident._on_navigation_velocity_computed(Vector2(100, 0))
-	check(not response.episode_active and not response.has_route and resident.position.is_equal_approx(stopped), "Combat cancels escape and rejects stale avoidance velocity")
+	check(resident.is_encounter_owner(zombie) and response.has_route, "The original escape remains active at melee range")
+	await frames(15)
+	check(response.episode_active and response.has_route and resident.position.distance_to(stopped) > 2.0
+		and not resident.is_in_collision(), "Contact after a freeze preserves the escape route until separation")
 	await clear_map()
-	await response_fixture(4)
+	await _combat_fixture(true)
 	await frames(10)
 	var health: float = resident.current_health
-	resident.begin_encounter(Color.GREEN, zombie)
+	zombie.position = resident.position + Vector2(18, 0)
+	zombie.engage_defender(resident)
+	stopped = resident.position
+	resident._on_navigation_velocity_computed(Vector2(100, 0))
+	check(resident.position.is_equal_approx(stopped), "Stationary defense rejects stale avoidance velocity")
 	resident.receive_zombie_attack(20, 0, zombie)
 	check(resident.current_health == health - 20 and resident.is_in_collision(), "Frozen civilian remains vulnerable to normal zombie damage")
 	await clear_map()
 
 
 func check_post_combat_and_conversion() -> void:
-	await response_fixture(1)
+	await _combat_fixture(false)
 	await frames(10)
-	resident.begin_encounter(Color.GREEN, zombie)
+	zombie.position = resident.position + Vector2(18, 0)
+	zombie.engage_defender(resident)
 	resident.leave_encounter(zombie)
+	zombie.position = resident.position + Vector2(80, 0)
 	await frames(2)
-	check(not resident.has_destination and response.reassessment_remaining > 0, "Cancelled encounter reassesses threat before starting peaceful route")
+	check(not resident.has_destination and response.reassessment_remaining == 0 and response.episode_active,
+		"An active escape continues without a post-combat delay")
 	await frames(10)
-	check(response.episode_active and resident.is_available_for_infection(), "Survivor starts a fresh response to still-visible danger")
-	var second = frozen_zombie(resident.position + Vector2(-30, 0))
+	check(response.episode_active and resident.is_available_for_infection(), "The survivor remains alert after separation")
+	var second = frozen_zombie(resident.position + Vector2(15, 0))
 	var original_state: int = response.reaction_state
 	response.refresh_remaining = 0
 	await frames(2)

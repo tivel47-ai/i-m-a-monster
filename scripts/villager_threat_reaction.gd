@@ -139,9 +139,34 @@ func update_exposure_freeze(delta: float) -> void:
 		_enter_reaction(Reaction.FLEEING)
 
 
+func is_escaping() -> bool:
+	var escaping := (episode_active and reaction_state == Reaction.FLEEING) or (
+		has_route and reaction_state == Reaction.SEEKING_SHELTER)
+	return escaping and reactions_enabled and not _guard_controls_reaction() and not is_instance_valid(villager.interior_building)
+
+
+func continue_escape(attacker: Node2D) -> void:
+	# A real contact supersedes a second-hand shelter report or a calm walk home.
+	if not episode_active or reaction_state != Reaction.FLEEING:
+		var exposed := exposure_retreat
+		cancel_response()
+		_begin_threat_episode(attacker)
+		exposure_retreat = exposed
+		seeking_home = true
+		shelter_after_sighting = true
+		_enter_reaction(Reaction.FLEEING)
+	else:
+		threat_target = attacker
+		threat_id = attacker.get_instance_id()
+		episode_targets[threat_id] = true
+		threat_position = attacker.global_position
+		safe_elapsed = 0.0
+		refresh_remaining = 0.0
+
+
 func flee_attacker(attacker: Node2D) -> void:
 	if not reactions_enabled or not villager.autonomous_movement_enabled or not attacker.is_alive(): return
-	if not villager.is_available_for_infection(): return
+	if not villager.is_available_for_infection() and villager.infection_state != villager.InfectionState.IN_COLLISION: return
 	var inside := is_instance_valid(villager.interior_building)
 	if not exposure_retreat or not episode_active:
 		cancel_response()
@@ -376,8 +401,12 @@ func _freeze_finished(delta: float) -> bool:
 
 func _visible_threats() -> Array[Node2D]:
 	var result: Array[Node2D] = []
+	# Physical contact is immediate local evidence even when running away.
+	for opponent in villager.encounter_participants:
+		if is_instance_valid(opponent) and opponent.is_alive():
+			result.append(opponent)
 	for candidate in sensor.nearby_threats():
-		if candidate is Node2D and sensor._is_visible_target(candidate):
+		if candidate is Node2D and not result.has(candidate) and sensor._is_visible_target(candidate):
 			result.append(candidate)
 	if has_attacker():
 		var attacker := instance_from_id(_attacker_id) as Node2D

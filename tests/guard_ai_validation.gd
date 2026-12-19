@@ -236,7 +236,15 @@ func companion_tests() -> void:
 	three.courage = 0
 	three.rng.seed = 1
 	check(not three.invite(b), "26: A civilian can refuse recruitment according to temperament")
+	# A fresh mission can start without any player units.
+	while enemies.size() < 2:
+		var enemy := preload("res://scenes/zombie.tscn").instantiate()
+		map.add_child(enemy)
+		enemy.set_physics_process(false)
+		enemy.get_node("AggroArea").monitoring = false
+		enemies.append(enemy)
 	two.actor.position = a.actor.position + Vector2(0,20)
+	two.actor.unit_vision.face_at_rest(Vector2.RIGHT)
 	enemies[0].position = two.actor.position + Vector2(18,0)
 	enemies[1].position = two.actor.position + Vector2(25,10)
 	await frames(2)
@@ -244,8 +252,11 @@ func companion_tests() -> void:
 	two.next_decision = 0
 	enemies[0].engage_defender(two.actor)
 	two.update_combat()
-	check(two.mode == two.Mode.FLEEING and not two.actor.is_in_collision(), "A frightened companion can withdraw even after a real encounter has begun")
+	check(two.mode == two.Mode.FLEEING and two.actor.is_encounter_owner(enemies[0])
+		and not enemies[0].attack_cycle.is_stopped(), "A frightened companion can withdraw without canceling the incoming swing")
 	for enemy in enemies: enemy.position = Vector2(100,100)
+	await frames(2)
+	check(not two.actor.is_in_collision(), "Actual separation ends the encounter")
 	two.actor.threat_reaction.cancel_response()
 	two.mode = two.Mode.FOLLOWING
 	two.courage = 1

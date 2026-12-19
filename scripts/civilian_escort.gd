@@ -329,6 +329,9 @@ func panic(contact: Node2D = null) -> void:
 	if steadfast(): return
 	if separated_at < 0: separated_at = actor.defense.elapsed
 	mode = Mode.FLEEING
+	if is_instance_valid(contact) and actor.is_in_collision():
+		actor.threat_reaction.continue_escape(contact)
+		return
 	actor.threat_reaction.cancel_response()
 	var target: Node2D = contact if is_instance_valid(contact) else actor.get_recognized_threat()
 	if target != null: actor.threat_reaction.recognize_threat(target)
@@ -458,6 +461,29 @@ func support_ranged(enemy: Node2D, delta: float, allowed: Callable, protector: N
 	return actor.try_fire_defense_bolt(enemy)
 
 
+func has_ranged_retreat() -> bool:
+	return (_ranged_goal.is_finite() and actor.has_destination and actor.destination.is_equal_approx(_ranged_goal)
+		and is_instance_valid(_ranged_target) and _ranged_target.is_alive()
+		and actor.global_position.distance_to(_ranged_target.global_position) < catalog.retreat_fraction * actor.defense_weapon_range)
+
+
+func continue_ranged_retreat(delta: float) -> bool:
+	if not has_ranged_retreat(): return false
+	var formation: Node = actor.defense.organized
+	if is_instance_valid(formation) and formation.active():
+		var post: Vector2 = formation.places.get(actor.get_instance_id(), Vector2.INF)
+		var controller: RefCounted = formation.controller(actor)
+		if (controller == null or controller.transfer_sector >= 0 or not post.is_finite()
+			or not controller.crossbow_in_sector(_ranged_goal, post)):
+			return false
+	elif is_instance_valid(leader) and _ranged_goal.distance_to(last_leader_point) > contact_radius * 0.5:
+		return false
+	for enemy in actor.encounter_participants:
+		if _ranged_goal.distance_to(enemy.global_position) <= actor.global_position.distance_to(enemy.global_position) + actor.arrival_tolerance:
+			return false
+	return move_to(_ranged_goal, delta) == actor.NavigationResult.MOVING
+
+
 func _ranged_position(enemy: Node2D, allowed: Callable, protector: Node2D, retreat: bool, cover_only := false) -> Vector2:
 	var origin: Vector2 = actor.global_position
 	var threat := enemy.global_position
@@ -523,7 +549,6 @@ func update_combat() -> void:
 			incoming = maxf(incoming, enemy.attack_damage)
 	var support: int = leader.known_support() if is_instance_valid(leader) and actor.defense.visible(actor, leader.actor, contact_radius) else 1
 	if not enemies.is_empty() and (enemies.size() > support or actor.current_health <= incoming) and panic_occurs(courage * panic_courage_factor):
-		actor.cancel_encounter()
 		panic(enemies[0])
 
 func update_escort(delta: float) -> bool:

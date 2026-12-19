@@ -911,9 +911,8 @@ func update_ai(delta: float) -> bool:
 			var first_escalation: bool = investigation.escalate()
 			call_help()
 			offer_alarm(_report(last_seen_id, last_seen_point, visible_enemies.size()))
-			# Once physically caught, defend with the real combat timers. Repeated
-			# cancellation every decision tick made a wounded guard unhittable.
-			if not actor.is_in_collision() and now() >= retreat_until and state not in [State.RETREAT, State.RAISE_ALARM] and (investigation.phase != investigation.Phase.ESCALATING or first_escalation):
+			# Changing the guard's route never cancels the attacker's swing.
+			if now() >= retreat_until and state not in [State.RETREAT, State.RAISE_ALARM] and (investigation.phase != investigation.Phase.ESCALATING or first_escalation):
 				retreat_point = retreat_destination()
 				retreat_until = now() + commitment_seconds
 				suspend()
@@ -934,7 +933,6 @@ func update_ai(delta: float) -> bool:
 	if actor.is_in_collision():
 		if crossbow != null:
 			crossbow.note_contact(now())
-			crossbow.interrupt()
 		suspend()
 		if not alliance.is_empty(): alliance.status = "interrupted"
 		# Contact ends when the opponent physically leaves melee, including a
@@ -945,12 +943,23 @@ func update_ai(delta: float) -> bool:
 			elif actor.defense.guard_group_combat and enemy.get_instance_id() == pursuit_target:
 				# Melee with the pursued enemy pauses the clock without renewing the chase.
 				pursuit_contact_seconds += delta
-		set_state(State.COMBAT)
-		# Forced encounter uses actual combat timers; do not freeze the task memory.
-		if actor.is_in_collision(): return true
 	if state == State.RETREAT and now() < retreat_until:
-		if retreat_point.is_finite(): move_to(retreat_point, delta)
-		else: halt() # trapped: retain self-defense through the existing encounter hooks
+		if crossbow != null: crossbow.interrupt()
+		if not retreat_point.is_finite() or move_to(retreat_point, delta) != actor.NavigationResult.MOVING:
+			halt()
+		return true
+	if actor.is_in_collision():
+		set_state(State.COMBAT)
+		if crossbow != null:
+			if crossbow_disengage(delta, visible_enemies, local_allies, [&"guard"], can_step_back):
+				return true
+		halt()
+		var opponent: Node2D = actor.encounter_attack_timer.target
+		if (crossbow == null and is_instance_valid(opponent) and opponent.get_instance_id() == pursuit_target
+			and opponent.velocity.length_squared() >= 1.0 and actor.threat_detection._is_visible_target(opponent)
+			and _can_pursue(opponent)):
+			actor.COMBAT_MOVEMENT.follow(actor, opponent, actor.melee_reach(), actor.arrival_tolerance,
+				movement_speed() * actor.barricade_speed_factor(), delta)
 		return true
 	if investigation.phase == investigation.Phase.ESCALATING: return investigation.update(delta)
 	# A reachable bell takes precedence over renewed pursuit of a superior enemy.
