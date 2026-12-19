@@ -5,6 +5,7 @@ signal equipment_phase_started(weapon: StringName, phase: StringName)
 signal equipment_phase_ended(weapon: StringName, phase: StringName)
 signal torch_visibility_changed(active: bool)
 
+const ATTACK_CYCLE = preload("res://scripts/attack_cycle.gd")
 const ATLAS = preload("res://assets/sprites/characters/peasant/frames.png")
 const SKINS = preload("res://scripts/peasant_skins.gd")
 const EQUIPMENT = preload("res://scripts/civilian_equipment_visual.gd")
@@ -44,9 +45,7 @@ const STRIKE_ROWS := {
 	&"pitchfork": [2, 0, 2], &"axe": [1, 1, 0], &"torch": [0, 1, 0],
 	&"hammer": [1, 1, 2], &"club": [0, 0, 1],
 }
-const STRIKE_WINDUP := {
-	&"pitchfork": 0.39, &"axe": 0.48, &"torch": 0.42, &"hammer": 0.58, &"club": 0.29,
-}
+const STRIKE_WINDUP = preload("res://scripts/civilian_weapon_catalog.gd").STRIKE_WINDUP
 
 enum Motion { IDLE, WALK, RUN }
 enum Clip { NONE, ATTACK, HURT, DEATH, SHOT }
@@ -54,7 +53,7 @@ enum Clip { NONE, ATTACK, HURT, DEATH, SHOT }
 var _actor: CharacterBody2D
 var peasant_skin: int = SKINS.Variant.BROWN
 var _reaction: Node
-var _timer: Timer
+var _timer: ATTACK_CYCLE
 var _body_atlas: Texture2D
 var _bow_atlas: Texture2D
 var _last_position: Vector2
@@ -91,7 +90,7 @@ var _strike_projection := 1.0
 func _ready() -> void:
 	_actor = get_parent() as CharacterBody2D
 	_reaction = _actor.get_node("ThreatReaction")
-	_timer = _actor.get_node("EncounterAttackTimer") as Timer
+	_timer = _actor.get_node("EncounterAttackTimer") as ATTACK_CYCLE
 	_last_position = _actor.global_position
 	var variation := RandomNumberGenerator.new()
 	variation.seed = _actor.get_instance_id()
@@ -330,6 +329,8 @@ func _advance_clip(delta: float) -> bool:
 func _windup_progress(opponent: Node2D) -> float:
 	if opponent == null:
 		return -1.0
+	if _timer.windup > 0.0:
+		return _timer.windup_progress()
 	var windup: float = WINDUP_TIMES[_next_attack]
 	var remaining := _timer.time_left
 	if _has_equipment():

@@ -2,6 +2,7 @@ extends Sprite2D
 
 signal death_finished
 
+const ATTACK_CYCLE = preload("res://scripts/attack_cycle.gd")
 const ART = preload("res://assets/sprites/characters/ordinary_zombie/frames.gd")
 # Match the peasant's pixels-to-world ratio. The slouched stance is 4 px shorter.
 const PIXEL_SCALE := 25.2 / 100.0
@@ -18,7 +19,7 @@ var appearance := 0
 var starting_idle_direction := -1
 
 var _actor: CharacterBody2D
-var _timer: Timer
+var _timer: ATTACK_CYCLE
 var _last_position: Vector2
 var _direction := 1 # S, SE, E, NE, N, NW, W, SW
 var _desired_direction := 1
@@ -36,7 +37,7 @@ var _clip_duration := 0.0
 
 func _ready() -> void:
 	_actor = get_parent() as CharacterBody2D
-	_timer = _actor.get_node("EncounterAttackTimer") as Timer
+	_timer = _actor.get_node("EncounterAttackTimer") as ATTACK_CYCLE
 	_last_position = _actor.global_position
 	var variation := RandomNumberGenerator.new()
 	variation.seed = _actor.get_instance_id()
@@ -128,6 +129,8 @@ func play_death() -> void:
 func _windup_progress(opponent: Variant) -> float:
 	if not is_instance_valid(opponent) or _timer.is_stopped():
 		return -1.0
+	if _timer.windup > 0.0:
+		return _timer.windup_progress()
 	var windup := minf(float(ART.WINDUP_TIMES[_next_attack]), _timer.wait_time * 0.46)
 	return 1.0 - _timer.time_left / windup
 

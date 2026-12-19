@@ -213,10 +213,11 @@ func test_melee() -> void:
 	var reload: float = shooter.ranged_ready_at
 	check(target.engage_defender(shooter) and shooter.is_in_collision(), "A monster can force a real encounter")
 	check(not shooter.try_fire_defense_bolt(target), "Melee collision suppresses ranged fire")
-	await frames(101)
-	check(target.current_health == target.max_health and shooter.current_health == shooter.max_health - 21.0,
-		"Incoming melee damage lands before the crossbow's counter")
 	await frames(12)
+	check(target.current_health == target.max_health and shooter.current_health == shooter.max_health,
+		"Both melee attacks start with a preparation during reload")
+	await frames(11)
+	check(shooter.current_health == shooter.max_health - 21.0, "The monster completes one melee hit")
 	check(target.current_health == target.max_health - 8.0 and shooter.ranged_ready_at == reload, "Counterattack deals 8 and leaves ranged reload intact")
 	var visual: Sprite2D = shooter.get_node("CrossbowVisual")
 	check(visual.region_rect.position.y == (VISUAL.PUSH_ROW + 2) * VISUAL.CELL.y,

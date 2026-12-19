@@ -254,7 +254,13 @@ func acquisition() -> void:
 	refusal.queue_free()
 	early.queue_free()
 	alert.set_debug_level(alert.Level.NORMAL)
-	await frames(2)
+	# Conversion creates the monster only when its clip ends. Keep it out of the firing lane.
+	for tick in 180:
+		if mission._pending_resident_conversions.is_empty():
+			break
+		await frames(1)
+	check(mission._pending_resident_conversions.is_empty() and not mission._owned_zombies().is_empty(),
+		"Conversion has spawned the monster before checking equipment")
 	for converted in mission._owned_zombies():
 		check(not converted.has_meta("civilian_weapon"), "A converted monster receives no human weapon")
 		converted.queue_free()

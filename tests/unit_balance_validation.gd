@@ -330,7 +330,8 @@ func duel(form: String, human: Node2D, label: String, count := 1) -> void:
 		check(zombie.engage_defender(human), "Standard melee contact: " + label)
 	var zombie_hp: float = attackers[0].current_health
 	var human_hp: float = human.current_health
-	await frames(106)
+	# Sample the first exchange after both preparations and before either second hit.
+	await frames(40)
 	check(is_equal_approx(human_hp - human.current_health, attackers[0].attack_damage * count)
 		and is_equal_approx(zombie_hp - attackers[0].current_health, human.attack_damage),
 		"First reciprocal cycle %s versus %s: resident −%.1f HP, zombie −%.1f HP" % [
@@ -355,7 +356,7 @@ func brute_splash() -> void:
 	brute.infection_chance = 0.0
 	await frames(2)
 	check(brute.engage_defender(primary), "Brute engages grouped armed defenders")
-	await frames(165)
+	await frames(40)
 	var primary_damage: float = primary.max_health - primary.current_health
 	var splash_damage: float = secondary.max_health - secondary.current_health
 	check(is_equal_approx(primary_damage, 42.0) and is_equal_approx(splash_damage, 16.8),

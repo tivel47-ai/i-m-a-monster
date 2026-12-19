@@ -1,6 +1,8 @@
 extends CharacterBody2D
+const ATTACK_CYCLE = preload("res://scripts/attack_cycle.gd")
 const AUDIO = preload("res://scripts/audio/audio_manager.gd")
 const BARRICADE = preload("res://scripts/last_stand_barricade.gd")
+@onready var attack_cycle := ATTACK_CYCLE.new()
 var barricade_attack_remaining := 0.0
 
 const VILLAGER_COLLISION_LAYER := 8
@@ -120,11 +122,10 @@ func _ready() -> void:
 	navigation_agent.max_speed = maxf(_base_avoidance_speed, movement_speed())
 	crowd_default_navigation_radius = navigation_agent.radius
 	crowd_default_target_desired_distance = navigation_agent.target_desired_distance
-	var attack_timer := Timer.new()
-	attack_timer.name = "EncounterAttackTimer"
-	attack_timer.wait_time = maxf(attack_interval, 0.01)
-	attack_timer.timeout.connect(_on_encounter_attack_timer_timeout)
-	add_child(attack_timer)
+	attack_cycle.name = "EncounterAttackTimer"
+	attack_cycle.wait_time = effective_attack_interval()
+	attack_cycle.impact_due.connect(_on_encounter_attack_timer_timeout)
+	add_child(attack_cycle)
 	_setup_form_visual()
 	unit_vision = UNIT_VISION.attach(self, null, UNIT_VISION.ZOMBIE_RADIUS, true)
 	if unit_vision != null:
@@ -283,8 +284,7 @@ func _expire_racial_effect(id: String) -> void:
 
 func _update_attack_frequency() -> void:
 	# Preserve the current swing; subsequent cycles use the new interval.
-	var timer := get_node("EncounterAttackTimer") as Timer
-	timer.wait_time = effective_attack_interval()
+	attack_cycle.wait_time = effective_attack_interval()
 
 
 func set_selected(value: bool) -> void:
@@ -422,9 +422,7 @@ func _die() -> void:
 	velocity = Vector2.ZERO
 	aggro_candidates.clear()
 
-	var attack_timer := get_node_or_null("EncounterAttackTimer") as Timer
-	if attack_timer != null:
-		attack_timer.stop()
+	attack_cycle.interrupt()
 
 	if (
 		aggro_target != null
@@ -560,36 +558,34 @@ func _prepare_for_player_order() -> void:
 		aggro_target.call("leave_encounter", self)
 
 	aggro_target = null
-	$EncounterAttackTimer.stop()
+	attack_cycle.interrupt()
 	has_player_order = true
 	aggro_reacquire_delay = 0.0
 
 
-func on_encounter_ended(villager: Node) -> void:
+func on_encounter_ended(villager: Node, keep_pursuit := false) -> void:
 	if aggro_target != villager:
 		return
 
-	var attack_timer := get_node_or_null("EncounterAttackTimer") as Timer
-	if attack_timer != null:
-		attack_timer.stop()
-	aggro_target = null
+	attack_cycle.interrupt()
+	if not keep_pursuit or has_player_order or is_instance_valid(building_task):
+		aggro_target = null
 	if not has_player_order:
 		has_target = false
 	velocity = Vector2.ZERO
 
 
+func _can_reach_melee(defender: Node2D) -> bool:
+	return ATTACK_CYCLE.in_reach(self, defender, INFECTION_DISTANCE)
+
+
 func engage_defender(defender: Node2D) -> bool:
-	# A nearby autonomous defender uses the same encounter/timer contract as aggro.
-	if (
-		is_dead or _pounce_elapsed >= 0.0
-		or global_position.distance_to(defender.global_position) > INFECTION_DISTANCE
-		or not _has_line_of_sight(defender, true)
-	):
+	# A nearby autonomous defender uses the same combat cycle as aggro.
+	if is_dead or _pounce_elapsed >= 0.0 or not _can_reach_melee(defender):
 		return false
 	if is_instance_valid(aggro_target) and aggro_target != defender:
-		# Additional defenders can strike, but only the pursued defender owns
-		# this zombie's attack. The local combat map tracks the two separately.
-		return defender.begin_encounter(zombie_visual.color, self, melee_route != null)
+		# Additional defenders strike independently of this zombie's target.
+		return defender.begin_encounter(zombie_visual.color, self, true)
 	if not defender.begin_encounter(zombie_visual.color, self): return false
 	aggro_target = defender
 	_start_encounter_attack_timer()
@@ -599,19 +595,12 @@ func engage_defender(defender: Node2D) -> bool:
 	return true
 
 
-func _on_encounter_attack_timer_timeout() -> void:
-	if is_dead or aggro_target == null or not is_instance_valid(aggro_target):
+func _on_encounter_attack_timer_timeout(opponent: Node = aggro_target) -> void:
+	if is_dead or not is_instance_valid(opponent) or opponent != aggro_target or not aggro_target.is_encounter_owner(self):
+		attack_cycle.interrupt()
 		return
-	if not aggro_target.call("is_encounter_owner", self):
-		return
-	var check_melee_reach: bool = is_brute or _is_mission_runner() or is_instance_valid(interior_building) or aggro_target.has_civilian_melee_weapon()
-	if not _barricade_on_approach(aggro_target).is_empty() or (
-		check_melee_reach and (
-			global_position.distance_to(aggro_target.global_position) > INFECTION_DISTANCE
-			or not _has_line_of_sight(aggro_target, true)
-		)
-	):
-		aggro_target.leave_encounter(self)
+	if not _can_reach_melee(aggro_target):
+		aggro_target.release_zombie_contact(self)
 		return
 
 	var villager := aggro_target
@@ -734,21 +723,20 @@ func _pursue_aggro_target(delta: float, ordered := false) -> bool:
 		if delta > 0.0:
 			_advance_to_barricade(obstruction, delta)
 		return true
-	if target.is_encounter_owner(self):
-		var can_stay := not ordered or _has_line_of_sight(target)
-		if _is_mission_runner():
-			can_stay = distance <= INFECTION_DISTANCE and _has_line_of_sight(target, true)
-		if can_stay:
+	var in_contact: bool = target.is_encounter_owner(self)
+	var can_attack := _can_reach_melee(target)
+	if in_contact:
+		if can_attack:
 			has_target = false
-			if melee_route != null and $EncounterAttackTimer.is_stopped():
+			if attack_cycle.is_stopped():
 				_start_encounter_attack_timer()
 			return false
-		target.leave_encounter(self)
+		target.release_zombie_contact(self)
 		aggro_target = target
 	if delta > 0.0 and _try_begin_pounce(target, distance):
 		return true
-	if distance <= INFECTION_DISTANCE:
-		if (not ordered or _has_line_of_sight(target)) and target.begin_encounter(zombie_visual.color, self):
+	if can_attack:
+		if target.begin_encounter(zombie_visual.color, self):
 			has_target = false
 			velocity = Vector2.ZERO
 			_start_encounter_attack_timer()
@@ -771,10 +759,15 @@ func _start_encounter_attack_timer() -> void:
 	if detour_remaining > 0.0 and has_player_order:
 		navigation_agent.target_position = detour_resume
 	detour_remaining = 0.0
-	var attack_timer := get_node("EncounterAttackTimer") as Timer
-	attack_timer.wait_time = effective_attack_interval()
-	# Repeated contact is not a new attack cycle.
-	if attack_timer.is_stopped(): attack_timer.start()
+	var period := effective_attack_interval()
+	var timing := Vector2(0.32, 0.33)
+	if is_brute:
+		timing = Vector2(0.46, 0.43)
+	elif zombie_form == PROGRESSION.HOUND:
+		timing = Vector2(0.45, 0.46)
+	elif zombie_form == PROGRESSION.CARRIER:
+		timing = Vector2(0.51, 0.46)
+	attack_cycle.track(aggro_target, period, timing.x, minf(timing.y, period * 0.46))
 
 
 func _is_mission_runner() -> bool:
@@ -850,11 +843,11 @@ func _advance_pounce(delta: float) -> void:
 	_infected_form_visual.finish_pounce(_pounce_motion)
 	queue_redraw()
 	if (
-		global_position.distance_to(target.global_position) <= INFECTION_DISTANCE
-		and _has_line_of_sight(target, true)
+		_can_reach_melee(target)
 		and target.begin_encounter(zombie_visual.color, self)
 		and not is_dead and aggro_target == target and target.is_encounter_owner(self)
 	):
+		attack_cycle.spend(effective_attack_interval(), 0.36)
 		_start_encounter_attack_timer()
 		target.receive_zombie_attack(attack_damage, infection_chance, self)
 
@@ -1376,10 +1369,20 @@ func _finish_movement_target() -> void:
 
 func issue_player_attack_order(targets: Array[Node2D], first: int = 0) -> void:
 	if not can_receive_player_orders(): return
-	_prepare_for_player_order()
+	# Reissuing an area attack can reorder the list without changing the combatant.
+	var continuing: bool = (
+		not has_player_order and not is_instance_valid(building_task)
+		and is_instance_valid(aggro_target) and targets.has(aggro_target)
+		and (_pounce_elapsed >= 0.0 or aggro_target.is_encounter_owner(self))
+	)
+	if continuing:
+		priority_targets.clear()
+	else:
+		_prepare_for_player_order()
 	has_player_order = false
 	for i in range(targets.size()): priority_targets.append(targets[(i + first) % targets.size()])
-	_update_priority_attack()
+	if _pounce_elapsed < 0.0:
+		_update_priority_attack()
 
 func _update_priority_attack(delta := 0.0) -> bool:
 	priority_targets = priority_targets.filter(func(target): return is_instance_valid(target) and target.is_alive() and not is_instance_valid(target.interior_building))
@@ -1391,7 +1394,7 @@ func _update_priority_attack(delta := 0.0) -> bool:
 		aggro_reacquire_delay = AGGRO_REACQUIRE_DELAY_SECONDS
 		return false
 	var target := priority_targets[0]
-	if melee_route != null and is_instance_valid(aggro_target) and priority_targets.has(aggro_target):
+	if is_instance_valid(aggro_target) and priority_targets.has(aggro_target):
 		target = aggro_target
 	if aggro_target != target:
 		if is_instance_valid(aggro_target): aggro_target.leave_encounter(self)
@@ -1419,7 +1422,7 @@ func _try_other_melee_target() -> void:
 	)
 	for candidate in nearby.slice(0, 3):
 		if global_position.distance_squared_to(candidate.global_position) <= INFECTION_DISTANCE * INFECTION_DISTANCE:
-			if candidate.begin_encounter(zombie_visual.color, self):
+			if _can_reach_melee(candidate) and candidate.begin_encounter(zombie_visual.color, self):
 				aggro_target = candidate
 				_start_encounter_attack_timer()
 				return

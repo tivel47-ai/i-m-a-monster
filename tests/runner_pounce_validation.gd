@@ -54,6 +54,9 @@ func _run() -> void:
 	await _frames(7)
 	_check(_runner._pounce_elapsed > 0.0 and visual._clip == VISUAL.Clip.POUNCE
 		and _resident.current_health == health, "First attack winds up without damage")
+	var elapsed: float = _runner._pounce_elapsed
+	_attack()
+	_check(is_equal_approx(_runner._pounce_elapsed, elapsed), "Repeating the same attack preserves the active jump")
 	_mission.toggle_tactical_pause()
 	var paused_position := _runner.global_position
 	var paused_frame := visual.region_rect
