@@ -218,7 +218,7 @@ func _build() -> void:
 		building_button.toggle_mode = true
 		building_button.tooltip_text = "Удерживайте ПКМ на здании и отпустите для штурма.\nЛКМ при удержании отменяет подготовку, в остальное время — режим."
 		global_cancel_button = _add_command_button(orders, SETTINGS.CANCEL_HORDE_ORDER, mission.cancel_global_order)
-		global_cancel_button.tooltip_text = "Отменить общий приказ и убрать сообщение о штурме"
+		global_cancel_button.tooltip_text = "Отменить подготовку. Если подготовка не идёт, отменить общий приказ орде."
 	assault_status = _label(orders, "", DARK_THEME.HINT_SIZE)
 	if _zombie_skin:
 		assault_status.add_theme_color_override("font_color", DARK_THEME.MUTED)
@@ -239,15 +239,23 @@ func _add_command_button(orders: VBoxContainer, action: String, callback: Callab
 
 func refresh_command_hotkeys() -> void:
 	for action in _command_buttons:
-		var title: String = SETTINGS.MONSTER_COMMANDS[action].title
-		var key := _binding_label(action, "")
-		_command_buttons[action].text = title if key.is_empty() else "%s  [%s]" % [title, key]
+		_command_buttons[action].text = _command_caption(action)
+
+
+func _command_caption(action: String) -> String:
+	var title: String = SETTINGS.MONSTER_COMMANDS[action].title
+	if action == SETTINGS.CANCEL_HORDE_ORDER and mission.preparing_order():
+		title = "Отменить подготовку"
+	var key := _binding_label(action, "") if _command_buttons.has(action) else ""
+	return title if key.is_empty() else "%s  [%s]" % [title, key]
 
 
 func handle_command_hotkey(event: InputEventKey) -> bool:
 	for action in _command_buttons:
 		var button := _command_buttons[action]
-		if not button.disabled and event.is_action_pressed(action, false, true):
+		var allow_shift := action == SETTINGS.CANCEL_HORDE_ORDER and event.shift_pressed \
+			and not (event.ctrl_pressed or event.alt_pressed or event.meta_pressed)
+		if not button.disabled and event.is_action_pressed(action, false, not allow_shift):
 			button.pressed.emit()
 			return true
 	return false
@@ -898,8 +906,9 @@ func refresh_commands() -> void:
 	var active: bool = mission.is_gameplay_active()
 	building_button.disabled = not active or mission.buildings.is_empty()
 	building_button.set_pressed_no_signal(mission.choosing_building)
+	global_cancel_button.text = _command_caption(SETTINGS.CANCEL_HORDE_ORDER)
 	global_cancel_button.disabled = not active or (
-		horde.order == horde.Order.NONE and horde.assault_feedback.is_empty())
+		not mission.preparing_order() and horde.order == horde.Order.NONE and horde.assault_feedback.is_empty())
 	if horde.assault_quantity > 0:
 		assault_status.text = "Подготовка: %d зомби" % horde.assault_quantity
 	elif not horde.assault_feedback.is_empty():

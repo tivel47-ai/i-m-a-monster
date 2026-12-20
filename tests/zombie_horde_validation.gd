@@ -3,6 +3,7 @@ extends SceneTree
 const MISSION_ONE = preload("res://scenes/village_simulation_map.tscn")
 const TEST_MAP = preload("res://scenes/test_map.tscn")
 const ZOMBIE = preload("res://scenes/zombie.tscn")
+const SETTINGS = preload("res://scripts/game_settings.gd")
 
 class MeasuredMission extends "res://scripts/test_map.gd":
 	var candidate_scans := 0
@@ -58,14 +59,20 @@ func setup(scene: PackedScene, race: String, measured := false) -> void:
 		resident.autonomous_movement_enabled = false
 		resident.threat_detection.detection_enabled = false
 		resident.set_physics_process(false)
-	await until(func(): return NavigationServer2D.map_get_iteration_id(
-		mission.get_world_2d().navigation_map) > 0, 120)
+	# The shared world map can still have a positive iteration ID from a
+	# previous scene while the new region has no usable surface yet.
+	var nav := mission.get_world_2d().navigation_map
+	var ready := await until(func(): return (NavigationServer2D.map_get_iteration_id(nav) > 0
+		and NavigationServer2D.map_get_closest_point_owner(nav, Vector2(430, 360)).is_valid()), 120)
+	if not ready:
+		check(false, "Navigation surface synchronized before command dispatch")
 	await frames(4)
 
 
-func mouse(button: MouseButton, pressed: bool, point: Vector2) -> void:
+func mouse(button: MouseButton, pressed: bool, point: Vector2, shift := false) -> void:
 	var event := InputEventMouseButton.new()
 	event.button_index = button
+	event.shift_pressed = shift
 	event.pressed = pressed
 	event.position = root.get_canvas_transform() * point
 	mission._input(event)
@@ -101,6 +108,9 @@ func convert_resident(resident: Node2D) -> Node2D:
 	var previous := get_nodes_in_group("player_units")
 	resident.apply_player_infection(10.0)
 	resident.take_damage(1000.0)
+	var clip := resident.get_node_or_null("ResidentConversionVisual")
+	if clip != null:
+		clip._physics_process(clip.DURATION)
 	for unit in get_nodes_in_group("player_units"):
 		if not previous.has(unit):
 			unit.set_physics_process(false)
@@ -113,6 +123,7 @@ func run() -> void:
 	seed(3003)
 	root.size = Vector2i(1280, 720)
 	await race_and_global_orders()
+	await attack_move_input()
 	await assault_input()
 	await building_exit()
 	await horde_placement()
@@ -199,21 +210,108 @@ func race_and_global_orders() -> void:
 	check(first.aggro_candidates.has(enemy), "Detection still observes enemies during an order")
 	click_hud(mission.mission_hud.global_cancel_button)
 	first._update_aggro_target(0.0)
-	check(first.aggro_target == enemy and first.has_target and not first.has_player_order,
+	check(first.aggro_target == enemy and first._uses_local_melee_route() and not first.has_player_order,
 		"Cancelling movement restores autonomous pursuit of a detected enemy")
 
 	mission._issue_area_move_order(center, 24.0)
 	mouse(MOUSE_BUTTON_RIGHT, true, center)
 	click_hud(mission.mission_hud.global_cancel_button)
 	mouse(MOUSE_BUTTON_RIGHT, false, center)
-	check(not mission.command_active and horde.order == horde.Order.NONE,
-		"Cancelling the global order disarms any unfinished circle before RMB release")
+	check(not mission.command_active and horde.order == horde.Order.MOVE,
+		"Cancel disarms only the unfinished circle before RMB release")
+	click_hud(mission.mission_hud.global_cancel_button)
+	check(horde.order == horde.Order.NONE, "The next cancel stops the previous order")
 
 	mission._issue_command(enemy.global_position, 4.0)
 	enemy.take_damage(1000.0)
 	mission._process(0.0)
 	check(horde.order == horde.Order.NONE and mission.mission_hud.global_cancel_button.disabled,
 		"Attack order expires when the original exterior target list is exhausted")
+
+
+func command_key(code: Key, shift := false) -> void:
+	var event := InputEventKey.new()
+	event.physical_keycode = code
+	event.shift_pressed = shift
+	event.pressed = true
+	mission._input(event)
+
+
+func attack_move_input() -> void:
+	await setup(MISSION_ONE, "zombie")
+	var horde = mission.horde_commands
+	var hud: Control = mission.mission_hud
+	var target: Node2D = mission.villagers[0]
+	var point := Vector2(430, 1000)
+	target.global_position = point
+	center_camera(point)
+	var unit := spawn(point - Vector2(150, 0))
+	await frames(3)
+	SETTINGS.apply_key("race_ability", KEY_Q)
+	command_key(KEY_Q)
+	check(mission.zombie_infection.targeting and not mission.preparing_order(),
+		"Q assigned to the racial ability still targets Infection")
+	command_key(KEY_Q)
+	check(not mission.zombie_infection.targeting and hud._command_buttons.size() == 2
+		and not SETTINGS.MONSTER_COMMANDS.has("monster_attack_move"),
+		"Only assault and cancel are HUD commands")
+	mouse(MOUSE_BUTTON_RIGHT, true, point, true)
+	check(mission.command_attack_move and "Отменить подготовку" in hud.global_cancel_button.text
+		and not hud.global_cancel_button.disabled, "Shift-RMB enables cancellation with no existing order")
+	command_key(KEY_C, true)
+	mouse(MOUSE_BUTTON_RIGHT, false, point, true)
+	check(not mission.preparing_order() and hud.global_cancel_button.disabled and horde.order == horde.Order.NONE,
+		"C cancels the preview even while Shift is held")
+	mission._issue_area_move_order(point, 30)
+	var slot: Vector2 = unit.target_position
+	mouse(MOUSE_BUTTON_RIGHT, true, point, true)
+	mission._update_command_preview(0.1)
+	check(mission.command_active and is_equal_approx(mission.command_radius, 44.0)
+		and mission._command_color() == Color("ff9226"), "Orange circle expands even over a resident")
+	command_key(KEY_C)
+	mouse(MOUSE_BUTTON_RIGHT, false, point)
+	check(not mission.command_attack_move and not mission.command_active and horde.order == horde.Order.MOVE
+		and unit.target_position == slot, "C during a hold leaves the previous route intact on release")
+	command_key(KEY_C)
+	check(horde.order == horde.Order.NONE and not unit.follows_horde_order, "Second C cancels the actual order")
+	for size in [Vector2i(1280, 720), Vector2i(960, 720)]:
+		root.size = size
+		await frames(3)
+		var panel: Control = hud.global_cancel_button.get_parent().get_parent()
+		check(hud.get_global_rect().encloses(panel.get_global_rect())
+			and not hud.hotbar.get_global_rect().intersects(panel.get_global_rect())
+			and hud.global_cancel_button.size.x >= hud.global_cancel_button.get_minimum_size().x,
+			"Command panel fits and clears the hotbar at " + str(size))
+	root.size = Vector2i(1280, 720)
+	await frames(2)
+	center_camera(point)
+	mouse(MOUSE_BUTTON_RIGHT, true, point, true)
+	mouse(MOUSE_BUTTON_RIGHT, false, point)
+	check(horde.order == horde.Order.ATTACK_MOVE and not mission.command_attack_move
+		and unit.attack_move != null and unit.priority_targets.is_empty() and horde.attack_targets.is_empty(),
+		"Releasing Shift first keeps the orange order even over a resident")
+	var newcomer := convert_resident(mission.villagers[1])
+	check(newcomer != null and newcomer.attack_move != null and newcomer.follows_horde_order
+		and newcomer.target_position != unit.target_position, "A new zombie inherits a separate attack-move slot")
+	slot = unit.target_position
+	unit._finish_movement_target()
+	check(await until(func(): return unit.follows_horde_order, 90)
+		and unit.attack_move != null and unit.target_position != slot, "A spare slot retains attack-move mode")
+	SETTINGS.apply_key(SETTINGS.CANCEL_HORDE_ORDER, KEY_V)
+	hud.refresh_command_hotkeys()
+	command_key(KEY_E)
+	command_key(KEY_C)
+	check(mission.choosing_building and "[V]" in hud.global_cancel_button.text,
+		"Remapping cancellation also changes the preparation shortcut")
+	command_key(KEY_V)
+	check(not mission.choosing_building and horde.order == horde.Order.ATTACK_MOVE,
+		"Remapped cancellation exits assault preparation before cancelling the advance")
+	SETTINGS.apply_key(SETTINGS.CANCEL_HORDE_ORDER, KEY_C)
+	hud.refresh_command_hotkeys()
+	mouse(MOUSE_BUTTON_RIGHT, true, point)
+	mouse(MOUSE_BUTTON_RIGHT, false, point, true)
+	check(horde.order == horde.Order.ATTACK and unit.attack_move == null and target in unit.priority_targets,
+		"Pressing Shift late does not change an ordinary context-sensitive attack")
 
 
 func assault_input() -> void:
@@ -259,10 +357,11 @@ func assault_input() -> void:
 		and "2" in hud.assault_status.text, "Hold updates quantity and HUD without accessing candidates")
 	click_hud(hud.global_cancel_button)
 	mouse(MOUSE_BUTTON_RIGHT, false, first.global_position)
-	check(mission.candidate_scans == 0 and horde.assault_quantity == 0 and mission.choosing_building
+	check(mission.candidate_scans == 0 and horde.assault_quantity == 0 and not mission.choosing_building
 		and first.attackers.is_empty() and near.follows_horde_order and far.target_position == far_destination,
-		"LMB during hold cancels preparation without also clicking the HUD or dispatching")
+		"The cancel button exits preparation without dispatching or dropping the previous order")
 
+	click_hud(hud.building_button)
 	mouse(MOUSE_BUTTON_RIGHT, true, first.global_position)
 	mission._process(0.35)
 	# Membership is determined at release, even when an actor moves during preparation.

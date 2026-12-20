@@ -82,6 +82,7 @@ var selection_current_screen: Vector2
 @export var command_growth_speed: float = 200.0
 var command_overlay := Node2D.new()
 var command_active := false
+var command_attack_move := false
 var command_radius := 24.0
 var command_center := Vector2.ZERO
 var command_screen_position := Vector2.ZERO
@@ -273,7 +274,7 @@ func toggle_building_order() -> void:
 		cancel_infection_targeting()
 		cancel_hunger_targeting()
 		cancel_selection()
-		command_active = false
+		cancel_order_preview()
 		developer_spawn = ""
 		choosing_building = true
 		if horde_commands != null:
@@ -282,13 +283,18 @@ func toggle_building_order() -> void:
 		mission_hud.refresh_units()
 
 
+func preparing_order() -> bool:
+	return command_active or choosing_building
+
+
 func cancel_order_preview() -> bool:
-	if not command_active and not choosing_building:
+	if not preparing_order():
 		return false
 	if choosing_building and horde_commands != null:
 		horde_commands.assault_feedback = ""
 	command_active = false
 	choosing_building = false
+	command_attack_move = false
 	if horde_commands != null:
 		horde_commands.reset_assault()
 	command_overlay.queue_redraw()
@@ -309,8 +315,8 @@ func _pick_assault_building(world_position: Vector2) -> void:
 func cancel_global_order() -> void:
 	if horde_commands == null or not is_gameplay_active():
 		return
-	if command_active:
-		cancel_order_preview()
+	if cancel_order_preview():
+		return
 	horde_commands.cancel()
 	mission_hud.refresh_commands()
 	command_overlay.queue_redraw()
@@ -319,6 +325,8 @@ func cancel_global_order() -> void:
 func _handle_horde_assault_input(event: InputEventMouseButton, over_ui: bool) -> bool:
 	if event.button_index == MOUSE_BUTTON_LEFT:
 		if event.pressed and choosing_building and (horde_commands.assault_quantity > 0 or not over_ui):
+			if over_ui and mission_hud.global_cancel_button.get_global_rect().has_point(event.position):
+				return false
 			if horde_commands.assault_quantity > 0:
 				horde_commands.reset_assault()
 				mission_hud.refresh_commands()
@@ -710,9 +718,13 @@ func _input(event: InputEvent) -> void:
 		if event.pressed:
 			command_active = is_gameplay_active() and (
 				horde_commands != null or not _command_units().is_empty())
+			# Capture the modifier once so releasing Shift cannot change the previewed order.
+			command_attack_move = command_active and horde_commands != null and event.shift_pressed
 			command_radius = command_initial_radius
 			command_screen_position = event.position
 			command_center = _screen_to_world(event.position)
+			if horde_commands != null:
+				mission_hud.refresh_commands()
 		elif command_active:
 			command_active = false
 			_issue_command(_screen_to_world(event.position), command_radius)
@@ -1182,6 +1194,11 @@ func _command_targets(center: Vector2, radius: float) -> Array[Node2D]:
 	return result
 
 func _issue_command(center: Vector2, radius: float) -> void:
+	if command_attack_move:
+		command_attack_move = false
+		horde_commands.issue_attack_move(center, radius, _command_units())
+		mission_hud.refresh_commands()
+		return
 	var targets := _command_targets(center, radius)
 	if targets.is_empty(): _issue_area_move_order(center, radius)
 	else:
@@ -1223,7 +1240,7 @@ func _draw_command_overlay() -> void:
 			perimeter.append(perimeter[0])
 			command_overlay.draw_polyline(perimeter, Color("ecbd7c"), 2.0, true)
 	if command_active:
-		var color := Color(0.2, 0.8, 1.0, 0.8) if _command_targets(command_center, command_radius).is_empty() else Color(1.0, 0.2, 0.2, 0.8)
+		var color := _command_color()
 		command_overlay.draw_circle(to_local(command_center), command_radius, Color(color, 0.12))
 		command_overlay.draw_arc(to_local(command_center), command_radius, 0, TAU, 96, color, 2.0)
 	if horde_commands == null or horde_commands.assault_quantity == 0:
@@ -1243,6 +1260,12 @@ func _draw_vision_group(group: StringName, color: Color) -> void:
 	for actor in get_tree().get_nodes_in_group(group):
 		if is_ancestor_of(actor) and actor.is_alive() and actor.is_visible_in_tree() and actor.unit_vision != null:
 			actor.unit_vision.draw_outline(command_overlay, color)
+
+
+func _command_color() -> Color:
+	if command_attack_move:
+		return Color("ff9226")
+	return Color(0.2, 0.8, 1.0, 0.8) if _command_targets(command_center, command_radius).is_empty() else Color(1.0, 0.2, 0.2, 0.8)
 
 
 func _notification(what: int) -> void:
