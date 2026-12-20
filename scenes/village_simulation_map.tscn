@@ -132,7 +132,6 @@ monster_roster_enabled = true
 monster_command_hotkeys = true
 standalone_race_id = "zombie"
 manual_victory_finish = true
-metadata/local_melee_routing = true
 metadata/ordinary_zombie_sprites = true
 metadata/brute_sprites = true
 metadata/infected_form_sprites = true

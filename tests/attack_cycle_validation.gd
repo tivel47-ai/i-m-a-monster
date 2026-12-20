@@ -70,7 +70,7 @@ func _plain_scene() -> void:
 	arena.add_child(enemy)
 	enemy.set_physics_process(false)
 	human.threat_detection.detection_enabled = false
-	check(human.melee_route == null and enemy.melee_route == null and enemy.engage_defender(human),
+	check(human.melee_route != null and enemy.melee_route != null and enemy.engage_defender(human),
 		"Contact works without map metadata, a mission controller or character sprites")
 	await frames(32)
 	check(human.current_health == human.max_health - enemy.attack_damage and enemy.current_health == enemy.max_health - human.attack_damage,

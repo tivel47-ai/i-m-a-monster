@@ -488,7 +488,14 @@ func _try_other_combat_target(enemy: Node2D, delta: float) -> bool:
 		return _combat_target_score(a) < _combat_target_score(b)
 	)
 	for candidate in alternatives.slice(0, 3):
-		if (_can_hold_fire(candidate) or _can_pursue(candidate)) and engage_target(candidate, delta, pursuit_origin, actor.guard_pursuit_limit(pursuit_distance)):
+		if not _can_hold_fire(candidate) and not _can_pursue(candidate):
+			continue
+		var limit: float = actor.guard_pursuit_limit(pursuit_distance)
+		# Do not switch to a second blocked lane while its initial plan is pending.
+		if not actor.defense_ranged_weapon and actor._uses_local_melee_route(candidate):
+			if not actor.melee_route.try_target(actor, candidate, actor.melee_reach(), pursuit_origin, limit):
+				continue
+		if engage_target(candidate, delta, pursuit_origin, limit):
 			pursuit_target = candidate.get_instance_id()
 			return true
 	return false

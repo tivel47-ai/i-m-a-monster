@@ -17,7 +17,7 @@ const EXPOSED_INFECTION_TEXTURE := preload("res://assets/sprites/effects/priest/
 const MISSION_BALANCE = preload("res://scripts/mission_one_unit_balance.gd")
 const UNIT_VISION = preload("res://scripts/unit_vision.gd")
 const ZOMBIE = preload("res://scripts/zombie.gd")
-var melee_route: LOCAL_MELEE_ROUTE
+var melee_route := LOCAL_MELEE_ROUTE.new()
 var unit_vision: UNIT_VISION
 var _body_sprite: Sprite2D
 var _civilian_visual: PEASANT_VISUAL
@@ -427,8 +427,6 @@ func apply_armed_combat_profile() -> void:
 
 
 func _ready() -> void:
-	if LOCAL_MELEE_ROUTE.enabled_for(self):
-		melee_route = LOCAL_MELEE_ROUTE.new()
 	add_to_group("activity_zone_residents")
 	current_health = maxf(max_health, 0.0)
 	if not _balance_profile.is_empty():
@@ -729,14 +727,14 @@ func _update_priest_actions(delta: float) -> bool:
 
 
 func _uses_local_melee_route(enemy: Node2D) -> bool:
-	return melee_route != null and melee_route.applies(self, enemy, melee_reach())
+	return melee_route.applies(self, enemy, melee_reach())
 
 
 func _advance_melee_route(
 	enemy: Node2D, speed: float, delta: float, home := Vector2.INF, leash := INF
 ) -> bool:
 	melee_route.update(self, enemy, melee_reach(), home, leash)
-	if melee_route.path.is_empty():
+	if melee_route.path.is_empty() and not melee_route.pending:
 		return false
 	if has_destination:
 		_stop_movement()
@@ -1104,7 +1102,7 @@ func _on_navigation_velocity_computed(safe_velocity: Vector2) -> void:
 		return
 	if (
 		autonomous_movement_enabled and infection_state == InfectionState.AVAILABLE
-		and melee_route != null and not melee_route.path.is_empty()
+		and not melee_route.path.is_empty()
 		and melee_route.last_update == Engine.get_physics_frames()
 	):
 		return
@@ -1455,6 +1453,7 @@ func begin_encounter(result_color: Color, zombie: Node2D, one_way := false) -> b
 
 	var starting_encounter := infection_state == InfectionState.AVAILABLE
 	if starting_encounter:
+		melee_route.cancel()
 		if not is_instance_valid(interior_building) and not has_tactical_controller():
 			threat_reaction.seeking_home = true
 			threat_reaction.threat_position = zombie.global_position
