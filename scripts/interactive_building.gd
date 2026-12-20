@@ -899,6 +899,9 @@ func _update_residents(delta: float) -> void:
 			if _resident_work_available(resident):
 				_walk(resident, _work_point, resident.move_speed, delta, true)
 				continue
+			if not resident.local_warning.look_direction.is_zero_approx() and resident_at_rest(resident):
+				resident.velocity = Vector2.ZERO
+				continue
 			_idle_inside(resident, delta)
 	if at_work == 0:
 		return

@@ -254,6 +254,7 @@ func receive_message(message: Dictionary, sender: Node2D) -> bool:
 		if actor.threat_detection.learn_exposure(carrier): next_decision = 0.0
 	if cleared_incidents.has(message.incident) and float(message.observed_at) <= float(cleared_incidents[message.incident]): return false
 	var relay_level := int(message.get("relay", 0))
+	var first_report: bool = not memory.incidents.has(message.incident)
 	var new_evidence: bool = memory.accept_delivery(message) and memory.remember(message, now())
 	if new_evidence: acknowledgements.erase(message.incident)
 	var civilian_witness = message.get("kind") != &"exposed_infection" and sender.escort != null and sender.escort.report_to_guard_enabled and sender.escort.can_recruit() and not is_instance_valid(sender.escort.leader) and int(message.get("source", 0)) == sender.get_instance_id()
@@ -262,6 +263,8 @@ func receive_message(message: Dictionary, sender: Node2D) -> bool:
 		var new_meeting := false
 		if investigation.phase == investigation.Phase.NONE and reporter.has_live_report() and reporter.report.incident == message.incident:
 			new_meeting = investigation.begin(message, sender)
+		if new_evidence and first_report and civilian_witness and not new_meeting and relay_level == 0:
+			actor.local_warning.notice_eyewitness(message)
 		if new_evidence or new_meeting: actor.defense.alert.report_delivered(sender, actor, message)
 		return new_evidence or new_meeting
 	if not new_evidence: return false

@@ -1,6 +1,8 @@
 extends Node
 ## Mission-scoped clock and physical queries, never a shared tactical blackboard.
 const CORPSE = preload("res://scripts/corpse_perception.gd")
+const COMBAT_NOISE = preload("res://scripts/combat_noise.gd")
+const VISION = preload("res://scripts/unit_vision.gd")
 const GUARD = preload("res://scripts/guard_ai.gd")
 const ESCORT = preload("res://scripts/civilian_escort.gd")
 const PRIEST = preload("res://scripts/priest_ai.gd")
@@ -24,10 +26,15 @@ var priest_ai: Node
 var last_stand: Node
 var _priests: Array[Node] = []
 var guard_group_combat := false
+var combat_noise: COMBAT_NOISE
+var observation_rng := RandomNumberGenerator.new()
+var idle_rng := RandomNumberGenerator.new()
 
 func initialize(residents: Array[Node], village_alert: Node) -> void:
 	alert = village_alert
 	guard_group_combat = get_parent().get_meta("guard_group_combat", false)
+	if get_parent().get_meta("local_combat_noise", false):
+		combat_noise = COMBAT_NOISE.new()
 	if not bell_path.is_empty(): bell = get_node_or_null(bell_path)
 	if bell == null: bell = get_parent().get_node_or_null("VillagePointsOfInterest/Bell")
 	if bell == null: bell = get_parent().get_node_or_null("PointsOfInterest/Bell")
@@ -119,7 +126,19 @@ func calming(actor: Node2D) -> float:
 func crossing_speed(actor: Node2D) -> float:
 	return last_stand.crossing_speed(actor) if is_instance_valid(last_stand) else 1.0
 
-func nearby(actor: Node2D, radius: float, mask: int = 8) -> Array[Node2D]:
+func notice_conversion(resident: Node2D) -> void:
+	if alert.level >= alert.Level.ALARM:
+		return
+	# Two opportunities per clip, with no polling of the population or hidden infections.
+	var room = resident.interior_building
+	var candidates: Array = room.residents if is_instance_valid(room) else nearby(resident, VISION.RESIDENT_RADIUS, 8, 1024)
+	for witness in candidates:
+		if (is_instance_valid(witness) and witness != resident and witness.is_in_group(&"civilian_warning_receivers")
+				and witness.defense == self):
+			witness.local_warning.notice_conversion(resident, observation_rng)
+
+
+func nearby(actor: Node2D, radius: float, mask: int = 8, limit: int = 64) -> Array[Node2D]:
 	var result: Array[Node2D] = []
 	var shape = CircleShape2D.new()
 	shape.radius = maxf(radius, 0.1)
@@ -128,7 +147,7 @@ func nearby(actor: Node2D, radius: float, mask: int = 8) -> Array[Node2D]:
 	query.transform = Transform2D(0, actor.global_position)
 	query.collision_mask = mask
 	query.exclude = [actor.get_rid()]
-	for hit in actor.get_world_2d().direct_space_state.intersect_shape(query, 64):
+	for hit in actor.get_world_2d().direct_space_state.intersect_shape(query, limit):
 		var body = hit.collider
 		if body is Node2D and get_parent().is_ancestor_of(body) and not result.has(body): result.append(body)
 	return result

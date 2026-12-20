@@ -998,6 +998,10 @@ func _on_resident_converted(resident: Node) -> void:
 		clip.finished.connect(_spawn_converted_resident.bind(
 			resident, spawn_position, form, clip.appearance, clip.idle_direction()), CONNECT_ONE_SHOT)
 		resident.add_child(clip)
+		if get_meta(&"observe_resident_conversion", false):
+			var on_phase: Callable = $VillageDefense.notice_conversion.bind(resident)
+			clip.mutation_started.connect(on_phase, CONNECT_ONE_SHOT)
+			on_phase.call()
 		return
 	_spawn_converted_resident(resident, spawn_position, form)
 

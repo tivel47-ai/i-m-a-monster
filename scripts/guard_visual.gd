@@ -41,6 +41,7 @@ var _last_position: Vector2
 var _direction := 1 # S, SE, E, NE, N, NW, W, SW
 var _moving := false
 var _phase := 0.0
+var _look_step := 0.0
 var _impact_time := -1.0
 var _attack_frame_seconds := MAX_ATTACK_FRAME_SECONDS
 var _death_time := -1.0
@@ -104,6 +105,16 @@ func _physics_process(delta: float) -> void:
 				_show_frame(frame, DIRECTIONAL_ATTACK_ROW)
 				return
 
+	var look: Vector2 = _actor.guard_look_direction()
+	if not look.is_zero_approx():
+		_look_step -= delta
+		if _look_step <= 0.0:
+			var desired := roundi((PI / 2.0 - look.angle()) / (PI / 4.0))
+			var difference := posmod(desired - _direction + 4, 8) - 4
+			_direction = posmod(_direction + signi(difference), 8)
+			_look_step = 2.0 * HUMAN_VISUAL.TURN_STEP_TIME
+	else:
+		_look_step = 0.0
 	_phase = fposmod(_phase + delta * IDLE_FPS / 4.0, 1.0)
 	_show_frame(int(_phase * 4.0), DIRECTIONAL_IDLE_ROW)
 

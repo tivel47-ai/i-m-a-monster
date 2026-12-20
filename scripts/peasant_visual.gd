@@ -60,6 +60,7 @@ var _last_position: Vector2
 var _direction := 2 # S, SSE, SE, ... around the turntable
 var _desired_direction := 2
 var _turn_time := 0.0
+var _glancing := false
 var _motion := Motion.IDLE
 var _stride := 0.0
 var _idle_time := 0.0
@@ -148,8 +149,14 @@ func _physics_process(delta: float) -> void:
 	if motion != Motion.IDLE:
 		var cycle_distance := RUN_CYCLE_DISTANCE if motion == Motion.RUN else WALK_CYCLE_DISTANCE
 		_stride = fposmod(_stride + minf(distance, WORLD_HEIGHT) / cycle_distance, 1.0)
+	if _glancing and (not _actor._peaceful_step or _actor.local_warning.attention_point.is_finite()
+			or _actor.threat_detection.awareness != _actor.threat_detection.Awareness.UNAWARE):
+		_desired_direction = _direction
+		_glancing = false
 	if opponent != null:
 		_aim(opponent.global_position - _actor.global_position)
+	elif not _actor.local_warning.look_direction.is_zero_approx():
+		_aim(_actor.local_warning.look_direction, false)
 	elif motion != Motion.IDLE:
 		_aim(travel)
 	elif _ranged_aim_is_current():
@@ -411,7 +418,13 @@ func _publish_torch_visibility() -> void:
 		torch_visibility_changed.emit(active)
 
 
+func glance(direction: Vector2) -> void:
+	_aim(direction, false)
+	_glancing = true
+
+
 func _aim(direction: Vector2, use_hysteresis := true) -> void:
+	_glancing = false
 	if direction.is_zero_approx():
 		return
 	var angle := PI / 2.0 - direction.angle()
@@ -421,6 +434,7 @@ func _aim(direction: Vector2, use_hysteresis := true) -> void:
 
 func _advance_turn(delta: float) -> bool:
 	if _direction == _desired_direction:
+		_glancing = false
 		_turn_time = 0.0
 		return false
 	_turn_time += delta

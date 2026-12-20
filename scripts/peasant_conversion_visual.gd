@@ -1,6 +1,7 @@
 extends Sprite2D
 
 signal finished
+signal mutation_started
 
 const PEASANT = preload("res://scripts/peasant_visual.gd")
 const GUARD = preload("res://scripts/guard_visual.gd")
@@ -106,6 +107,7 @@ func _advance_brute() -> void:
 
 
 func _show_frame(frame: int) -> void:
+	var begins_mutation := _frame < INTRO_FRAME_COUNT and frame >= INTRO_FRAME_COUNT
 	_frame = frame
 	offset = -PEASANT.ANCHOR
 	scale = Vector2.ONE * HUMAN_PIXEL_SCALE
@@ -115,6 +117,8 @@ func _show_frame(frame: int) -> void:
 		_show_brute_transition(frame - INTRO_FRAME_COUNT)
 	else:
 		_show_ordinary_transition(frame)
+	if begins_mutation:
+		mutation_started.emit()
 
 
 func _show_human_frame(frame: int) -> void:

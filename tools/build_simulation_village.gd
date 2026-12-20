@@ -312,6 +312,8 @@ func build() -> void:
 	village.set_meta("local_melee_routing", true)
 	village.set_meta("guard_group_combat", true)
 	village.set_meta("directional_unit_vision", true)
+	village.set_meta("local_combat_noise", true)
+	village.set_meta("observe_resident_conversion", true)
 	village.set_meta("developer_process_bars", true)
 	village.set_meta("building_depth_sort", true)
 	village.set_meta("church_character_sprites", true)
