@@ -22,11 +22,11 @@ var cleared_incidents: Dictionary = {}
 var next_escape_warning: float = 0.0
 var sending_escape_warning: bool = false
 
-# Unconfirmed sounds, eyewitness warnings and visible conversions share one look.
+# Sounds, warnings, hits and visible conversions share one look.
 var attention_point := Vector2.INF
 var look_direction := Vector2.ZERO
 var _converting_resident: Node2D
-var _watching_warning := false
+var _priority_look := false
 var _turn_at := 0.0
 var _watch_until := 0.0
 var _next_look_at := 0.0
@@ -41,7 +41,7 @@ func _ready() -> void:
 
 
 func _can_look(visual: bool) -> bool:
-	if not sensor.detection_enabled or villager.unit_vision == null or (not visual and not communication_enabled):
+	if not sensor.detection_enabled or villager.unit_vision == null:
 		return false
 	if not villager.autonomous_movement_enabled or not villager.is_available_for_infection():
 		return false
@@ -62,7 +62,7 @@ func _can_look(visual: bool) -> bool:
 
 
 func hear_noise(origin: Vector2, rng: RandomNumberGenerator) -> void:
-	if hearing_radius <= 0.0 or global_position.distance_squared_to(origin) > hearing_radius * hearing_radius:
+	if not communication_enabled or hearing_radius <= 0.0 or global_position.distance_squared_to(origin) > hearing_radius * hearing_radius:
 		return
 	_begin_look(origin, rng)
 
@@ -73,21 +73,25 @@ func notice_conversion(resident: Node2D, rng: RandomNumberGenerator) -> void:
 
 func notice_eyewitness(message: Dictionary) -> void:
 	# Hearing range applies to the speaker. Only the reported position is known.
-	if villager.defense.elapsed - float(message.observed_at) >= report_duration:
+	if not communication_enabled or villager.defense.elapsed - float(message.observed_at) >= report_duration:
 		return
 	_begin_look(message.point, villager.defense.observation_rng, null, true)
 
 
-func _begin_look(origin: Vector2, rng: RandomNumberGenerator, converting: Node2D = null, warning := false) -> void:
+func notice_hit(origin: Vector2) -> void:
+	_begin_look(origin, villager.defense.observation_rng, null, true)
+
+
+func _begin_look(origin: Vector2, rng: RandomNumberGenerator, converting: Node2D = null, priority := false) -> void:
 	if sensor.awareness != sensor.Awareness.UNAWARE:
 		return
-	# One fresh warning can supersede an ambiguous sound, never another warning or a visible mutation.
+	# A warning or hit can supersede ambiguous noise once. Never queue competing turns.
 	if (attention_point.is_finite() or local_time < _next_look_at) and (
-			not warning or _watching_warning or is_instance_valid(_converting_resident)):
+			not priority or _priority_look or is_instance_valid(_converting_resident)):
 		return
 	if not _can_look(converting != null) or (converting != null and not sensor.can_see(converting)):
 		return
-	_watching_warning = warning
+	_priority_look = priority
 	_converting_resident = converting
 	attention_point = origin
 	var guard: bool = villager.guard_ai != null

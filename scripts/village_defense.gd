@@ -26,6 +26,10 @@ var priest_ai: Node
 var last_stand: Node
 var _priests: Array[Node] = []
 var guard_group_combat := false
+var react_to_monster_hits := false
+var local_escape_routes := false
+var local_shelter_choice := false
+var stable_civilian_flight := false
 var combat_noise: COMBAT_NOISE
 var observation_rng := RandomNumberGenerator.new()
 var idle_rng := RandomNumberGenerator.new()
@@ -33,6 +37,10 @@ var idle_rng := RandomNumberGenerator.new()
 func initialize(residents: Array[Node], village_alert: Node) -> void:
 	alert = village_alert
 	guard_group_combat = get_parent().get_meta("guard_group_combat", false)
+	react_to_monster_hits = get_parent().get_meta("react_to_monster_hits", false)
+	local_escape_routes = get_parent().get_meta("local_escape_routes", false)
+	local_shelter_choice = get_parent().get_meta("local_shelter_choice", false)
+	stable_civilian_flight = local_escape_routes and local_shelter_choice and get_parent().get_meta("stable_civilian_flight", false)
 	if get_parent().get_meta("local_combat_noise", false):
 		combat_noise = COMBAT_NOISE.new()
 	if not bell_path.is_empty(): bell = get_node_or_null(bell_path)
@@ -155,7 +163,7 @@ func nearby(actor: Node2D, radius: float, mask: int = 8, limit: int = 64) -> Arr
 func release_safety(actor: Node2D) -> void:
 	safety_reservations.erase(actor.get_instance_id())
 
-func reserve_safety(actor: Node2D, marker: Node2D, random: RandomNumberGenerator, local: bool = false, local_radius: float = 40.0, marker_radius: float = INF, allowed: Callable = Callable(), area_center: Vector2 = Vector2.INF, area_radius: float = 0.0, area_spacing: float = 0.0) -> Vector2:
+func reserved_safety_points(actor: Node2D) -> PackedVector2Array:
 	# Movement reservations only, never enemy knowledge or an NPC command bus.
 	var reserved = PackedVector2Array()
 	for id in safety_reservations.keys():
@@ -164,6 +172,13 @@ func reserve_safety(actor: Node2D, marker: Node2D, random: RandomNumberGenerator
 		if not is_instance_valid(owner) or not owner.is_alive() or owner.escort == null or is_instance_valid(owner.escort.leader):
 			safety_reservations.erase(id)
 		elif id != actor.get_instance_id(): reserved.append(entry.point)
+	return reserved
+
+func claim_safety_point(actor: Node2D, point: Vector2) -> void:
+	safety_reservations[actor.get_instance_id()] = {"owner": weakref(actor), "point": point}
+
+func reserve_safety(actor: Node2D, marker: Node2D, random: RandomNumberGenerator, local: bool = false, local_radius: float = 40.0, marker_radius: float = INF, allowed: Callable = Callable(), area_center: Vector2 = Vector2.INF, area_radius: float = 0.0, area_spacing: float = 0.0) -> Vector2:
+	var reserved := reserved_safety_points(actor)
 	var zones: Array[Node] = []
 	if not area_center.is_finite():
 		for path in actor.activity_zone_paths:
@@ -195,7 +210,7 @@ func reserve_safety(actor: Node2D, marker: Node2D, random: RandomNumberGenerator
 			if point.distance_to(other) < separation: free = false
 		if not free: continue
 		if not (allowed.call(point) if allowed.is_valid() else reachable(actor, point)): continue
-		safety_reservations[actor.get_instance_id()] = {"owner": weakref(actor), "point": point}
+		claim_safety_point(actor, point)
 		return point
 	return Vector2.INF
 

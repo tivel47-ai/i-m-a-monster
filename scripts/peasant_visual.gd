@@ -157,6 +157,8 @@ func _physics_process(delta: float) -> void:
 		_aim(opponent.global_position - _actor.global_position)
 	elif not _actor.local_warning.look_direction.is_zero_approx():
 		_aim(_actor.local_warning.look_direction, false)
+	elif not _reaction.look_back_direction.is_zero_approx():
+		_aim(_reaction.look_back_direction, false)
 	elif motion != Motion.IDLE:
 		_aim(travel)
 	elif _ranged_aim_is_current():

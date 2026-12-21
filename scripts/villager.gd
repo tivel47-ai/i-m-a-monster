@@ -1398,7 +1398,8 @@ func take_damage(amount: float, attacker: Node = null, organic_melee := false) -
 		return
 
 	threat_reaction.interrupt_warning()
-	if is_instance_valid(attacker) and attacker.is_in_group(&"player_units"):
+	var monster_hit := is_instance_valid(attacker) and attacker.is_in_group(&"player_units")
+	if monster_hit:
 		_signal_attack_noise()
 	current_health = maxf(current_health - amount, 0.0)
 	if organic_melee and _audio != null and _audio.owns(self) \
@@ -1407,6 +1408,8 @@ func take_damage(amount: float, attacker: Node = null, organic_melee := false) -
 	queue_redraw()
 	if current_health > 0.0:
 		_show_blood_hit(attacker, false)
+		if monster_hit and is_instance_valid(defense) and defense.react_to_monster_hits:
+			threat_reaction.on_monster_hit(attacker)
 		if has_exposed_infection() and is_instance_valid(attacker) and attacker.is_in_group("activity_zone_residents"):
 			threat_reaction.flee_attacker(attacker)
 		if _church_visual != null:
@@ -1559,12 +1562,14 @@ func begin_encounter(result_color: Color, zombie: Node2D, one_way := false) -> b
 	var starting_encounter := infection_state == InfectionState.AVAILABLE
 	if starting_encounter:
 		melee_route.cancel()
+		var escaping: bool = autonomous_movement_enabled and threat_reaction.is_escaping()
 		if not is_instance_valid(interior_building) and not has_tactical_controller():
 			threat_reaction.seeking_home = true
-			threat_reaction.threat_position = zombie.global_position
+			if not escaping:
+				threat_reaction.threat_position = zombie.global_position
 			local_warning._remember_observation(zombie)
 		infection_state = InfectionState.IN_COLLISION
-		if autonomous_movement_enabled and threat_reaction.is_escaping():
+		if escaping:
 			threat_reaction.continue_escape(zombie)
 			_retreat_step = threat_reaction.has_route
 		elif autonomous_movement_enabled and has_civilian_ranged_weapon() and escort.has_ranged_retreat():

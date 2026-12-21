@@ -120,12 +120,14 @@ func shelter_approach(side: float = 0.0) -> Vector2:
 	return projected if projected.distance_to(point) <= 9.0 else Vector2.INF
 
 
+func shelter_entry_clear() -> bool:
+	return not (signal_sealed and door_hp > 0.0) and monsters.is_empty() and not _entrance_threatened()
+
+
 func request_shelter(resident: CharacterBody2D) -> bool:
-	if signal_sealed and door_hp > 0.0:
+	if not resident.is_available_for_infection() or resident.building_task != null:
 		return false
-	if not resident.is_available_for_infection() or resident.building_task != null or not monsters.is_empty():
-		return false
-	if not shelter_approach().is_finite() or _entrance_threatened():
+	if not shelter_approach().is_finite() or not shelter_entry_clear():
 		return false
 	if reserve_shelter_places and not _reserve_shelter_place(resident):
 		return false
@@ -268,7 +270,7 @@ func _clear_conversion_pursuit(resident: Node2D) -> void:
 func _physics_process(delta: float) -> void:
 	_elapsed += delta
 	recovery_remaining = maxf(recovery_remaining - delta, 0.0)
-	_remove_unavailable()
+	_remove_unavailable(delta)
 	_prune_encounters()
 	_resolve_battle()
 	if battle_active or departing.is_empty():
@@ -285,7 +287,7 @@ func _physics_process(delta: float) -> void:
 		set_physics_process(false)
 
 
-func _remove_unavailable() -> void:
+func _remove_unavailable(delta: float) -> void:
 	for actor in _vacating.keys():
 		if not is_instance_valid(actor) or not actor.is_alive() or _displace_outside(actor):
 			if is_instance_valid(actor):
@@ -307,7 +309,9 @@ func _remove_unavailable() -> void:
 	for i in range(shelter_queue.size() - 1, -1, -1):
 		var resident: Variant = shelter_queue[i]
 		if is_instance_valid(resident) and resident.is_available_for_infection():
-			continue
+			if resident == signal_operator or (resident == _crossing and _crossing_started) \
+					or not resident.threat_reaction.leave_shelter_queue(self, delta):
+				continue
 		shelter_queue.remove_at(i)
 		_clear_actor(resident)
 		if is_instance_valid(resident):
