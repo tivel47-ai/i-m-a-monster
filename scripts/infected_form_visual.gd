@@ -113,7 +113,8 @@ func _physics_process(delta: float) -> void:
 	var speed := distance / delta
 	var was_moving := _locomotion != Clip.FREE
 	var moving := speed >= (STOP_MOVING_SPEED if was_moving else START_MOVING_SPEED)
-	var run_speed := 84.0 if _locomotion == Clip.RUN else 96.0
+	# Порог зависит от бега формы, включая отход без выбранной цели.
+	var run_speed: float = _actor.move_speed * _actor.run_speed_factor * (0.90 if _locomotion == Clip.RUN else 0.98)
 	var rushing := moving and (is_instance_valid(opponent) or (is_runner and speed >= run_speed))
 	var movement_clip := (Clip.RUN if rushing else Clip.WALK) if moving else Clip.FREE
 	if moving:

@@ -74,6 +74,7 @@ var _next_ranged_plan := 0.0
 
 func _ready() -> void:
 	movement_speed = actor.tactical_move_speed(movement_speed)
+	idle_speed = actor.walking_move_speed(idle_speed)
 	catalog = actor.defense.get_parent().get("civilian_weapon_catalog")
 	rng.randomize()
 	weapon_rng.randomize()

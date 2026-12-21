@@ -28,7 +28,7 @@ const UNIT_BALANCE = preload("res://scripts/mission_one_unit_balance.gd")
 const CIVILIAN_WEAPON_CATALOG = preload("res://scripts/civilian_weapon_catalog.gd")
 const PRIEST_ROUTINE = preload("res://scripts/priest_routine.gd")
 const PRIEST_GUARD_ROUTES = preload("res://scripts/priest_guard_routes.gd")
-@export var unit_balance_v03 := false
+@export var use_mission_unit_balance := false
 @export var civilian_weapon_catalog: CIVILIAN_WEAPON_CATALOG
 var civilian_weapons_valid := false
 @export var zombie_infection_enabled := false
@@ -111,7 +111,7 @@ func _make_ability_runtime(build: Dictionary) -> ZOMBIE_MISSION_BUILD:
 	var standard := ZOMBIE_SCENE.instantiate()
 	var width: float = standard.get_node("CollisionShape2D").shape.size.x
 	standard.free()
-	return ZOMBIE_MISSION_BUILD.new(build, width, unit_balance_v03)
+	return ZOMBIE_MISSION_BUILD.new(build, width, use_mission_unit_balance)
 
 
 func ability_runtime() -> ZOMBIE_MISSION_BUILD:
@@ -119,7 +119,7 @@ func ability_runtime() -> ZOMBIE_MISSION_BUILD:
 
 
 func _configure_resident_balance(resident: Node) -> void:
-	if not unit_balance_v03:
+	if not use_mission_unit_balance:
 		return
 	if resident.get_meta("village_role", "") == "guard" and resident.guard_variant.is_empty():
 		if _guard_variants.is_empty():
@@ -134,7 +134,7 @@ func _configure_resident_balance(resident: Node) -> void:
 
 
 func _enter_tree() -> void:
-	if not unit_balance_v03:
+	if not use_mission_unit_balance:
 		return
 	for unit in find_children("*", "CharacterBody2D", true, false):
 		if unit.has_method("configure_mission_balance"):
@@ -145,7 +145,7 @@ func _enter_tree() -> void:
 
 func _ready() -> void:
 	if civilian_weapon_catalog != null:
-		var error := civilian_weapon_catalog.validation_error() if unit_balance_v03 else "Требуется баланс Миссии №1."
+		var error := civilian_weapon_catalog.validation_error() if use_mission_unit_balance else "Требуется баланс Миссии №1."
 		civilian_weapons_valid = error.is_empty()
 		if not civilian_weapons_valid:
 			push_error("Вооружение гражданских: " + error)
@@ -556,7 +556,7 @@ func developer_place(kind: String, world_position: Vector2) -> bool:
 	if CATALOG.ZOMBIE_TYPES.has(kind):
 		var zombie := ZOMBIE_SCENE.instantiate()
 		zombie.position = to_local(position_on_map)
-		ZOMBIE_MISSION_BUILD.apply_form(zombie, "" if kind == "zombie" else kind, unit_balance_v03)
+		ZOMBIE_MISSION_BUILD.apply_form(zombie, "" if kind == "zombie" else kind, use_mission_unit_balance)
 		add_child(zombie)
 		if horde_commands != null:
 			horde_commands.inherit(zombie)
@@ -633,7 +633,7 @@ func _setup_developer_resident(resident: Node, kind: String) -> void:
 
 
 func _setup_developer_priest_guard(resident: Node, point: Vector2) -> void:
-	if not unit_balance_v03:
+	if not use_mission_unit_balance:
 		resident.max_health = 150.0
 		resident.attack_damage = 20.0
 	resident.home_point_path = NodePath("../VillagePointsOfInterest/Church")
@@ -1019,7 +1019,7 @@ func _spawn_converted_resident(resident: Node, spawn_position: Vector2, form: St
 	new_zombie.conversion_idle_direction = idle_direction
 	if mission_build != null:
 		mission_build.prepare_zombie(new_zombie, true, form)
-	elif unit_balance_v03:
+	elif use_mission_unit_balance:
 		ZOMBIE_MISSION_BUILD.apply_form(new_zombie, "", true)
 	add_child(new_zombie)
 	if resident.infection_source != resident.InfectionSource.PLAYER_ABILITY:

@@ -78,7 +78,7 @@ func _run() -> void:
 		and is_equal_approx(visual.position.y, VISUAL.FEET_Y),
 		"The pounce keeps its contact pose briefly on screen")
 	_resident.get_node("EncounterAttackTimer").stop()
-	await _frames(61)
+	await _frames(ceili(_runner.attack_cycle.time_left * Engine.physics_ticks_per_second) + 1)
 	_check(_runner._pounce_elapsed < 0.0 and _resident.is_encounter_owner(_runner)
 		and is_equal_approx(_resident.current_health, health - _runner.attack_damage * 2.0),
 		"Following hit in the same encounter uses the regular melee timer")

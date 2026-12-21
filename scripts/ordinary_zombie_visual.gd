@@ -76,7 +76,7 @@ func _physics_process(delta: float) -> void:
 	var speed := distance / delta
 	var moving := speed >= MOVE_THRESHOLD and distance < ART.STANDING_HEIGHT * PIXEL_SCALE
 	var base_speed := float(_actor.get("move_speed"))
-	var rushing := moving and speed >= base_speed * 0.80 and (
+	var rushing: bool = moving and speed >= base_speed * _actor.run_speed_factor * 0.94 and (
 		is_instance_valid(opponent) or speed > base_speed * 1.08)
 	if moving != _moving:
 		_moving = moving

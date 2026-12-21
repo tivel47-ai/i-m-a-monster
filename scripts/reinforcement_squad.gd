@@ -50,6 +50,8 @@ func _ready() -> void:
 
 func initialize(owner: Node) -> void:
 	last_stand = owner
+	if last_stand.mission.use_mission_unit_balance:
+		march_speed *= BALANCE.WALK_SPEED_FACTOR
 	rng.randomize()
 
 

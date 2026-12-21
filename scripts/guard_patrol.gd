@@ -244,7 +244,7 @@ func update_patrol(delta: float) -> bool:
 		actor._stop_movement()
 		return true
 	if not actor.has_destination: actor._set_peaceful_destination(_steps[_cursor])
-	var status: int=actor._advance_navigation(actor.destination,minf(patrol_speed,actor.move_speed),delta)
+	var status: int=actor._advance_navigation(actor.destination,minf(actor.walking_move_speed(patrol_speed),actor.move_speed),delta)
 	if status==actor.NavigationResult.MOVING: return true
 	_stop_velocity()
 	if status==actor.NavigationResult.FAILED:

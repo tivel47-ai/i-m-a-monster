@@ -421,7 +421,7 @@ func halt(preserve_goal: bool = false) -> void:
 func movement_speed() -> float:
 	var squad: Node = actor.reinforcement_squad
 	if is_instance_valid(squad) and squad.mode == squad.Mode.MARCH:
-		return actor.base_tactical_move_speed(tactical_speed)
+		return actor.walking_move_speed(actor.base_tactical_move_speed(tactical_speed))
 	var speed := tactical_speed
 	if state == State.RETREAT:
 		speed = actor.running_move_speed(actor.base_tactical_move_speed(tactical_speed))

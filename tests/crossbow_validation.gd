@@ -167,7 +167,7 @@ func test_bolts() -> void:
 	check(not organized.shoot(moving_target) and shooter.ranged_ready_at == reload_at, "Wall blocks target acquisition even after reload")
 	blocker.queue_free()
 	await frames(2)
-	check(organized.shoot(moving_target) and is_equal_approx(shooter.ranged_ready_at - defense.elapsed, 2.8 / 0.9),
+	check(organized.shoot(moving_target) and is_equal_approx(shooter.ranged_ready_at - defense.elapsed, 2.8 * 1.15 / 0.9),
 		"Organized defender fires on the same reload clock")
 	blocker = wall(CENTER + Vector2(80, 0), Vector2(8, 60))
 	await frames(48)
@@ -227,7 +227,7 @@ func test_melee() -> void:
 	check(shooter.try_fire_defense_bolt(target) and shooter.ranged_ready_at == reload, "Leaving melee does not grant a second shot")
 	target.infection_chance = 1.0
 	check(target.engage_defender(shooter), "Released monster can reengage")
-	await frames(98)
+	await frames(ceili(target.attack_cycle.time_left / STEP) + 2)
 	check(shooter.infection_state == shooter.InfectionState.TRANSFORMING, "An engaged crossbow can be infected")
 	shooter.queue_free()
 	target.queue_free()

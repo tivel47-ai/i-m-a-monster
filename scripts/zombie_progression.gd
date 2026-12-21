@@ -149,8 +149,8 @@ static func effect_text(id: String, rank: int) -> String:
 		FLESH: return "+%d%% к максимуму HP всех форм" % roundi(NODES[id].hp_per_level * rank * 100)
 		BRUTE, HOUND, CARRIER:
 			var stats: Dictionary = BALANCE.ZOMBIES[id]
-			var description := "%d%% при обращении · %d HP · скорость %d · %d урона каждые %s с · заражение %d%% до пассивов." % [
-				roundi(NODES[id].chance * 100), stats.health, stats.speed, stats.damage,
+			var description := "%d%% при обращении · %d HP · скорость %s · %d урона каждые %s с · заражение %d%% до пассивов." % [
+				roundi(NODES[id].chance * 100), stats.health, ("%.1f" % stats.speed).replace(".", ","), stats.damage,
 				("%.2f" % stats.interval).replace(".", ","), roundi(stats.infection * 100)]
 			if id == BRUTE:
 				description += " Удар по площади и отталкивание цели."

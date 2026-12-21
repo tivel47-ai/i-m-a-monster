@@ -239,6 +239,10 @@ func tactical_move_speed(fallback: float) -> float:
 	return fallback if _balance_profile.is_empty() else base_tactical_move_speed(fallback) * MISSION_BALANCE.COMBAT_SPEED_FACTOR
 
 
+func walking_move_speed(speed: float) -> float:
+	return speed if _balance_profile.is_empty() else speed * MISSION_BALANCE.WALK_SPEED_FACTOR
+
+
 func running_move_speed(speed: float) -> float:
 	return speed if _balance_profile.is_empty() else speed * MISSION_BALANCE.RUN_SPEED_FACTOR
 
@@ -329,7 +333,7 @@ func apply_civilian_weapon(profile: Dictionary) -> void:
 		defense_ranged_damage = profile.damage
 		defense_ranged_interval = profile.interval
 		if not _balance_profile.is_empty():
-			defense_ranged_interval /= MISSION_BALANCE.ATTACK_FREQUENCY_FACTOR
+			defense_ranged_interval *= MISSION_BALANCE.ATTACK_INTERVAL_FACTOR
 		defense_weapon_range = profile.reach
 		defense_projectile_speed = profile.speed
 		if not encounter_attack_timer.is_stopped():
@@ -1022,9 +1026,9 @@ func _civilian_local_rules(activity: Activity) -> Vector3:
 
 
 func _zone_local_speed() -> float:
-	var speed := minf(maxf(current_zone.local_move_speed, 0.0), maxf(move_speed, 0.0) * 0.9)
+	var speed := minf(maxf(walking_move_speed(current_zone.local_move_speed), 0.0), maxf(move_speed, 0.0) * 0.9)
 	if priest_routine != null and priest_routine.routine_enabled and priest_routine.zone_territory(current_zone) in [0, 1]:
-		speed = minf(speed, maxf(priest_routine.primary_local_speed, 0.0))
+		speed = minf(speed, maxf(walking_move_speed(priest_routine.primary_local_speed), 0.0))
 	return speed
 
 

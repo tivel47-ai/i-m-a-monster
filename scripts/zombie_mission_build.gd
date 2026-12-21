@@ -22,13 +22,13 @@ var queued_abilities: Array[String] = []
 var virus_earned := 0
 var revealed_development := false
 var _character_width: float
-var _unit_balance_v03: bool
+var _use_mission_unit_balance: bool
 var _developer_abilities: Array[String] = []
 
 
-func _init(saved_build: Dictionary, character_width: float, unit_balance_v03 := false) -> void:
+func _init(saved_build: Dictionary, character_width: float, use_mission_unit_balance := false) -> void:
 	_character_width = character_width
-	_unit_balance_v03 = unit_balance_v03
+	_use_mission_unit_balance = use_mission_unit_balance
 	build = {"paid": saved_build.paid.duplicate(true), "slots": saved_build.slots.duplicate()}
 	for id in build.slots:
 		if id.is_empty() or PROGRESSION.level(build, id) == 0:
@@ -92,7 +92,7 @@ func prepare_zombie(zombie: Node, converted: bool, selected_form: Variant = null
 	var form: String = selected_form if selected_form != null else ""
 	if converted and selected_form == null:
 		form = roll_conversion_form()
-	apply_form(zombie, form, _unit_balance_v03)
+	apply_form(zombie, form, _use_mission_unit_balance)
 	var bonuses := passive_bonuses(build, form)
 	zombie.max_health *= 1.0 + bonuses.health
 	zombie.speed_modifiers[PROGRESSION.TENDONS] = bonuses.speed
@@ -110,12 +110,13 @@ static func passive_bonuses(saved_build: Dictionary, form: String) -> Dictionary
 	}
 
 
-static func apply_form(zombie: Node, id: String, unit_balance_v03 := false) -> void:
+static func apply_form(zombie: Node, id: String, use_mission_unit_balance := false) -> void:
 	zombie.zombie_form = id
 	zombie.is_brute = id == PROGRESSION.BRUTE
-	zombie.combat_speed_factor = BALANCE.COMBAT_SPEED_FACTOR if unit_balance_v03 else 1.0
-	zombie.run_speed_factor = BALANCE.RUN_SPEED_FACTOR if unit_balance_v03 else 1.0
-	if unit_balance_v03:
+	# move_speed уже содержит поправку ходьбы. В бою заменяем её нужным коэффициентом.
+	zombie.combat_speed_factor = BALANCE.COMBAT_SPEED_FACTOR / BALANCE.WALK_SPEED_FACTOR if use_mission_unit_balance else 1.0
+	zombie.run_speed_factor = BALANCE.RUN_SPEED_FACTOR / BALANCE.WALK_SPEED_FACTOR if use_mission_unit_balance else 1.0
+	if use_mission_unit_balance:
 		var profile: Dictionary = BALANCE.ZOMBIES[id]
 		zombie.max_health = profile.health
 		zombie.move_speed = profile.speed
