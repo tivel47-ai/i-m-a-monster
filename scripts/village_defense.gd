@@ -26,6 +26,7 @@ var priest_ai: Node
 var last_stand: Node
 var _priests: Array[Node] = []
 var guard_group_combat := false
+var local_combat_assessment := false
 var react_to_monster_hits := false
 var local_escape_routes := false
 var local_shelter_choice := false
@@ -37,6 +38,7 @@ var idle_rng := RandomNumberGenerator.new()
 func initialize(residents: Array[Node], village_alert: Node) -> void:
 	alert = village_alert
 	guard_group_combat = get_parent().get_meta("guard_group_combat", false)
+	local_combat_assessment = guard_group_combat and get_parent().get_meta("local_combat_assessment", false)
 	react_to_monster_hits = get_parent().get_meta("react_to_monster_hits", false)
 	local_escape_routes = get_parent().get_meta("local_escape_routes", false)
 	local_shelter_choice = get_parent().get_meta("local_shelter_choice", false)
@@ -59,6 +61,9 @@ func initialize(residents: Array[Node], village_alert: Node) -> void:
 	for actor in residents:
 		if actor.priest_routine != null:
 			_register_priest(actor)
+
+func uses_local_assessment() -> bool:
+	return local_combat_assessment and (organized == null or not organized.active())
 
 func register_resident(actor: Node) -> void:
 	actor.defense = self

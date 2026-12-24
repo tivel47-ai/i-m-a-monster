@@ -142,6 +142,7 @@ metadata/artisan_sprites = true
 metadata/guard_sprites = true
 metadata/church_character_sprites = true
 metadata/guard_group_combat = true
+metadata/local_combat_assessment = true
 metadata/directional_unit_vision = true
 metadata/local_combat_noise = true
 metadata/react_to_monster_hits = true

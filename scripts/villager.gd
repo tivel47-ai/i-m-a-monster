@@ -1,5 +1,6 @@
 extends CharacterBody2D
 const COMBAT_MOVEMENT = preload("res://scripts/combat_movement.gd")
+const COMBAT_TARGET = preload("res://scripts/local_combat_target.gd")
 const COMBAT_NOISE = preload("res://scripts/combat_noise.gd")
 const ATTACK_CYCLE = preload("res://scripts/attack_cycle.gd")
 const AUDIO = preload("res://scripts/audio/audio_manager.gd")
@@ -364,6 +365,21 @@ func note_barricade_work_visual() -> void:
 
 func civilian_torch_world_point() -> Vector2:
 	return _civilian_visual.torch_world_point() if _civilian_visual != null else global_position
+
+
+func hold_civilian_position(enemy: Node2D) -> bool:
+	if melee_route.target != null:
+		melee_route.cancel()
+	if has_destination or not velocity.is_zero_approx() or current_activity != Activity.NONE:
+		_stop_movement()
+	if has_civilian_ranged_weapon() and try_fire_defense_bolt(enemy):
+		return true
+	var direction := enemy.global_position - global_position
+	if _civilian_visual != null:
+		_civilian_visual._aim(direction)
+	elif unit_vision != null:
+		unit_vision.face_at_rest(direction)
+	return false
 
 
 func try_fire_defense_bolt(enemy: Node2D, low_cover: Array[RID] = []) -> bool:
@@ -775,7 +791,7 @@ func _uses_local_melee_route(enemy: Node2D) -> bool:
 func _advance_melee_route(
 	enemy: Node2D, speed: float, delta: float, home := Vector2.INF, leash := INF
 ) -> bool:
-	melee_route.update(self, enemy, melee_reach(), home, leash)
+	melee_route.update(self, enemy, melee_reach(), home, leash, COMBAT_TARGET.enabled(self))
 	if melee_route.path.is_empty() and not melee_route.pending:
 		return false
 	if has_destination:
@@ -1256,7 +1272,7 @@ func get_recognized_threat() -> Node2D:
 
 func _on_threat_recognized(zombie: Node2D) -> void:
 	if is_available_for_infection():
-		if not has_tactical_controller() and (escort == null or not escort.can_start_local_defense(zombie)):
+		if not has_tactical_controller() and (escort == null or not escort.handles_sighting(zombie)):
 			threat_reaction.recognize_threat(zombie)
 		threat_recognized.emit(zombie)
 
@@ -1672,8 +1688,8 @@ func _end_encounter() -> void:
 		leave_encounter(participant)
 
 
-func _update_melee_cycle() -> void:
-	var opponent := _encounter_attack_target()
+func _update_melee_cycle(after_hit := false) -> void:
+	var opponent := _encounter_attack_target(after_hit)
 	if opponent == null or threat_reaction.is_exposure_frozen():
 		encounter_attack_timer.interrupt()
 		return
@@ -1728,6 +1744,10 @@ func _on_encounter_attack_timer_timeout(participant: Node2D = encounter_attack_t
 		participant.take_damage(attack_damage, self, true)
 	if armed_melee or has_civilian_ranged_weapon():
 		civilian_melee_executed.emit(participant)
+	# Только между ударами. Смерть или уход цели уже могли запустить новый цикл.
+	if (encounter_participants.size() > 1 and encounter_attack_timer.target == participant
+			and COMBAT_TARGET.enabled(self)):
+		_update_melee_cycle(true)
 
 
 func _can_counterattack() -> bool:
@@ -1741,10 +1761,14 @@ func _valid_melee_target(opponent: Node) -> bool:
 	)
 
 
-func _encounter_attack_target() -> Node2D:
+func _encounter_attack_target(after_hit := false) -> Node2D:
 	var locked := encounter_attack_timer.target
-	if _valid_melee_target(locked):
+	var valid := _valid_melee_target(locked)
+	if valid and not after_hit:
 		return locked
+	if after_hit or (encounter_participants.size() > 1 and COMBAT_TARGET.enabled(self)):
+		var available := encounter_participants.filter(_valid_melee_target)
+		return COMBAT_TARGET.choose(self, available, locked if valid else null)
 	for participant in encounter_participants:
 		if _valid_melee_target(participant):
 			return participant

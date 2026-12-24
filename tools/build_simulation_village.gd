@@ -311,6 +311,7 @@ func build() -> void:
 	village.y_sort_enabled = true
 	village.set_meta("local_melee_routing", true)
 	village.set_meta("guard_group_combat", true)
+	village.set_meta("local_combat_assessment", true)
 	village.set_meta("directional_unit_vision", true)
 	village.set_meta("local_combat_noise", true)
 	village.set_meta("react_to_monster_hits", true)

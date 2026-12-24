@@ -1,10 +1,15 @@
 extends Node
 const CROSSBOW_TACTICS = preload("res://scripts/crossbow_tactics.gd")
+const ASSESSMENT = preload("res://scripts/local_combat_assessment.gd")
+const COMBAT_TARGET = preload("res://scripts/local_combat_target.gd")
+const RETREAT = preload("res://scripts/guard_retreat.gd")
 ## Reasonable Defender. All tactical evidence is local; peaceful patrol stays separate.
 enum State { PATROL, ALERT_PATROL, INVESTIGATE, SEARCH, COMBAT, RETREAT, ASSIST, GROUP_PATROL, RAISE_ALARM, CHURCH_INSPECTION }
 const MEMORY = preload("res://scripts/guard_memory.gd")
 const INVESTIGATION = preload("res://scripts/guard_investigation.gd")
 const DANGER_CONFIRM_SECONDS := 0.35
+const HELP_SWITCH_SECONDS := 1.0
+const BOUNDARY_WATCH_SECONDS := 3.0
 const REPORTS_PER_DECISION := 2
 const VISIBILITY_REFRESH_STEPS := 6
 @export var investigation_seconds: float = 90.0
@@ -47,20 +52,25 @@ var outbox: Array[Dictionary] = []
 var pending_reports: Dictionary = {}
 var seen_since: Dictionary = {}
 var visible_enemies: Array[Node2D] = []
+var _close_enemies: Array[Node2D] = []
 var local_allies: Array[Node2D] = []
 var last_seen_id: int = 0
 var last_seen_point: Vector2
 var last_seen_time: float = -1.0
-var pursuit_started: float = 0.0
+var pursuit_started: float = -INF
 var pursuit_contact_seconds: float = 0.0
 var pursuit_origin: Vector2
 var pursuit_target: int = 0
+var next_help_switch := 0.0
 var pursuit_started_outside_territory := false
+var _watch_until := -INF
 var retreat_until: float = 0.0
 var danger_changed_at := -INF
 var danger_sample := false
 var confirmed_danger := false
+var assessment := ASSESSMENT.new()
 var retreat_point: Vector2 = Vector2.INF
+var withdrawal := RETREAT.new()
 var movement_goal: Vector2 = Vector2.INF
 var next_decision: float = 0.0
 var next_recruitment: float = 0.0
@@ -347,6 +357,9 @@ func sense() -> void:
 				if task.incident == other.get_instance_id(): memory.finish(task, "completed", "personally observed death")
 
 func dangerous() -> bool:
+	if actor.defense.uses_local_assessment():
+		assessment.evaluate(actor, visible_enemies, local_allies)
+		return assessment.level == ASSESSMENT.Level.CRITICAL
 	var defenders = known_support()
 	var incoming = 0.0
 	if actor.defense.guard_group_combat:
@@ -379,6 +392,10 @@ func update_confirmed_danger() -> void:
 func danger_response_active() -> bool:
 	return confirmed_danger if actor.defense.guard_group_combat else dangerous()
 
+func avoids_engagement() -> bool:
+	# Спутники читают подтверждённое решение лидера без пересчёта на каждом кадре.
+	return confirmed_danger if actor.defense.uses_local_assessment() else dangerous()
+
 func known_support() -> int:
 	var defenders := 1
 	var incoming := 0.0
@@ -405,7 +422,8 @@ func set_state(value: State) -> void:
 	state = value
 
 func peaceful_duty() -> bool:
-	return state in [State.PATROL, State.ALERT_PATROL] and active.is_empty() and alliance.is_empty() and visible_enemies.is_empty() and actor.defense.alert.level < actor.defense.alert.Level.ALARM
+	return (state in [State.PATROL, State.ALERT_PATROL] and active.is_empty() and alliance.is_empty()
+		and (visible_enemies.is_empty() or _watch_finished()) and actor.defense.alert.level < actor.defense.alert.Level.ALARM)
 
 func suspend() -> void:
 	if not active.is_empty() and memory.tasks.has(active): active.status = "interrupted"
@@ -444,13 +462,29 @@ func move_to(point: Vector2, delta: float, pace := -1.0) -> int:
 	return actor._advance_navigation(point, movement_speed(), delta)
 
 
-func _select_combat_target() -> Node2D:
+func _select_combat_target(decision := true) -> Node2D:
 	var enemy := visible_enemies[0]
 	if not actor.defense.guard_group_combat:
 		return enemy
 	var current := instance_from_id(pursuit_target) as Node2D
 	if is_instance_valid(current) and visible_enemies.has(current) and actor.threat_detection._is_visible_target(current):
+		if decision and visible_enemies.size() > 1 and COMBAT_TARGET.enabled(actor):
+			# Вне дальности выстрела проверяем цели с места с теми же приоритетами.
+			var seek_shot := crossbow != null and not _can_hold_fire(current) and now() >= next_help_switch
+			var preferred := COMBAT_TARGET.choose(actor, visible_enemies, null if seek_shot else current)
+			if seek_shot and not _can_hold_fire(preferred):
+				return current
+			if (preferred != current and (now() >= next_help_switch or preferred.aggro_target == actor)
+					and _can_switch_to(preferred)):
+				# При перехвате сохраняются исходная точка и время текущей погони.
+				pursuit_target = preferred.get_instance_id()
+				next_help_switch = now() + HELP_SWITCH_SECONDS
+				return preferred
 		return current
+	if visible_enemies.size() > 1 and COMBAT_TARGET.enabled(actor):
+		# Между решениями часть списка могла скрыться за препятствием.
+		var candidates := visible_enemies if decision else visible_enemies.filter(actor.threat_detection._is_visible_target)
+		return COMBAT_TARGET.choose(actor, candidates)
 	var closest := _combat_target_score(enemy)
 	for candidate in visible_enemies:
 		var score := _combat_target_score(candidate)
@@ -463,9 +497,20 @@ func _select_combat_target() -> Node2D:
 func _combat_target_score(enemy: Node2D) -> float:
 	var distance: float = actor.global_position.distance_to(enemy.global_position)
 	var support: float = actor.guard_support_priority()
-	if support > 0.0 and local_allies.any(func(ally): return ally.encounter_participants.has(enemy)):
-		return distance - support
+	if support > 0.0:
+		for ally in local_allies:
+			if is_instance_valid(ally) and ally.encounter_participants.has(enemy) and actor.threat_detection.can_see(ally):
+				return distance - support
 	return distance
+
+
+func _pursuit_time_left() -> bool:
+	return pursuit_started == -INF or now() - pursuit_started - pursuit_contact_seconds <= pursuit_seconds
+
+
+func _within_pursuit_area(point: Vector2, inspecting := false) -> bool:
+	return (pursuit_origin.distance_to(point) <= actor.guard_pursuit_limit(pursuit_distance)
+		and (pursuit_started_outside_territory or inspecting or territory_distance(point) <= territory_margin))
 
 
 func _can_pursue(enemy: Node2D) -> bool:
@@ -476,36 +521,68 @@ func _can_pursue(enemy: Node2D) -> bool:
 		and now() - investigation.started <= investigation_seconds
 	)
 	var local_assault: bool = enemy.is_in_group("player_units") and enemy.is_assaulting_building() and actor.global_position.distance_to(point) <= search_radius
-	return (
-		(now() - pursuit_started - pursuit_contact_seconds <= pursuit_seconds or local_inspection or local_assault)
-		and pursuit_origin.distance_to(point) <= actor.guard_pursuit_limit(pursuit_distance)
-		and (pursuit_started_outside_territory or local_inspection or territory_distance(point) <= territory_margin)
-	)
+	return ((_pursuit_time_left() or local_inspection or local_assault)
+		and _within_pursuit_area(point, local_inspection))
+
+
+func _can_switch_to(candidate: Node2D) -> bool:
+	if not _can_hold_fire(candidate) and not _can_pursue(candidate):
+		return false
+	if not actor.defense_ranged_weapon and actor._uses_local_melee_route(candidate):
+		return actor.melee_route.try_target(actor, candidate, actor.melee_reach(),
+			pursuit_origin, actor.guard_pursuit_limit(pursuit_distance))
+	return true
+
+
+func _distribute_melee_target(enemy: Node2D) -> Node2D:
+	if visible_enemies.size() < 2 or now() < next_help_switch:
+		return enemy
+	var other := COMBAT_TARGET.free_opponent(actor, enemy, visible_enemies, local_allies)
+	if (other == null or not _can_pursue(other) or not actor._uses_local_melee_route(other)
+			or not actor.melee_route.try_target(actor, other, actor.melee_reach(),
+				pursuit_origin, actor.guard_pursuit_limit(pursuit_distance), true)):
+		return enemy
+	# Ответный удар по союзнику не должен тут же развернуть второго бойца.
+	pursuit_target = other.get_instance_id()
+	next_help_switch = now() + HELP_SWITCH_SECONDS
+	return other
 
 
 func _try_other_combat_target(enemy: Node2D, delta: float) -> bool:
 	var alternatives := visible_enemies.filter(func(candidate: Node2D) -> bool:
 		return candidate != enemy and actor.threat_detection._is_visible_target(candidate)
 	)
-	alternatives.sort_custom(func(a: Node2D, b: Node2D) -> bool:
-		return _combat_target_score(a) < _combat_target_score(b)
-	)
-	for candidate in alternatives.slice(0, 3):
-		if not _can_hold_fire(candidate) and not _can_pursue(candidate):
+	var local := COMBAT_TARGET.enabled(actor)
+	if not local:
+		alternatives.sort_custom(func(a: Node2D, b: Node2D) -> bool:
+			return _combat_target_score(a) < _combat_target_score(b)
+		)
+	for attempt in mini(3, alternatives.size()):
+		var candidate: Node2D = COMBAT_TARGET.choose(actor, alternatives) if local else alternatives[attempt]
+		if local:
+			alternatives.erase(candidate)
+		if not _can_switch_to(candidate):
 			continue
 		var limit: float = actor.guard_pursuit_limit(pursuit_distance)
-		# Do not switch to a second blocked lane while its initial plan is pending.
-		if not actor.defense_ranged_weapon and actor._uses_local_melee_route(candidate):
-			if not actor.melee_route.try_target(actor, candidate, actor.melee_reach(), pursuit_origin, limit):
-				continue
 		if engage_target(candidate, delta, pursuit_origin, limit):
 			pursuit_target = candidate.get_instance_id()
+			next_help_switch = now() + HELP_SWITCH_SECONDS
 			return true
 	return false
 
 
 func _can_hold_fire(enemy: Node2D) -> bool:
 	return crossbow != null and actor.global_position.distance_to(enemy.global_position) <= actor.defense_weapon_range
+
+
+func _wait_at_firing_position(enemy: Node2D) -> bool:
+	if (crossbow == null or actor.has_destination or not actor.velocity.is_zero_approx()
+			or not COMBAT_TARGET.enabled(actor)):
+		return false
+	# Дальность выстрела остаётся строгой. До следующего решения можно
+	# дождаться возврата цели на границе или проверить других противников.
+	var excess: float = actor.global_position.distance_to(enemy.global_position) - actor.defense_weapon_range
+	return excess > 0.0 and (visible_enemies.size() > 1 or (state == State.COMBAT and excess <= actor.arrival_tolerance))
 
 
 func engage_target(enemy: Node2D, delta: float, origin: Vector2, limit: float) -> bool:
@@ -610,7 +687,7 @@ func raise_alarm_for_confirmed_death(report: Dictionary) -> bool:
 func call_help() -> void:
 	if visible_enemies.is_empty(): return
 	var report = _report(last_seen_id, last_seen_point, visible_enemies.size(), true)
-	report.retreating = dangerous()
+	report.retreating = danger_sample if actor.defense.uses_local_assessment() else dangerous()
 	report.caller_point = actor.global_position
 	# Only materially changed observations go onto the wire.
 	if memory.remember(report, now()): _queue_report(report)
@@ -709,15 +786,50 @@ func choose_task() -> void:
 		if active.kind == State.ASSIST:
 			actor.defense.broadcast(actor, {"ack": true, "incident": active.incident}, communication_radius)
 
+func _lost_contact() -> void:
+	if actor.is_in_collision():
+		return
+	if last_seen_id != 0:
+		# У погибшего зомби уже снят слой коллизий. В выборке sense его может не быть.
+		var last := instance_from_id(last_seen_id) as Node2D
+		if is_instance_valid(last) and not last.is_alive() and actor.threat_detection.can_see(last):
+			for task in memory.tasks.duplicate():
+				if task.incident == last_seen_id and not task.get("inspection", false):
+					memory.finish(task, "completed", "personally observed death")
+			last_seen_id = 0
+		elif pursuit_target != 0 and (not _pursuit_time_left() or not _within_pursuit_area(last_seen_point)):
+			# Поиск не должен продолжать погоню за её пределами.
+			last_seen_id = 0
+		elif investigation.phase == investigation.Phase.NONE:
+			start_search()
+	if pursuit_target == 0 or now() - last_seen_time < commitment_seconds:
+		return
+	if active.get("kind") == State.SEARCH and memory.tasks.has(active):
+		return
+	pursuit_target = 0
+	pursuit_started = -INF
+	pursuit_contact_seconds = 0.0
+	_watch_until = -INF
+
+
 func start_search() -> void:
 	if last_seen_id == 0 or now() - last_seen_time > memory_seconds: return
 	for task in memory.tasks:
 		if task.kind == State.SEARCH: return # one temporary area only
 	var report: Dictionary = memory.incidents.get(last_seen_id, {})
 	if report.is_empty(): return
+	var bounded := COMBAT_TARGET.enabled(actor)
+	if bounded:
+		report = report.duplicate()
+		report.point = last_seen_point
+		report.observed_at = last_seen_time
 	var task = memory.offer(State.SEARCH, report, now())
 	if task.is_empty(): return
 	task.points = actor.defense.sample_points(actor, last_seen_point, search_radius)
+	if bounded and pursuit_target != 0:
+		for i in range(task.points.size() - 1, -1, -1):
+			if not _within_pursuit_area(task.points[i]):
+				task.points.remove_at(i)
 	task.look = 0.0
 	last_seen_id = 0
 
@@ -732,6 +844,9 @@ func territory_distance(point: Vector2) -> float:
 	return distance
 
 func retreat_destination() -> Vector2:
+	if COMBAT_TARGET.enabled(actor):
+		var remaining := maxf(retreat_until - now(), 0.0)
+		return withdrawal.choose(self, minf(retreat_distance, movement_speed() * remaining))
 	var choices = actor.defense.sample_points(actor, actor.global_position, retreat_distance, 8)
 	var allies := available_local_allies()
 	for ally in allies:
@@ -752,6 +867,30 @@ func retreat_destination() -> Vector2:
 			best = point
 			best_value = value
 	return best
+
+func _check_withdrawal() -> void:
+	withdrawal.observe(self)
+	if state != State.RETREAT or not retreat_point.is_finite():
+		return
+	if now() >= retreat_until or actor.global_position.distance_to(retreat_point) <= actor.arrival_tolerance:
+		retreat_point = Vector2.INF
+		return
+	if withdrawal.route_clear(actor, retreat_point):
+		return
+	# Обход перекрыт. Единственная поправка не продлевает отход.
+	halt()
+	retreat_point = Vector2.INF if withdrawal.redirected else retreat_destination()
+	withdrawal.redirected = true
+
+
+func _hold_after_retreat() -> void:
+	set_state(State.RETREAT)
+	halt()
+	if crossbow != null and not actor.is_in_collision():
+		for enemy in visible_enemies:
+			if _can_hold_fire(enemy) and actor.try_fire_defense_bolt(enemy):
+				break
+
 
 func maintain_followers() -> bool:
 	var missing = false
@@ -879,6 +1018,73 @@ func execute_alliance(delta: float) -> bool:
 		elif now() - float(alliance.arrived_at) >= alliance_wait_seconds: end_cooperation("interrupted")
 	return true
 
+func _watch_finished() -> bool:
+	return _watch_until != -INF and now() >= _watch_until
+
+
+func _watch_boundary() -> bool:
+	if _watch_until == -INF:
+		_watch_until = now() + BOUNDARY_WATCH_SECONDS
+		actor.melee_route.cancel()
+		actor._stop_movement()
+		halt()
+		set_state(State.ALERT_PATROL)
+	# Видимая дальняя цель остаётся в оценке угроз. После короткой остановки
+	# она больше не прерывает поручения и патруль на каждом шаге.
+	return not _watch_finished() and not has_confirmed_death_alarm()
+
+
+func _fight_visible(delta: float, decision: bool, local: bool) -> bool:
+	if local and _watch_until != -INF and not decision:
+		return _watch_boundary()
+	while not visible_enemies.is_empty() and not actor.threat_detection._is_visible_target(visible_enemies[0]):
+		visible_enemies.pop_front()
+	if visible_enemies.is_empty():
+		return false
+	var enemy := _select_combat_target(decision)
+	if (pursuit_target == 0 or (not local and pursuit_target != enemy.get_instance_id())
+			or (local and pursuit_started == -INF and _watch_finished())):
+		pursuit_started = -INF if local else now()
+		pursuit_contact_seconds = 0.0
+		pursuit_origin = actor.global_position
+		pursuit_started_outside_territory = (
+			actor.defense.guard_group_combat and territory_distance(pursuit_origin) > territory_margin
+		)
+	pursuit_target = enemy.get_instance_id()
+	var can_switch: bool = decision and actor.defense.guard_group_combat
+	var engaged := false
+	var reachable := _can_switch_to(enemy) if _watch_until != -INF else _can_hold_fire(enemy) or _can_pursue(enemy)
+	if reachable:
+		if can_switch:
+			enemy = _distribute_melee_target(enemy)
+		elif not decision and _wait_at_firing_position(enemy):
+			return true
+		engaged = engage_target(enemy, delta, pursuit_origin, actor.guard_pursuit_limit(pursuit_distance))
+		if not engaged and not local:
+			if can_switch: _try_other_combat_target(enemy, delta)
+			return true
+	if not engaged and can_switch:
+		engaged = _try_other_combat_target(enemy, delta)
+	if not engaged:
+		if local:
+			return _watch_boundary()
+		set_state(State.ALERT_PATROL)
+		actor._stop_movement()
+		halt()
+		return true
+	_watch_until = -INF
+	if local:
+		# Ожидание на границе и стрельба с исходной позиции не расходуют погоню.
+		if pursuit_started == -INF and (actor.has_destination or not actor.velocity.is_zero_approx()):
+			pursuit_started = now()
+		# Сохраняем именно противника, к которому сближаемся, независимо от порядка выборки.
+		var selected := enemy if enemy.get_instance_id() == pursuit_target else instance_from_id(pursuit_target) as Node2D
+		last_seen_id = pursuit_target
+		last_seen_point = selected.global_position
+		last_seen_time = now()
+	return true
+
+
 func update_ai(delta: float) -> bool:
 	if not enabled or not actor.autonomous_movement_enabled: return false
 	if not actor.is_alive() or actor.infection_state == actor.InfectionState.TRANSFORMING: return false
@@ -898,6 +1104,7 @@ func update_ai(delta: float) -> bool:
 	memory.capacity = task_capacity
 	memory.lifetime = memory_seconds
 	var decision = now() >= next_decision
+	var local_combat := COMBAT_TARGET.enabled(actor)
 	if decision:
 		next_decision = now() + _decision_delay()
 		memory.expire(now())
@@ -912,21 +1119,32 @@ func update_ai(delta: float) -> bool:
 		sense()
 		if actor.defense.guard_group_combat:
 			update_confirmed_danger()
+		if local_combat and (withdrawal.spent or confirmed_danger or not withdrawal.dangers.is_empty()):
+			_check_withdrawal()
 		investigation.sense()
 		investigation.start_pending_corpse()
 		if investigation.phase == investigation.Phase.APPROACH: investigation.recruit_locally()
 		_send_reports()
-		if visible_enemies.is_empty() and last_seen_id != 0 and investigation.phase == investigation.Phase.NONE: start_search()
+		if visible_enemies.is_empty():
+			if local_combat:
+				_lost_contact()
+			elif last_seen_id != 0 and investigation.phase == investigation.Phase.NONE:
+				start_search()
 		if not visible_enemies.is_empty() and danger_response_active():
 			var first_escalation: bool = investigation.escalate()
 			call_help()
 			offer_alarm(_report(last_seen_id, last_seen_point, visible_enemies.size()))
 			# Changing the guard's route never cancels the attacker's swing.
-			if now() >= retreat_until and state not in [State.RETREAT, State.RAISE_ALARM] and (investigation.phase != investigation.Phase.ESCALATING or first_escalation):
-				retreat_point = retreat_destination()
+			if (now() >= retreat_until and state not in [State.RETREAT, State.RAISE_ALARM]
+					and (not local_combat or not withdrawal.spent)
+					and (investigation.phase != investigation.Phase.ESCALATING or first_escalation)):
 				retreat_until = now() + commitment_seconds
 				suspend()
 				set_state(State.RETREAT)
+				if local_combat:
+					withdrawal.spent = true
+					withdrawal.redirected = false
+				retreat_point = retreat_destination()
 	# Refresh the whole group across different physics steps. The opponent
 	# actually pursued or engaged still needs current line of sight.
 	if Engine.get_physics_frames() % VISIBILITY_REFRESH_STEPS == visibility_phase:
@@ -935,11 +1153,18 @@ func update_ai(delta: float) -> bool:
 		visible_enemies = visible_enemies.filter(func(enemy):
 			return actor.threat_detection._is_valid_threat(enemy) and (
 				actor.unit_vision == null or actor.unit_vision.contains(enemy.global_position)))
+	_close_enemies.clear()
 	for enemy in visible_enemies:
 		if actor.global_position.distance_to(enemy.global_position) <= actor.melee_reach():
 			# Ranged guards only switch to melee against a monster that can attack back.
 			if not actor.defense_ranged_weapon or actor.threat_detection._is_valid_zombie(enemy):
-				actor.try_melee_contact(enemy)
+				_close_enemies.append(enemy)
+	if _close_enemies.size() > 1 and not actor.is_in_collision() and COMBAT_TARGET.enabled(actor):
+		var first := COMBAT_TARGET.choose(actor, _close_enemies)
+		_close_enemies.erase(first)
+		actor.try_melee_contact(first)
+	for enemy in _close_enemies:
+		actor.try_melee_contact(enemy)
 	if actor.is_in_collision():
 		if crossbow != null:
 			crossbow.note_contact(now())
@@ -950,15 +1175,26 @@ func update_ai(delta: float) -> bool:
 		for enemy in actor.encounter_participants.duplicate():
 			if not actor.threat_detection.has_melee_contact(enemy):
 				actor.leave_encounter(enemy)
-			elif actor.defense.guard_group_combat and enemy.get_instance_id() == pursuit_target:
+			elif not local_combat and actor.defense.guard_group_combat and enemy.get_instance_id() == pursuit_target:
 				# Melee with the pursued enemy pauses the clock without renewing the chase.
 				pursuit_contact_seconds += delta
+		if local_combat and actor.is_in_collision() and pursuit_started != -INF:
+			# Один шаг боя, даже если одновременно окружили несколько противников.
+			pursuit_contact_seconds += delta
 	if state == State.RETREAT and now() < retreat_until:
 		if crossbow != null: crossbow.interrupt()
 		if not retreat_point.is_finite() or move_to(retreat_point, delta) != actor.NavigationResult.MOVING:
-			halt()
+			if local_combat:
+				retreat_point = Vector2.INF
+				_hold_after_retreat()
+			else:
+				halt()
 		return true
+	if local_combat and state == State.RETREAT and retreat_point.is_finite():
+		retreat_point = Vector2.INF
+		halt()
 	if actor.is_in_collision():
+		_watch_until = -INF
 		set_state(State.COMBAT)
 		if crossbow != null:
 			if crossbow_disengage(delta, visible_enemies, local_allies, [&"guard"], can_step_back):
@@ -968,18 +1204,34 @@ func update_ai(delta: float) -> bool:
 		if (crossbow == null and is_instance_valid(opponent) and opponent.get_instance_id() == pursuit_target
 			and opponent.velocity.length_squared() >= 1.0 and actor.threat_detection._is_visible_target(opponent)
 			and _can_pursue(opponent)):
-			actor.COMBAT_MOVEMENT.follow(actor, opponent, actor.melee_reach(), actor.arrival_tolerance,
+			var margin: float = actor.arrival_tolerance
+			# При движении поперёк линии удара достаточно запаса самого места.
+			var direction: Vector2 = actor.global_position.direction_to(opponent.global_position)
+			if COMBAT_TARGET.enabled(actor) and direction.dot(opponent.velocity.normalized()) < 0.5:
+				margin = minf(margin, actor.LOCAL_MELEE_ROUTE.SLOT_MARGIN)
+			actor.COMBAT_MOVEMENT.follow(actor, opponent, actor.melee_reach(), margin,
 				movement_speed() * actor.barricade_speed_factor(), delta)
 		return true
-	if investigation.phase == investigation.Phase.ESCALATING: return investigation.update(delta)
-	# A reachable bell takes precedence over renewed pursuit of a superior enemy.
-	if (
-		not visible_enemies.is_empty() and danger_response_active()
-		and (actor.defense.guard_group_combat or actor.defense.alert.level < actor.defense.alert.Level.ALARM)
-	):
+	if investigation.phase == investigation.Phase.ESCALATING:
+		if local_combat and not withdrawal.allows_bell(actor, actor.defense.alarm_point(actor)):
+			_hold_after_retreat()
+			return true
+		return investigation.update(delta)
+	# При повороте к верёвке противники могут выйти из поля зрения. Завершить
+	# начатое действие можно только на месте, пока не возник ближний контакт.
+	var before_alarm: bool = actor.defense.alert.level < actor.defense.alert.Level.ALARM
+	var pulling: bool = (local_combat and before_alarm and state == State.RAISE_ALARM
+		and active.is_empty() and bell_elapsed > 0.0 and actor.defense.at_bell(actor))
+	if pulling or (not visible_enemies.is_empty() and danger_response_active()
+			and (actor.defense.guard_group_combat or before_alarm)):
 		var alarm_point := Vector2.INF
-		if actor.defense.alert.level < actor.defense.alert.Level.ALARM:
+		if pulling:
+			alarm_point = actor.global_position
+		elif before_alarm:
 			alarm_point = actor.defense.alarm_point(actor)
+		if local_combat and (not alarm_point.is_finite() or not withdrawal.allows_bell(actor, alarm_point)):
+			_hold_after_retreat()
+			return true
 		if alarm_point.is_finite():
 			set_state(State.RAISE_ALARM)
 			if actor.defense.at_bell(actor):
@@ -1007,36 +1259,15 @@ func update_ai(delta: float) -> bool:
 			return true
 	elif crossbow != null and decision:
 		crossbow.end_if_quiet(now(), crossbow.episode_origin)
-	if not visible_enemies.is_empty():
+	if not visible_enemies.is_empty() and _fight_visible(delta, decision, local_combat):
 		if not alliance.is_empty(): alliance.status = "interrupted"
 		suspend()
-		while not visible_enemies.is_empty() and not actor.threat_detection._is_visible_target(visible_enemies[0]):
-			visible_enemies.pop_front()
-		if visible_enemies.is_empty():
-			halt()
-			return true
-		var enemy := _select_combat_target()
-		if pursuit_target != enemy.get_instance_id():
-			pursuit_target = enemy.get_instance_id()
-			pursuit_started = now()
-			pursuit_contact_seconds = 0.0
-			pursuit_origin = actor.global_position
-			# A guard already off patrol territory can fight where it is.
-			# The same time and distance limits still bound the pursuit.
-			pursuit_started_outside_territory = (
-				actor.defense.guard_group_combat and territory_distance(pursuit_origin) > territory_margin
-			)
-		var can_switch_target: bool = decision and actor.defense.guard_group_combat
-		if not _can_hold_fire(enemy) and not _can_pursue(enemy):
-			if can_switch_target and _try_other_combat_target(enemy, delta):
-				return true
-			set_state(State.ALERT_PATROL)
-			actor._stop_movement()
-			halt() # cautious observation at pursuit boundary, not an endless chase
-			return true
-		if not engage_target(enemy, delta, pursuit_origin, actor.guard_pursuit_limit(pursuit_distance)) and can_switch_target:
-			_try_other_combat_target(enemy, delta)
 		return true
+	if local_combat and state == State.COMBAT and visible_enemies.is_empty():
+		actor.melee_route.cancel()
+		halt()
+		if not decision and last_seen_id != 0:
+			return true
 	if investigation.update(delta): return true
 	if decision: choose_task()
 	if not active.is_empty() and not memory.tasks.has(active): active = {}
@@ -1059,6 +1290,8 @@ func update_ai(delta: float) -> bool:
 						if active.progress >= active.points.size(): finish("completed", "accessible search checked; threat unresolved")
 		elif active.kind == State.RAISE_ALARM:
 			if actor.defense.alert.level >= actor.defense.alert.Level.ALARM: finish("canceled", "bell already sounded")
+			elif local_combat and not withdrawal.allows_bell(actor, active.point):
+				halt()
 			elif actor.defense.at_bell(actor):
 				halt()
 				bell_elapsed = actor.defense.advance_bell_pull(actor, delta, bell_elapsed)

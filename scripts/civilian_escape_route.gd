@@ -7,7 +7,7 @@ const MIN_GAIN := 10.0
 const DETOUR_COST := 0.15
 
 
-static func _nearest(point: Vector2, dangers: Array[Vector2]) -> float:
+static func nearest_distance(point: Vector2, dangers: Array[Vector2]) -> float:
 	var nearest := INF
 	for danger in dangers:
 		nearest = minf(nearest, point.distance_squared_to(danger))
@@ -43,7 +43,7 @@ static func choose(actor: Node2D, dangers: Array[Vector2], distance: float, clea
 	if away.is_zero_approx():
 		away = Vector2.RIGHT
 	var nav: RID = actor.navigation_agent.get_navigation_map()
-	var initial := _nearest(start, dangers)
+	var initial := nearest_distance(start, dangers)
 	var best := Vector2.INF
 	var best_score := -INF
 	# Try the shorter fan only if the full length offers no usable exit.
@@ -53,7 +53,7 @@ static func choose(actor: Node2D, dangers: Array[Vector2], distance: float, clea
 			var point := NavigationServer2D.map_get_closest_point(nav, raw)
 			if point.distance_to(raw) > 48.0:
 				continue
-			var nearest := _nearest(point, dangers)
+			var nearest := nearest_distance(point, dangers)
 			var gain := nearest - initial
 			if nearest < clearance or gain < MIN_GAIN:
 				continue

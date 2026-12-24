@@ -58,7 +58,7 @@ func applies(actor: Node2D, enemy: Node2D, melee_distance: float) -> bool:
 
 func update(
 	actor: CharacterBody2D, enemy: Node2D, melee_distance: float,
-	home := Vector2.INF, leash := INF
+	home := Vector2.INF, leash := INF, keep_slot := false
 ) -> bool:
 	var frame := Engine.get_physics_frames()
 	var origin := actor.global_position
@@ -74,7 +74,12 @@ func update(
 	# A moving opponent can outrun a stale waypoint. Follow live until the
 	# approach is obstructed, then keep the bypass until the lane is clear.
 	var center := enemy.global_position
-	if enemy.velocity.length_squared() >= 1.0:
+	# Небольшой сдвиг цели не отменяет последний прямой участок к свободному
+	# месту удара. Резерв и обычная проверка пути ниже продолжают действовать.
+	var moving: bool = enemy.velocity.length_squared() >= 1.0
+	var usable_slot := (moving and keep_slot and not _tracking and path.size() == 1
+		and path[0].distance_to(home) <= leash and _valid_slot(space, path[0], center, melee_distance))
+	if moving and not usable_slot:
 		# Aim a little inside reach to account for the target's next step.
 		var stride: float = enemy.velocity.length() * actor.get_physics_process_delta_time()
 		var point := center.move_toward(origin, maxf(0.0, melee_distance - SLOT_MARGIN - stride))
@@ -123,13 +128,15 @@ func update(
 	return true
 
 
-## Keep a usable approach. Only trade a real detour for a clearly shorter,
-## direct route. A failed probe must not disturb the old target or booking.
-func try_target(actor: CharacterBody2D, enemy: Node2D, reach: float, home := Vector2.INF, leash := INF) -> bool:
-	var compare_paths := last_update == Engine.get_physics_frames() and not path.is_empty()
+## По умолчанию заменяем действующий обход только заметно более коротким путём.
+## При распределении защитник уже сравнил цели и проверяет только прямой подход.
+## Неудачная попытка всегда сохраняет прежний путь и резерв.
+func try_target(actor: CharacterBody2D, enemy: Node2D, reach: float, home := Vector2.INF,
+		leash := INF, direct_only := false) -> bool:
+	var compare_paths := not direct_only and last_update == Engine.get_physics_frames() and not path.is_empty()
 	_configure_query(actor)
 	var allies := _nearby_allies(actor, enemy.global_position, reach)
-	var alternative := _find_path(actor, enemy.global_position, reach, home, leash, allies, compare_paths)
+	var alternative := _find_path(actor, enemy.global_position, reach, home, leash, allies, direct_only or compare_paths)
 	if alternative.is_empty():
 		return false
 	if compare_paths:

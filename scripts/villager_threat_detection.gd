@@ -1,5 +1,7 @@
 extends Node2D
 
+const COMBAT_TARGET = preload("res://scripts/local_combat_target.gd")
+
 signal threat_recognized(zombie: Node2D)
 
 enum Awareness { UNAWARE, RECOGNIZING, AWARE }
@@ -54,6 +56,8 @@ func _physics_process(delta: float) -> void:
 		fortified_elapsed = 0.0
 	if awareness == Awareness.AWARE:
 		if _is_visible_target(recognized_target):
+			if is_instance_valid(pending_target):
+				_update_intercept(delta)
 			_record_alarm_sighting()
 			return
 		reset_awareness()
@@ -63,8 +67,7 @@ func _physics_process(delta: float) -> void:
 		pending_target = _nearest_visible_threat(fortified)
 		if pending_target == null:
 			return
-		var minimum := maxf(recognition_delay_min, 0.0)
-		recognition_required = recognition_random.randf_range(minimum, maxf(recognition_delay_max, minimum))
+		recognition_required = _recognition_delay()
 		awareness = Awareness.RECOGNIZING
 		queue_redraw()
 		# Start timing at this observation, without crediting the preceding frame.
@@ -80,6 +83,40 @@ func _physics_process(delta: float) -> void:
 		queue_redraw()
 		threat_recognized.emit(recognized_target)
 		_record_alarm_sighting()
+
+
+func _recognition_delay() -> float:
+	var minimum := maxf(recognition_delay_min, 0.0)
+	return recognition_random.randf_range(minimum, maxf(recognition_delay_max, minimum))
+
+
+func consider_intercept(enemy: Node2D) -> void:
+	# Пока житель распознаёт нового нападающего, он продолжает текущий бой.
+	if awareness != Awareness.AWARE or pending_target == enemy:
+		return
+	# Неспешный выбор свободной цели не задерживает распознавание нападения.
+	if is_instance_valid(pending_target) and (COMBAT_TARGET.priority(villager, pending_target) != COMBAT_TARGET.Priority.ORDINARY
+			or COMBAT_TARGET.priority(villager, enemy) == COMBAT_TARGET.Priority.ORDINARY):
+		return
+	pending_target = enemy
+	recognition_required = _recognition_delay()
+	recognition_elapsed = 0.0
+
+
+func _update_intercept(delta: float) -> void:
+	if not COMBAT_TARGET.enabled(villager) or not _is_visible_target(pending_target):
+		pending_target = null
+		return
+	recognition_elapsed += delta
+	if recognition_elapsed < recognition_required:
+		return
+	var candidate := pending_target
+	pending_target = null
+	if (COMBAT_TARGET.priority(villager, candidate) > COMBAT_TARGET.priority(villager, recognized_target)
+			or villager.escort.confirm_free_opponent(recognized_target, candidate)):
+		recognized_target = candidate
+		# Это продолжение боя. Повторный запуск испуга или доклада не нужен.
+		villager.threat_recognized.emit(candidate)
 
 
 func _record_alarm_sighting() -> void:
@@ -162,6 +199,8 @@ func _nearest_visible_threat(formation: Node = null) -> Node2D:
 	var nearest: Node2D
 	var nearest_distance := INF
 	var candidates: Array[Node2D] = formation.exterior_monsters() + known_exposed_threats() if is_instance_valid(formation) else nearby_threats()
+	if candidates.size() > 1 and villager.guard_ai == null and COMBAT_TARGET.enabled(villager):
+		return COMBAT_TARGET.choose(villager, candidates.filter(_is_visible_target))
 	for candidate in candidates:
 		if candidate is Node2D and _is_visible_target(candidate):
 			var distance := global_position.distance_squared_to(candidate.global_position)
