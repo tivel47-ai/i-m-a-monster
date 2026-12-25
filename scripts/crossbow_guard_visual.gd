@@ -221,14 +221,19 @@ func _show_reload() -> bool:
 func _show_turn(delta: float) -> bool:
 	if _actor.unit_vision == null:
 		return false
-	var desired := _direction_for(_actor.unit_vision.facing_angle())
+	var look: Vector2 = _actor.guard_look_direction()
+	var desired := _direction_for(look.angle() if not look.is_zero_approx() else _actor.unit_vision.facing_angle())
 	if desired == _direction:
+		if not look.is_zero_approx():
+			_actor.unit_vision.face_at_rest(look)
 		_turn_time = 0.0
 		return false
 	_turn_time += delta
 	if _turn_time >= HUMAN_VISUAL.TURN_STEP_TIME:
 		var difference := posmod(desired - _direction + 8, 16) - 8
 		_direction = posmod(_direction + signi(difference), 16)
+		if not look.is_zero_approx():
+			_actor.unit_vision.face_at_rest(Vector2.from_angle(PI / 2.0 - _direction * TURN_STEP))
 		_turn_time -= HUMAN_VISUAL.TURN_STEP_TIME
 	_show_frame(_direction % 8, _direction >> 3)
 	return true

@@ -2,6 +2,7 @@ extends Sprite2D
 
 signal death_finished
 
+const ATTACK_CYCLE = preload("res://scripts/attack_cycle.gd")
 const CARRIER_VIEWS := [
 	preload("res://assets/sprites/characters/carrier/south.png"),
 	preload("res://assets/sprites/characters/carrier/north.png"),
@@ -48,7 +49,7 @@ const CLIPS := {
 
 var is_runner := false
 var _actor: Node2D
-var _timer: Timer
+var _timer: ATTACK_CYCLE
 var _turn_atlas: Texture2D
 var _idle_material: ShaderMaterial
 var _direction := 2
@@ -112,7 +113,8 @@ func _physics_process(delta: float) -> void:
 	var speed := distance / delta
 	var was_moving := _locomotion != Clip.FREE
 	var moving := speed >= (STOP_MOVING_SPEED if was_moving else START_MOVING_SPEED)
-	var run_speed := 84.0 if _locomotion == Clip.RUN else 96.0
+	# Порог зависит от бега формы, включая отход без выбранной цели.
+	var run_speed: float = _actor.move_speed * _actor.run_speed_factor * (0.90 if _locomotion == Clip.RUN else 0.98)
 	var rushing := moving and (is_instance_valid(opponent) or (is_runner and speed >= run_speed))
 	var movement_clip := (Clip.RUN if rushing else Clip.WALK) if moving else Clip.FREE
 	if moving:
@@ -198,6 +200,8 @@ func _attack_count() -> int:
 func _windup_progress(opponent: Variant) -> float:
 	if not is_instance_valid(opponent) or _timer.is_stopped():
 		return -1.0
+	if _timer.windup > 0.0:
+		return _timer.windup_progress()
 	var windup_time := 0.45 if is_runner else 0.51
 	return 1.0 - _timer.time_left / minf(windup_time, _timer.wait_time * 0.48)
 

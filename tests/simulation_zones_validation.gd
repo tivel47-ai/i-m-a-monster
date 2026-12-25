@@ -51,8 +51,8 @@ func check_assignments_and_destinations() -> void:
 		var actor = map.villagers[index]
 		var role: String = actor.get_meta("village_role")
 		var activities := [false,false,false,false]
-		var peaceful_speeds := {"peasant": 24, "artisan": 25, "guard": 35, "priest": 22, "priest_guard": 30}
-		var correct: bool = actor.home_duration == Vector2(12,24) and actor.work_duration == Vector2(18,36) and actor.move_speed == peaceful_speeds[role]
+		var peaceful_speeds := {"peasant": 21.6, "artisan": 22.5, "guard": 31.5, "priest": 19.8, "priest_guard": 27}
+		var correct: bool = actor.home_duration == Vector2(12,24) and actor.work_duration == Vector2(18,36) and is_equal_approx(actor.move_speed, peaceful_speeds[role])
 		correct = correct and not actor.marker_activity_fallback_enabled and actor.private_shelter_marker() is Marker2D
 		if role == "artisan":
 			var shelter_path: NodePath = actor.home_point_path if actor.get_meta("work_site") == "Carpenter" else actor.work_point_path

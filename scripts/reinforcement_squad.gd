@@ -50,6 +50,8 @@ func _ready() -> void:
 
 func initialize(owner: Node) -> void:
 	last_stand = owner
+	if last_stand.mission.use_mission_unit_balance:
+		march_speed *= BALANCE.WALK_SPEED_FACTOR
 	rng.randomize()
 
 
@@ -333,9 +335,10 @@ func update_soldier(guard: Node, delta: float) -> bool:
 	if actor.is_in_collision():
 		if crossbow != null:
 			crossbow.note_contact(guard.now())
-			crossbow.interrupt()
-		guard.halt()
-		return true
+			if mode != Mode.COMBAT: crossbow.interrupt()
+		if crossbow == null or mode != Mode.COMBAT:
+			guard.halt()
+			return true
 	var ready_target: bool = is_instance_valid(target) and target.is_alive()
 	if mode == Mode.COMBAT and (crossbow != null or ready_target):
 		var limit: float = actor.guard_pursuit_limit(pursuit_limit)
@@ -353,6 +356,9 @@ func update_soldier(guard: Node, delta: float) -> bool:
 				return is_instance_valid(ally) and ally.reinforcement_squad == self and not isolated.has(ally)
 			)
 			if guard.crossbow_disengage(delta, local, companions, [&"squad", get_instance_id()], within_encounter):
+				return true
+			if actor.is_in_collision():
+				guard.halt()
 				return true
 			if current_target == null:
 				for enemy in local:

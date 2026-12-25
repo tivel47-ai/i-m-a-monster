@@ -130,7 +130,11 @@ func run() -> void:
 func _finish_conversion_clip(resident: Node) -> void:
 	var clip := resident.get_node_or_null("ResidentConversionVisual")
 	if clip != null:
-		clip._physics_process(clip.DURATION)
+		# У Громилы переменная длительность кадров. Дожидаемся конца клипа обеих форм.
+		for tick in 240:
+			clip._physics_process(1.0 / 60.0)
+			if not clip.is_physics_processing():
+				break
 
 
 func _first_run() -> void:
@@ -387,6 +391,7 @@ func _exercise_mission_build() -> void:
 	seed(form_seed)
 	direct.take_damage(1000.0)
 	mission._on_resident_converted(direct)
+	_finish_conversion_clip(direct)
 	var born := get_nodes_in_group("player_units").filter(func(unit): return unit not in existing)
 	check(born.size() == 1 and born[0].is_brute, "Direct infection rolls Brute once in the real conversion callback")
 	var brute: Node2D = born[0]
@@ -397,11 +402,12 @@ func _exercise_mission_build() -> void:
 	existing = get_nodes_in_group("player_units")
 	seed(form_seed)
 	combat._on_transformation_timer_timeout()
+	_finish_conversion_clip(combat)
 	born = get_nodes_in_group("player_units").filter(func(unit): return unit not in existing)
 	check(born.size() == 1 and born[0].is_brute, "The same conversion roll gives the same form for combat infection")
 	check(is_instance_valid(brute) and brute.is_brute and is_equal_approx(brute.current_health, 396.0)
-		and is_equal_approx(brute.move_speed, 38.0) and brute.attack_damage == 42.0
-		and is_equal_approx(brute.attack_interval, 2.4 / 0.9) and brute.infection_chance == 0.02
+		and is_equal_approx(brute.move_speed, 34.2) and brute.attack_damage == 42.0
+		and is_equal_approx(brute.attack_interval, 2.4 * 1.15 / 0.9) and brute.infection_chance == 0.02
 		and is_equal_approx(ordinary.current_health, 198.0), "Converted Brute and ordinary zombie get form-specific stats and additive Flesh II")
 	check(runtime.available_uses == 3 and runtime.hunger_slot == 2
 		and is_equal_approx(runtime.hunger_radius, 3.6 * 7.8), "Mission reads the committed slot, rank and world-space radius")
@@ -490,10 +496,10 @@ func _exercise_mission_build() -> void:
 	check(paused and runtime.queued_points.size() == 2, "Leaving the Esc menu preserves the tactical pause")
 	_key(KEY_SPACE)
 	check(not paused and runtime.targeting and runtime.available_uses == 1 and runtime.queued_points.is_empty()
-		and is_equal_approx(ordinary.movement_speed(), 74.82) and is_equal_approx(brute.movement_speed(), 49.02),
+		and is_equal_approx(ordinary.movement_speed(), 67.338) and is_equal_approx(brute.movement_speed(), 44.118),
 		"Resume executes both reservations without another debit and keeps unfinished targeting")
 	ordinary.speed_modifiers["test_slow"] = -0.20
-	check(is_equal_approx(ordinary.movement_speed(), 63.22), "Independent speed modifiers add")
+	check(is_equal_approx(ordinary.movement_speed(), 56.898), "Independent speed modifiers add")
 	var late := _spawn_zombie(Vector2(230, 900))
 	check(late.hunger_timer == null, "Late arrival gains no aura")
 	ordinary.global_position = Vector2(255, 900)
@@ -512,7 +518,7 @@ func _exercise_mission_build() -> void:
 	mission.toggle_tactical_pause()
 	_click_world(ordinary.global_position)
 	check(runtime.available_uses == 0 and not runtime.targeting and is_equal_approx(ordinary.hunger_timer.time_left, 12.0)
-		and is_equal_approx(ordinary.movement_speed(), 63.22), "Running cast refreshes duration without stacking and spends final use")
+		and is_equal_approx(ordinary.movement_speed(), 56.898), "Running cast refreshes duration without stacking and spends final use")
 	check(hunger_button.disabled and hunger_button.icon != null and hud.hunger_slot_uses.text == "0",
 		"The icon stays visible and the slot becomes inactive after the last use")
 	await _check_brute_hit(brute)

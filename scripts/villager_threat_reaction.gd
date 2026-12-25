@@ -1,6 +1,10 @@
 extends Node2D
 
 const AUDIO = preload("res://scripts/audio/audio_manager.gd")
+const ESCAPE_ROUTE = preload("res://scripts/civilian_escape_route.gd")
+const SHELTER = preload("res://scripts/civilian_shelter.gd")
+const HIT_RESPONSE_SECONDS := 0.15
+const LOOK_BACK_WINDOW := 0.75
 
 signal warning_attempted(threat_position: Vector2)
 
@@ -40,6 +44,10 @@ var _attacker_id := 0
 var exposure_retreat := false
 var threat_position: Vector2
 var route_threat_position: Vector2
+var _route_threat_id := 0
+var _path_check_remaining := 0.0
+var look_back_direction := Vector2.ZERO
+var _looked_back := false
 var threat_id: int = 0
 var episode_targets: Dictionary = {}
 var handled_targets: Dictionary = {}
@@ -62,6 +70,7 @@ var shelter_after_sighting: bool = false
 var sheltered_at_home: bool = false
 var home_destination: Vector2 = Vector2.INF
 var home_retry_remaining: float = 0.0
+var _shelter: SHELTER
 var reaction_random := RandomNumberGenerator.new()
 
 @onready var _audio := AUDIO.service() as AUDIO
@@ -82,14 +91,26 @@ func recognize_threat(target: Node2D) -> void:
 		return
 	if not sensor._is_visible_target(target):
 		return
-	if report_based:
+	if (reaction_state == Reaction.SEEKING_SHELTER and not calm_home and _recent_pursuer(target)
+			and not is_instance_valid(villager.building_task)):
+		# The same chase briefly came back into view. Keep the decision to seek shelter.
+		_begin_threat_episode(target)
+		after_flight = Reaction.SEEKING_SHELTER
+		if has_route and not _immediate_danger([target]) and _shelter.safe(
+				villager, home_destination, [target.global_position], threat_clearance):
+			calm_home = true
+			return
+		_enter_reaction(Reaction.FLEEING)
+		return
+	if report_based or (_shelter != null and not episode_active):
 		cancel_response()
 	seeking_home = true
 	shelter_after_sighting = true
 	sheltered_at_home = false
 	if episode_active:
 		episode_targets[target.get_instance_id()] = true
-		_consider_target(target)
+		if not _reacting_to_hit():
+			_consider_target(target)
 		return
 	# A returning monster is immediate danger even during the old recovery pause.
 	if handled_targets.has(target.get_instance_id()):
@@ -125,7 +146,7 @@ func is_exposure_frozen() -> bool:
 
 
 func update_exposure_freeze(delta: float) -> void:
-	if not _freeze_finished(delta):
+	if not _action_finished(delta):
 		return
 	if is_instance_valid(villager.interior_building):
 		if has_attacker():
@@ -139,9 +160,72 @@ func update_exposure_freeze(delta: float) -> void:
 		_enter_reaction(Reaction.FLEEING)
 
 
+func is_escaping() -> bool:
+	var escaping := (episode_active and reaction_state == Reaction.FLEEING) or (
+		has_route and reaction_state == Reaction.SEEKING_SHELTER)
+	return escaping and reactions_enabled and not _guard_controls_reaction() and not is_instance_valid(villager.interior_building)
+
+
+func on_monster_hit(attacker: Node2D) -> void:
+	if (not reactions_enabled or not villager.autonomous_movement_enabled or exposure_retreat
+			or not (villager.is_available_for_infection() or villager.infection_state == villager.InfectionState.IN_COLLISION)
+			or is_instance_valid(villager.interior_building) or is_instance_valid(villager.building_task)
+			or not sensor._is_valid_zombie(attacker)):
+		return
+	var escort = villager.escort
+	if (villager.has_tactical_controller() or escort == null or escort.armed
+			or is_instance_valid(escort.leader)):
+		# A splash victim has no melee opponent to face. Keep normal combat decisions.
+		if not villager.is_in_collision():
+			villager.local_warning.notice_hit(attacker.global_position)
+		return
+	escort.cancel_rare_bell()
+	if villager.local_warning.attention_point.is_finite():
+		villager.local_warning.cancel_look()
+	continue_escape(attacker, HIT_RESPONSE_SECONDS)
+
+
+func continue_escape(attacker: Node2D, delay := 0.0) -> void:
+	# A real contact supersedes a second-hand shelter report or a calm walk home.
+	if not episode_active or reaction_state != Reaction.FLEEING:
+		var exposed := exposure_retreat
+		var returning := _recent_pursuer(attacker)
+		cancel_response()
+		_begin_threat_episode(attacker)
+		if returning:
+			after_flight = Reaction.SEEKING_SHELTER
+		exposure_retreat = exposed
+		seeking_home = true
+		shelter_after_sighting = true
+		if delay > 0.0:
+			# Let a near-complete counterstrike land without waiting for a new swing.
+			reaction_state = Reaction.FLEEING
+			action_remaining = delay
+		else:
+			_enter_reaction(Reaction.FLEEING)
+	elif villager.defense != null and villager.defense.react_to_monster_hits and not exposure_retreat:
+		# Recontact is evidence of danger, not an order to turn around.
+		safe_elapsed = 0.0
+		if _stable_flight():
+			_remember_pursuer(attacker)
+		if not look_back_direction.is_zero_approx():
+			look_back_direction = Vector2.ZERO
+			threat_position = attacker.global_position
+			threat_target = attacker
+			threat_id = attacker.get_instance_id()
+			refresh_remaining = 0.0
+	else:
+		threat_target = attacker
+		threat_id = attacker.get_instance_id()
+		episode_targets[threat_id] = true
+		threat_position = attacker.global_position
+		safe_elapsed = 0.0
+		refresh_remaining = 0.0
+
+
 func flee_attacker(attacker: Node2D) -> void:
 	if not reactions_enabled or not villager.autonomous_movement_enabled or not attacker.is_alive(): return
-	if not villager.is_available_for_infection(): return
+	if not villager.is_available_for_infection() and villager.infection_state != villager.InfectionState.IN_COLLISION: return
 	var inside := is_instance_valid(villager.interior_building)
 	if not exposure_retreat or not episode_active:
 		cancel_response()
@@ -170,6 +254,8 @@ func flee_attacker(attacker: Node2D) -> void:
 
 func _begin_threat_episode(target: Node2D) -> void:
 	villager._stop_movement()
+	if _stable_flight():
+		_remember_pursuer(target)
 	threat_target = target
 	threat_position = target.global_position
 	threat_id = target.get_instance_id()
@@ -188,8 +274,9 @@ func _try_calm_home() -> bool:
 	var chance: float = villager.defense.calming(villager)
 	if chance <= 0.0: return false
 	if _immediate_danger(_visible_threats()): return false
-	var home = villager.private_shelter_marker()
-	if not home is Node2D or _safe_route_length(home.global_position, true, true) == INF: return false
+	if not _local_shelter_choice():
+		var home = villager.private_shelter_marker()
+		if not home is Node2D or _safe_route_length(home.global_position, true, true) == INF: return false
 	if reaction_random.randf() >= chance: return false
 	_update_home(0.0)
 	calm_home = home_destination.is_finite()
@@ -283,12 +370,21 @@ func _guard_controls_reaction() -> bool:
 	return villager.has_tactical_controller() and not exposure_retreat
 
 
+func _reacting_to_hit() -> bool:
+	return reaction_state == Reaction.FLEEING and action_remaining > 0.0
+
+
 func update_response(delta: float) -> bool:
 	if _guard_controls_reaction(): return false
 	if not reactions_enabled:
 		cancel_response()
 		return false
 	cooldown_remaining = maxf(0, cooldown_remaining - delta)
+	if _reacting_to_hit():
+		if _action_finished(delta):
+			# Start from the impact snapshot. Normal route safety still checks all local dangers.
+			_enter_reaction(Reaction.FLEEING)
+		return true
 	if reaction_state == Reaction.REPORTING:
 		# The reporter owns this route and can request a new escape if it becomes unsafe.
 		_stop_velocity()
@@ -299,10 +395,17 @@ func update_response(delta: float) -> bool:
 			return _update_home(delta)
 		finish_heard_report()
 	var visible := _visible_threats()
-	if visible.is_empty():
-		safe_elapsed += delta
+	var stabilize := episode_active and _stable_flight()
+	if stabilize and not visible.is_empty():
+		# Record a location without retargeting the flight between route checks.
+		var current := is_instance_valid(threat_target) and visible.has(threat_target)
+		_remember_pursuer(threat_target if current else visible[0])
+		if safe_elapsed > 0.0 and reaction_state == Reaction.FLEEING and not has_route:
+			refresh_remaining = 0.0
+	if not visible.is_empty() or (stabilize and reaction_state == Reaction.FROZEN):
+		safe_elapsed = 0.0
 	else:
-		safe_elapsed = 0
+		safe_elapsed += delta
 	if safe_elapsed >= maxf(safety_timeout, 0.1):
 		handled_targets.clear()
 	if not episode_active:
@@ -321,8 +424,16 @@ func update_response(delta: float) -> bool:
 			return _update_home(delta) if seeking_home else false
 	episode_elapsed += delta
 	if safe_elapsed >= maxf(safety_timeout, 0.1):
+		if stabilize and calm_home and has_route and after_flight == Reaction.SEEKING_SHELTER:
+			cooldown_remaining = maxf(response_cooldown, 0.0)
+			_clear_episode()
+			return _update_home(delta)
 		_finish_episode()
 		return true
+	if not look_back_direction.is_zero_approx():
+		if visible.is_empty():
+			return true
+		look_back_direction = Vector2.ZERO
 	if calm_home:
 		if not _immediate_danger(visible):
 			_update_home(delta)
@@ -340,7 +451,9 @@ func update_response(delta: float) -> bool:
 	if not sensor._is_valid_threat(threat_target) and not _is_valid_attacker(threat_target):
 		threat_target = null
 	refresh_remaining = maxf(0, refresh_remaining - delta)
-	if refresh_remaining == 0:
+	if _local_flight():
+		_check_escape(delta, visible)
+	elif refresh_remaining == 0:
 		if not report_based:
 			_consider_visible(visible)
 		if reaction_state in [Reaction.FLEEING, Reaction.SEEKING_SHELTER]:
@@ -350,7 +463,7 @@ func update_response(delta: float) -> bool:
 				_plan_route()
 		refresh_remaining = maxf(reassess_interval, 0.1)
 	if reaction_state == Reaction.FROZEN:
-		if _freeze_finished(delta):
+		if _action_finished(delta):
 			_enter_reaction(Reaction.FLEEING)
 	elif has_route:
 		var result: int = villager._advance_navigation(route_destination, fleeing_speed, delta)
@@ -361,23 +474,33 @@ func update_response(delta: float) -> bool:
 				_try_enter_shelter(route_destination)
 			elif result == villager.NavigationResult.FAILED:
 				_enter_reaction(Reaction.FLEEING)
+			elif stabilize and reaction_state == Reaction.FLEEING and visible.is_empty():
+				_finish_quiet_leg()
 			elif reaction_state == Reaction.FLEEING and not visible.is_empty():
 				# Continue past this waypoint without waiting for the refresh interval.
 				route_attempts = 0
-				_plan_route()
+				if _local_flight():
+					_consider_visible(visible)
+					_plan_route(_escape_dangers(visible))
+				else:
+					_plan_route()
 	queue_redraw()
 	return true
 
 
-func _freeze_finished(delta: float) -> bool:
+func _action_finished(delta: float) -> bool:
 	action_remaining = maxf(0, action_remaining - delta)
 	return action_remaining == 0.0
 
 
 func _visible_threats() -> Array[Node2D]:
 	var result: Array[Node2D] = []
+	# Physical contact is immediate local evidence even when running away.
+	for opponent in villager.encounter_participants:
+		if is_instance_valid(opponent) and opponent.is_alive():
+			result.append(opponent)
 	for candidate in sensor.nearby_threats():
-		if candidate is Node2D and sensor._is_visible_target(candidate):
+		if candidate is Node2D and not result.has(candidate) and sensor._is_visible_target(candidate):
 			result.append(candidate)
 	if has_attacker():
 		var attacker := instance_from_id(_attacker_id) as Node2D
@@ -386,14 +509,26 @@ func _visible_threats() -> Array[Node2D]:
 	return result
 
 
-func _is_valid_attacker(target: Node2D) -> bool:
+func _is_valid_attacker(target: Variant) -> bool:
 	return _attacker_id != 0 and is_instance_valid(target) and target.get_instance_id() == _attacker_id and target.is_alive()
 
 
-func _sees_response_threat(target: Node2D) -> bool:
+func _sees_response_threat(target: Variant) -> bool:
 	return sensor._is_visible_target(target) or (_is_valid_attacker(target) and sensor.can_see(target))
 
 func _consider_visible(visible: Array[Node2D]) -> void:
+	if _local_flight():
+		if visible.is_empty():
+			return
+		# Compare the nearest with the current threat once, independent of query order.
+		var nearest := visible[0]
+		for enemy in visible:
+			if villager.global_position.distance_squared_to(enemy.global_position) < villager.global_position.distance_squared_to(nearest.global_position):
+				nearest = enemy
+		_consider_target(nearest)
+		if is_instance_valid(threat_target) and visible.has(threat_target):
+			threat_position = threat_target.global_position
+		return
 	for candidate in visible:
 		_consider_target(candidate)
 	if _sees_response_threat(threat_target):
@@ -412,7 +547,11 @@ func _consider_target(candidate: Node2D) -> void:
 func _enter_reaction(state: Reaction) -> void:
 	# Legacy W requests no longer create a stationary action.
 	if state == Reaction.WARNING: state = Reaction.FLEEING
+	if state == Reaction.FLEEING and _shelter != null and _shelter.marker != null and _stable_flight():
+		# A nearby attacker does not by itself make the distant entrance unsafe.
+		_drop_shelter(0.0)
 	reaction_state = state
+	action_remaining = 0.0
 	has_route = false
 	_stop_velocity()
 	refresh_remaining = maxf(reassess_interval, 0.1)
@@ -425,11 +564,90 @@ func _enter_reaction(state: Reaction) -> void:
 	queue_redraw()
 
 
-func _plan_route() -> void:
+func _local_flight() -> bool:
+	return reaction_state == Reaction.FLEEING and villager.defense != null and villager.defense.local_escape_routes
+
+
+func _stable_flight() -> bool:
+	return villager.defense != null and villager.defense.stable_civilian_flight and _local_shelter_choice() \
+			and not is_instance_valid(villager.escort.leader)
+
+
+func _recent_pursuer(enemy: Node2D) -> bool:
+	return _shelter != null and cooldown_remaining > 0.0 and _stable_flight() \
+			and _shelter.last_threat_id == enemy.get_instance_id() and villager.defense.elapsed < _shelter.danger_until
+
+
+func _finish_quiet_leg() -> void:
+	# Never stop mid-route. Use only the end of the existing quiet interval.
+	var remaining := maxf(safety_timeout, 0.1) - safe_elapsed
+	var last := _shelter.last_danger if _shelter != null else threat_position
+	if remaining > LOOK_BACK_WINDOW or villager.global_position.distance_to(last) < threat_clearance:
+		_plan_route([last])
+		return
+	if _looked_back or remaining < 0.15 or villager.unit_vision == null:
+		refresh_remaining = remaining
+		return
+	_looked_back = true
+	look_back_direction = villager.global_position.direction_to(last)
+	if villager._body_sprite == null:
+		villager.unit_vision.face_at_rest(look_back_direction)
+
+
+func _escape_dangers(visible: Array[Node2D]) -> Array[Vector2]:
+	var dangers: Array[Vector2] = [threat_position]
+	# When a new monster cuts us off, don't turn straight back into the previous one.
+	var remember_previous := _route_threat_id != 0 and _route_threat_id != threat_id
+	for enemy in visible:
+		if enemy.get_instance_id() == _route_threat_id:
+			remember_previous = false
+			route_threat_position = enemy.global_position
+		if enemy.global_position != threat_position:
+			dangers.append(enemy.global_position)
+	if remember_previous:
+		dangers.append(route_threat_position)
+	return dangers
+
+
+func _check_escape(delta: float, visible: Array[Node2D]) -> void:
+	_path_check_remaining = maxf(0.0, _path_check_remaining - delta)
+	var full_check := refresh_remaining <= 0.0
+	if not full_check and (_path_check_remaining > 0.0 or not has_route or visible.is_empty()):
+		return
+	_path_check_remaining = ESCAPE_ROUTE.CHECK_INTERVAL
+	if full_check:
+		refresh_remaining = maxf(reassess_interval, 0.1)
+		_consider_visible(visible)
+	if has_route:
+		if visible.is_empty():
+			return
+		var agent: NavigationAgent2D = villager.navigation_agent
+		var distance := INF if full_check else fleeing_speed * reassess_interval
+		if ESCAPE_ROUTE.clear_path(villager.global_position, agent.get_current_navigation_path(),
+				agent.get_current_navigation_path_index(), _escape_dangers(visible), threat_clearance, distance):
+			return
+		if not full_check:
+			_consider_visible(visible)
+	_plan_route(_escape_dangers(visible))
+
+
+func _plan_route(dangers: Array[Vector2] = []) -> void:
 	if route_attempts >= maxi(max_route_attempts, 1):
 		# Each call has a finite candidate set; renew the batch instead of stalling.
 		route_attempts = 0
 	route_attempts += 1
+	if _local_flight():
+		if dangers.is_empty():
+			dangers = _escape_dangers(_visible_threats())
+		var goal := ESCAPE_ROUTE.choose(villager, dangers, maxf(escape_distance, 40.0), threat_clearance)
+		_path_check_remaining = ESCAPE_ROUTE.CHECK_INTERVAL
+		refresh_remaining = maxf(reassess_interval, 0.1)
+		if goal.is_finite():
+			_set_route(goal)
+		else:
+			has_route = false
+			_stop_velocity()
+		return
 	var choices: Array[Vector2] = []
 	var own_home := Vector2.INF
 	if reaction_state == Reaction.SEEKING_SHELTER:
@@ -475,8 +693,13 @@ func _plan_route() -> void:
 		if reaction_state == Reaction.SEEKING_SHELTER:
 			_enter_reaction(Reaction.FLEEING)
 		return
-	route_destination = best[0]
+	_set_route(best[0])
+
+
+func _set_route(goal: Vector2) -> void:
+	route_destination = goal
 	route_threat_position = threat_position
+	_route_threat_id = threat_id
 	villager.navigation_agent.target_position = route_destination
 	villager.progress_position = villager.global_position
 	villager.stalled_seconds = 0
@@ -517,6 +740,14 @@ func _stop_velocity() -> void:
 	villager.navigation_agent.velocity = Vector2.ZERO
 
 
+func _remember_pursuer(enemy: Node2D) -> void:
+	if _shelter == null:
+		_shelter = SHELTER.new()
+	_shelter.last_threat_id = enemy.get_instance_id()
+	_shelter.last_danger = enemy.global_position
+	_shelter.danger_until = villager.defense.elapsed + villager.local_warning.report_duration
+
+
 func _finish_episode() -> void:
 	if villager.escort != null:
 		villager.escort.bell_targets.clear()
@@ -532,6 +763,8 @@ func _finish_episode() -> void:
 			warn_guard = after_flight == Reaction.REPORTING or reaction_random.randf() * (weight + maxf(shelter_weight, 0)) < weight
 	var completed_targets := episode_targets.duplicate()
 	var retreat_home := exposure_retreat
+	var from_flight := reaction_state == Reaction.FLEEING
+	var shelter_plan := _shelter
 	cancel_response()
 	exposure_retreat = retreat_home
 	if safe_elapsed < maxf(safety_timeout, 0.1):
@@ -541,15 +774,26 @@ func _finish_episode() -> void:
 	cooldown_remaining = maxf(response_cooldown, 0)
 	villager.wait_remaining = 0
 	if warn_guard and _start_reporting(): return
+	if from_flight and _local_shelter_choice():
+		# A hit from behind gives the victim a location, even without an eyewitness report.
+		if shelter_plan != null and _stable_flight():
+			_shelter = shelter_plan
+		else:
+			_shelter = SHELTER.new()
+			_shelter.last_danger = threat_position
+			_shelter.danger_until = villager.defense.elapsed - safe_elapsed + villager.local_warning.report_duration
 	_update_home(0.0)
 
 
 func _update_home(delta: float) -> bool:
-	# Both a heard warning and recovery from an encounter use the assigned home.
+	# Both a heard warning and recovery from an encounter use the personal plan.
 	if villager.has_destination or villager.current_activity != villager.Activity.NONE:
 		villager._stop_movement()
 	reaction_state = Reaction.SEEKING_SHELTER
 	home_retry_remaining = maxf(home_retry_remaining - delta, 0.0)
+	if _local_shelter_choice():
+		queue_redraw()
+		return _update_shelter(delta)
 	var report: Dictionary = villager.local_warning.firsthand_report
 	var remember_last = villager.local_warning.has_report() or (not report.is_empty() and villager.defense != null
 		and villager.defense.elapsed - float(report.observed_at) <= villager.local_warning.report_duration)
@@ -610,6 +854,84 @@ func _update_home(delta: float) -> bool:
 	return true
 
 
+func _local_shelter_choice() -> bool:
+	return not exposure_retreat and villager.defense != null and villager.defense.local_shelter_choice \
+			and villager.escort != null and villager.escort.role() in ["peasant", "artisan"]
+
+
+func _shelter_dangers() -> Array[Vector2]:
+	var dangers: Array[Vector2] = []
+	var warning = villager.local_warning
+	if warning.has_report():
+		dangers.append(warning.reported_position)
+	var report: Dictionary = warning.firsthand_report
+	if villager.defense.elapsed < _shelter.danger_until:
+		dangers.append(_shelter.last_danger)
+	elif not report.is_empty() and villager.defense.elapsed - float(report.observed_at) <= warning.report_duration:
+		dangers.append(report.point)
+	for enemy in _visible_threats():
+		dangers.append(enemy.global_position)
+	return dangers
+
+
+func _drop_shelter(retry_after := SHELTER.RETRY_SECONDS) -> void:
+	_shelter.reject(villager.defense.elapsed, retry_after)
+	villager.defense.release_safety(villager)
+	home_destination = Vector2.INF
+	has_route = false
+	sheltered_at_home = false
+	_stop_velocity()
+
+
+func _update_shelter(delta: float) -> bool:
+	if _shelter == null:
+		_shelter = SHELTER.new()
+	if home_retry_remaining <= 0.0:
+		home_retry_remaining = maxf(reassess_interval, 0.1)
+		var dangers := _shelter_dangers()
+		if has_route and not _shelter.safe(villager, home_destination, dangers, threat_clearance):
+			# Alternating reports must not send the resident straight back.
+			_drop_shelter(villager.local_warning.remaining if villager.local_warning.has_report() else reassess_interval)
+		if not has_route:
+			home_destination = _shelter.choose(villager, dangers, threat_clearance)
+			if home_destination.is_finite():
+				_set_route(home_destination)
+	if not has_route:
+		_stop_velocity()
+		return true
+	var result: int = villager._advance_navigation(home_destination, fleeing_speed, delta)
+	if result == villager.NavigationResult.MOVING:
+		return true
+	has_route = false
+	_stop_velocity()
+	if result == villager.NavigationResult.ARRIVED and _shelter.safe(villager, home_destination, _shelter_dangers(), threat_clearance):
+		if _shelter.building.request_shelter(villager):
+			sheltered_at_home = true
+			return true
+	# No admission or a stalled approach. Leave the outside place for someone else.
+	_drop_shelter()
+	home_retry_remaining = 0.0
+	return true
+
+
+func leave_shelter_queue(house: InteractiveBuilding, delta: float) -> bool:
+	# A personal plan can still change while waiting outside, before crossing starts.
+	if not _local_shelter_choice() or not villager.autonomous_movement_enabled:
+		return false
+	if reaction_state in [Reaction.FLEEING, Reaction.FROZEN]:
+		return true
+	if _shelter == null or _shelter.building != house:
+		return false
+	home_retry_remaining = maxf(home_retry_remaining - delta, 0.0)
+	if home_retry_remaining > 0.0:
+		return false
+	if house.shelter_entry_clear() and _shelter.safe(villager, villager.global_position, _shelter_dangers(), threat_clearance):
+		home_retry_remaining = maxf(reassess_interval, 0.1)
+		return false
+	_drop_shelter()
+	return true
+
+
 func _try_enter_shelter(point: Vector2, assigned_home := false, remember_last := true) -> void:
 	if villager.defense == null:
 		return
@@ -627,8 +949,7 @@ func _try_enter_shelter(point: Vector2, assigned_home := false, remember_last :=
 
 
 func cancel_response() -> void:
-	_attacker_id = 0
-	exposure_retreat = false
+	_shelter = null
 	if reaction_state == Reaction.REPORTING and villager.escort != null:
 		villager.escort.reporter.cancel()
 	if villager.defense != null and seeking_home: villager.defense.release_safety(villager)
@@ -638,19 +959,28 @@ func cancel_response() -> void:
 	home_destination = Vector2.INF
 	sheltered_at_home = false
 	home_retry_remaining = 0.0
+	_clear_episode()
+	reaction_state = Reaction.NONE
+	has_route = false
+	_stop_velocity()
+	queue_redraw()
+
+
+func _clear_episode() -> void:
+	_attacker_id = 0
+	_route_threat_id = 0
+	exposure_retreat = false
+	look_back_direction = Vector2.ZERO
+	_looked_back = false
 	episode_active = false
 	report_based = false
 	after_flight = Reaction.NONE
 	calm_home = false
-	reaction_state = Reaction.NONE
-	has_route = false
 	threat_target = null
 	threat_id = 0
 	episode_targets.clear()
 	action_remaining = 0
 	reassessment_remaining = 0
-	_stop_velocity()
-	queue_redraw()
 
 
 func request_reassessment() -> void:

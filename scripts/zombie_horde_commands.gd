@@ -1,6 +1,6 @@
 extends RefCounted
 
-enum Order { NONE, MOVE, ATTACK }
+enum Order { NONE, MOVE, ATTACK, ATTACK_MOVE }
 
 const MOVE_SLOT_OCCUPANCY_DISTANCE_SQUARED := 324.0
 const MOVE_RETRY_DELAY := 0.5
@@ -26,8 +26,16 @@ func _init(owner_mission: Node2D) -> void:
 
 
 func issue_move(center: Vector2, radius: float, units: Array[Node]) -> void:
+	_issue_area(Order.MOVE, center, radius, units)
+
+
+func issue_attack_move(center: Vector2, radius: float, units: Array[Node]) -> void:
+	_issue_area(Order.ATTACK_MOVE, center, radius, units)
+
+
+func _issue_area(kind: Order, center: Vector2, radius: float, units: Array[Node]) -> void:
 	assault_feedback = ""
-	order = Order.MOVE
+	order = kind
 	move_center = center
 	move_radius = radius
 	attack_targets.clear()
@@ -61,7 +69,10 @@ func _apply_move(unit: Node, continue_tactical := false) -> void:
 		var on_failure := _on_move_failed.bind(unit)
 		if not unit.horde_move_failed.is_connected(on_failure):
 			unit.horde_move_failed.connect(on_failure)
-		unit.issue_player_area_move_order(move_slots[unit], continue_tactical)
+		if order == Order.ATTACK_MOVE:
+			unit.issue_attack_move_order(move_slots[unit])
+		else:
+			unit.issue_player_area_move_order(move_slots[unit], continue_tactical)
 		unit.follows_horde_order = true
 	else:
 		unit.issue_player_area_hold_order()
@@ -77,7 +88,7 @@ func _on_move_failed(tactical: bool, unit: Node) -> void:
 
 
 func _retry_move(unit: Node, revision: int, tactical: bool) -> void:
-	if order == Order.MOVE and move_revision == revision and is_instance_valid(unit) and (
+	if order in [Order.MOVE, Order.ATTACK_MOVE] and move_revision == revision and is_instance_valid(unit) and (
 		move_slots.has(unit) and unit.can_receive_player_orders() and not unit.is_assaulting_building()
 		and not unit.follows_horde_order and not is_instance_valid(unit.aggro_target) and is_instance_valid(mission)
 		and mission.can_process()
@@ -114,7 +125,7 @@ func inherit(unit: Node) -> void:
 	refresh_attack_order()
 	if order == Order.ATTACK:
 		_apply_attack(unit)
-	elif order == Order.MOVE:
+	elif order in [Order.MOVE, Order.ATTACK_MOVE]:
 		retried_moves.erase(unit)
 		_assign_additional_slot(unit, [])
 		_apply_move(unit)

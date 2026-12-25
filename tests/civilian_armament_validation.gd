@@ -254,7 +254,13 @@ func acquisition() -> void:
 	refusal.queue_free()
 	early.queue_free()
 	alert.set_debug_level(alert.Level.NORMAL)
-	await frames(2)
+	# Conversion creates the monster only when its clip ends. Keep it out of the firing lane.
+	for tick in 180:
+		if mission._pending_resident_conversions.is_empty():
+			break
+		await frames(1)
+	check(mission._pending_resident_conversions.is_empty() and not mission._owned_zombies().is_empty(),
+		"Conversion has spawned the monster before checking equipment")
 	for converted in mission._owned_zombies():
 		check(not converted.has_meta("civilian_weapon"), "A converted monster receives no human weapon")
 		converted.queue_free()
@@ -343,7 +349,7 @@ func shooting() -> void:
 		projectile = null
 		check(unit.try_fire_defense_bolt(target) and is_instance_valid(projectile)
 			and projectile.weapon == id and projectile.direction.is_equal_approx(Vector2.RIGHT), "Accurate shot is physical: " + str(id))
-		var expected_interval := 2.0 if id == &"sling" else 2.2 / 0.9
+		var expected_interval := 2.3 if id == &"sling" else 2.2 * 1.15 / 0.9
 		check(is_equal_approx(unit.ranged_ready_at - unit.defense.elapsed, expected_interval),
 			"Shot starts the longer cooldown: " + str(id))
 		if is_instance_valid(projectile):
@@ -359,7 +365,7 @@ func shooting() -> void:
 		check(target.engage_defender(unit), "A ranged civilian can be forced into melee")
 		health = target.current_health
 		unit._on_encounter_attack_timer_timeout()
-		check(target.current_health == health and unit.attack_damage == 8.0 and is_equal_approx(unit.attack_interval, 1.4 / 0.9),
+		check(target.current_health == health and unit.attack_damage == 8.0 and is_equal_approx(unit.attack_interval, 1.4 * 1.15 / 0.9),
 			"Ranged cooldown gates melee fallback, which keeps the unarmed profile")
 		unit.leave_encounter(target)
 		target.global_position = ARENA + Vector2(95, 0)
@@ -494,7 +500,8 @@ func protected_fire() -> void:
 	behavior.next_decision = 0.0
 	archer.autonomous_movement_enabled = true
 	var stayed := true
-	for i in range(160):
+	var flight_time: float = post.distance_to(enemy_position) / archer.defense_projectile_speed
+	for i in range(ceili((archer.defense_ranged_interval + flight_time) * Engine.physics_ticks_per_second) + 6):
 		await frames(1)
 		stayed = stayed and archer.global_position.is_equal_approx(post) and not archer.has_destination
 	check(stayed and behavior.mode == "combat", "The archer holds the assigned post throughout reloads")

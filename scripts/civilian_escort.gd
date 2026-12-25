@@ -3,6 +3,8 @@ extends Node
 enum Mode { INDEPENDENT, FOLLOWING, FLEEING, REUNION }
 const REPORTER = preload("res://scripts/civilian_reporter.gd")
 const WEAPONS = preload("res://scripts/civilian_weapon_catalog.gd")
+const ASSESSMENT = preload("res://scripts/local_combat_assessment.gd")
+const COMBAT_TARGET = preload("res://scripts/local_combat_target.gd")
 @export var report_to_guard_enabled: bool = true
 @export var reporting_seconds: float = 45.0
 @export var reporting_search_distance: float = 900.0
@@ -64,16 +66,22 @@ var rng = RandomNumberGenerator.new()
 var weapon_rng := RandomNumberGenerator.new()
 var _initiative_origin := Vector2.INF
 var _initiative_until := 0.0
+var _lost_defense_at := -INF
 var _assessment_target: Node2D
 var _assessment_until := 0.0
 var _assessment := false
+var _local_assessment: ASSESSMENT
+var _nearby_attack := false
+var _distribution_allies: Array[Node2D] = []
 var _ranged_goal := Vector2.INF
 var _ranged_target: Node2D
 var _next_ranged_plan := 0.0
+var _last_aim := -INF
 @onready var actor = get_parent()
 
 func _ready() -> void:
 	movement_speed = actor.tactical_move_speed(movement_speed)
+	idle_speed = actor.walking_move_speed(idle_speed)
 	catalog = actor.defense.get_parent().get("civilian_weapon_catalog")
 	rng.randomize()
 	weapon_rng.randomize()
@@ -127,10 +135,12 @@ func clear_equipment() -> void:
 	if catalog == null or not armed:
 		return
 	armed = false
+	_initiative_origin = Vector2.INF
 	weapon = &""
 	weapon_source = WEAPONS.Source.NONE
 	_ranged_target = null
 	_ranged_goal = Vector2.INF
+	_last_aim = -INF
 	_assessment_target = null
 	actor.remove_meta("civilian_weapon")
 	actor.clear_civilian_weapon()
@@ -148,6 +158,8 @@ func invite(guard: Node, investigation: bool = false, eyewitness: bool = false) 
 	if not eyewitness and rng.randf() > clampf(courage + guard_courage_bonus - danger, 0.0, 1.0): return false
 	cancel_rare_bell()
 	leader = guard
+	_initiative_origin = Vector2.INF
+	_assessment_target = null
 	reporter.report.clear()
 	reporter.assigned = null
 	actor.defense.release_safety(actor)
@@ -329,6 +341,9 @@ func panic(contact: Node2D = null) -> void:
 	if steadfast(): return
 	if separated_at < 0: separated_at = actor.defense.elapsed
 	mode = Mode.FLEEING
+	if is_instance_valid(contact) and actor.is_in_collision():
+		actor.threat_reaction.continue_escape(contact)
+		return
 	actor.threat_reaction.cancel_response()
 	var target: Node2D = contact if is_instance_valid(contact) else actor.get_recognized_threat()
 	if target != null: actor.threat_reaction.recognize_threat(target)
@@ -354,9 +369,85 @@ func _allied_combatants(radius: float) -> Array[Node2D]:
 	return allies
 
 
+func _assess_local_fight(enemy: Node2D) -> void:
+	var now: float = actor.defense.elapsed
+	if _local_assessment == null:
+		_local_assessment = ASSESSMENT.new()
+	elif _assessment_target == enemy and now < _assessment_until:
+		return
+	_assessment_target = enemy
+	_assessment_until = now + catalog.maneuver_interval
+	# Видимая цель или участник контакта уже известны, даже при переполнении запроса.
+	var enemies: Array[Node2D] = [enemy]
+	var allies: Array[Node2D] = []
+	for contact in actor.encounter_participants:
+		if contact != enemy:
+			enemies.append(contact)
+	var radius := catalog.initiative_radius
+	for other in actor.defense.nearby(actor, radius, 2 | 8):
+		if enemies.has(other) or actor.global_position.distance_squared_to(other.global_position) > radius * radius:
+			continue
+		if other.is_in_group("player_units") or actor.threat_detection.knows_exposure(other):
+			if actor.threat_detection._is_visible_target(other):
+				enemies.append(other)
+		elif (other.has_method("is_alive") and (other.guard_ai != null or other.priest_guard != null
+				or (other.escort != null and other.escort.armed)) and actor.defense.visible(actor, other, radius)):
+			allies.append(other)
+	_local_assessment.evaluate(actor, enemies, allies)
+	_nearby_attack = (is_instance_valid(leader) and actor.is_available_for_infection()
+		and COMBAT_TARGET.priority(actor, enemy) != COMBAT_TARGET.Priority.ORDINARY)
+	_distribution_allies.clear()
+	if (enemies.size() > 1 and _local_assessment.level != ASSESSMENT.Level.CRITICAL
+			and actor.is_available_for_infection() and actor.get_recognized_threat() == enemy):
+		var preferred := COMBAT_TARGET.choose(actor, enemies, enemy)
+		if preferred != enemy:
+			actor.threat_detection.consider_intercept(preferred)
+		else:
+			var other := COMBAT_TARGET.free_opponent(actor, enemy, enemies, allies)
+			if other != null:
+				actor.threat_detection.consider_intercept(other)
+				if actor.threat_detection.pending_target == other:
+					_distribution_allies = allies
+
+
+func confirm_free_opponent(current: Node2D, candidate: Node2D) -> bool:
+	# За время распознавания союзник мог отойти, а свободное место занять.
+	if (_distribution_allies.is_empty() or current != _assessment_target
+			or actor.global_position.distance_to(candidate.global_position) > catalog.initiative_radius
+			or COMBAT_TARGET.free_opponent(actor, current, [candidate], _distribution_allies) != candidate):
+		return false
+	var independent := mode == Mode.INDEPENDENT
+	var anchor := _initiative_origin if independent else last_leader_point
+	var leash := catalog.initiative_radius if independent else contact_radius * 0.5
+	if not anchor.is_finite() or not actor._uses_local_melee_route(candidate):
+		return false
+	return actor.melee_route.try_target(actor, candidate, actor.melee_reach(), anchor, leash, true)
+
+
+func allows_intercept(enemy: Node2D) -> bool:
+	if mode == Mode.INDEPENDENT:
+		return (not actor.threat_reaction.episode_active and not actor.threat_reaction.seeking_home
+			and not actor.local_warning.has_report() and not reporter.has_live_report() and not rare_bell_pending
+			and (not _initiative_origin.is_finite()
+				or enemy.global_position.distance_to(_initiative_origin) <= catalog.initiative_radius))
+	return (mode != Mode.FLEEING and is_instance_valid(leader)
+		and enemy.global_position.distance_to(last_leader_point) <= contact_radius * 0.5)
+
+
 func can_resist(enemy: Node2D) -> bool:
 	if catalog == null or not armed or not actor.threat_detection._is_visible_target(enemy):
 		return false
+	return _can_resist_visible(enemy)
+
+
+func _can_resist_visible(enemy: Node2D) -> bool:
+	if actor.defense.uses_local_assessment():
+		_assess_local_fight(enemy)
+		return (_local_assessment.level == ASSESSMENT.Level.FAVORABLE
+			or (_local_assessment.level == ASSESSMENT.Level.CONTESTED and _local_assessment.supported))
+	if _local_assessment != null:
+		_local_assessment = null
+		_assessment_target = null
 	var now: float = actor.defense.elapsed
 	if _assessment_target == enemy and now < _assessment_until:
 		return _assessment
@@ -381,29 +472,73 @@ func can_resist(enemy: Node2D) -> bool:
 	return _assessment
 
 
+func handles_sighting(enemy: Node2D) -> bool:
+	# У спутника уже есть собственное решение о панике в update_escort.
+	if mode in [Mode.FOLLOWING, Mode.REUNION] and is_instance_valid(leader) and COMBAT_TARGET.enabled(actor):
+		return true
+	return can_start_local_defense(enemy)
+
+
+func _within_initiative(enemy: Node2D) -> bool:
+	var radius := catalog.initiative_radius
+	return (actor.global_position.distance_to(enemy.global_position) <= radius
+		and (not _initiative_origin.is_finite() or _initiative_origin.distance_to(enemy.global_position) <= radius))
+
+
 func can_start_local_defense(enemy: Node2D) -> bool:
-	return (catalog != null and armed and mode == Mode.INDEPENDENT
-		and not actor.threat_reaction.episode_active and not actor.threat_reaction.seeking_home
-		and not actor.local_warning.has_report() and not reporter.has_live_report()
-		and not rare_bell_pending and not is_instance_valid(actor.building_task)
-		and actor.global_position.distance_to(enemy.global_position) <= catalog.initiative_radius
-		and can_resist(enemy))
+	if (catalog == null or not armed or mode != Mode.INDEPENDENT
+			or actor.threat_reaction.episode_active or actor.threat_reaction.seeking_home
+			or actor.local_warning.has_report() or reporter.has_live_report()
+			or rare_bell_pending or is_instance_valid(actor.building_task)):
+		return false
+	if _within_initiative(enemy):
+		return can_resist(enemy)
+	# Под прикрытием можно встретить дальнюю угрозу на месте, но не идти за ней.
+	return COMBAT_TARGET.enabled(actor) and can_resist(enemy) and _local_assessment.guard_support
+
+
+func _stop_support() -> void:
+	# Снимаем только боевой маршрут. Укрытие, донесение и следование — отдельные задачи.
+	if _ranged_goal.is_finite() and actor.has_destination and actor.destination.is_equal_approx(_ranged_goal):
+		actor._stop_movement()
+		goal = Vector2.INF
+	elif actor.melee_route.last_update >= Engine.get_physics_frames() - 1 and not actor.has_destination:
+		actor.velocity = Vector2.ZERO
+		actor.navigation_agent.velocity = Vector2.ZERO
+	actor.melee_route.cancel()
+	_ranged_goal = Vector2.INF
+	_ranged_target = null
+	_last_aim = -INF
 
 
 func update_local_defense(delta: float) -> bool:
 	if catalog == null or not armed:
 		return false
 	var enemy: Node2D = actor.get_recognized_threat()
-	if (not is_instance_valid(enemy) or not can_start_local_defense(enemy)
-		or (_initiative_origin.is_finite() and enemy.global_position.distance_to(_initiative_origin) > catalog.initiative_radius)):
+	if not is_instance_valid(enemy) or not can_start_local_defense(enemy):
+		if _initiative_origin.is_finite() and COMBAT_TARGET.enabled(actor):
+			if _lost_defense_at == -INF:
+				_stop_support()
+				_lost_defense_at = actor.defense.elapsed
+			# Пока снова распознаём противника, новая точка и ещё 12 с не выдаются.
+			if actor.defense.elapsed - _lost_defense_at < actor.threat_reaction.safety_timeout:
+				return false
 		_initiative_origin = Vector2.INF
 		return false
+	_lost_defense_at = -INF
 	if not _initiative_origin.is_finite():
 		_initiative_origin = actor.global_position
 		# Reevaluate through the normal survival response if fighting stalls.
 		_initiative_until = actor.defense.elapsed + separation_seconds
 	if actor.defense.elapsed >= _initiative_until:
+		if COMBAT_TARGET.enabled(actor):
+			_stop_support()
 		return false
+	if not _within_initiative(enemy):
+		_ranged_goal = Vector2.INF
+		if actor.hold_civilian_position(enemy):
+			_last_aim = actor.defense.elapsed
+		return true
 	if actor.has_civilian_ranged_weapon():
 		var within_leash := func(point: Vector2): return point.distance_to(_initiative_origin) <= catalog.initiative_radius
 		return support_ranged(enemy, delta, within_leash)
@@ -431,11 +566,19 @@ func support_ranged(enemy: Node2D, delta: float, allowed: Callable, protector: N
 	if _ranged_target != enemy:
 		_ranged_target = enemy
 		_ranged_goal = Vector2.INF
-	var manageable := can_resist(enemy)
+	var manageable := _can_resist_visible(enemy)
 	if _ranged_goal.is_finite() and (not allowed.call(_ranged_goal) or (
 		retreat and _ranged_goal.distance_to(enemy.global_position) <= distance + actor.arrival_tolerance)):
 		_ranged_goal = Vector2.INF
 	var valid_station: bool = allowed.call(actor.global_position)
+	if (manageable and valid_station and not retreat and not _ranged_goal.is_finite()
+			and distance <= range_limit and COMBAT_TARGET.enabled(actor)):
+		# Начав стрельбу, не следуем за каждым смещением прикрытия.
+		var holding: bool = now - _last_aim <= catalog.maneuver_interval and not actor.has_destination and actor.velocity.is_zero_approx()
+		var covered: bool = distance >= catalog.preferred_fraction * range_limit and _local_assessment.guard_support
+		if (holding or covered) and actor.hold_civilian_position(enemy):
+			_last_aim = now
+			return true
 	if now >= _next_ranged_plan and not _ranged_goal.is_finite():
 		_next_ranged_plan = now + catalog.maneuver_interval
 		if retreat or (manageable and (distance > range_limit or not valid_station)):
@@ -455,7 +598,33 @@ func support_ranged(enemy: Node2D, delta: float, allowed: Callable, protector: N
 		return false
 	if actor.has_destination or not actor.velocity.is_zero_approx():
 		actor._stop_movement()
-	return actor.try_fire_defense_bolt(enemy)
+	var aiming: bool = actor.try_fire_defense_bolt(enemy)
+	if aiming and COMBAT_TARGET.enabled(actor):
+		_last_aim = now
+	return aiming
+
+
+func has_ranged_retreat() -> bool:
+	return (_ranged_goal.is_finite() and actor.has_destination and actor.destination.is_equal_approx(_ranged_goal)
+		and is_instance_valid(_ranged_target) and _ranged_target.is_alive()
+		and actor.global_position.distance_to(_ranged_target.global_position) < catalog.retreat_fraction * actor.defense_weapon_range)
+
+
+func continue_ranged_retreat(delta: float) -> bool:
+	if not has_ranged_retreat(): return false
+	var formation: Node = actor.defense.organized
+	if is_instance_valid(formation) and formation.active():
+		var post: Vector2 = formation.places.get(actor.get_instance_id(), Vector2.INF)
+		var controller: RefCounted = formation.controller(actor)
+		if (controller == null or controller.transfer_sector >= 0 or not post.is_finite()
+			or not controller.crossbow_in_sector(_ranged_goal, post)):
+			return false
+	elif is_instance_valid(leader) and _ranged_goal.distance_to(last_leader_point) > contact_radius * 0.5:
+		return false
+	for enemy in actor.encounter_participants:
+		if _ranged_goal.distance_to(enemy.global_position) <= actor.global_position.distance_to(enemy.global_position) + actor.arrival_tolerance:
+			return false
+	return move_to(_ranged_goal, delta) == actor.NavigationResult.MOVING
 
 
 func _ranged_position(enemy: Node2D, allowed: Callable, protector: Node2D, retreat: bool, cover_only := false) -> Vector2:
@@ -515,6 +684,12 @@ func update_combat() -> void:
 	if not actor.is_in_collision(): return
 	if (not is_instance_valid(leader) and (catalog == null or not armed)) or actor.defense.elapsed < next_decision: return
 	next_decision = actor.defense.elapsed + decision_interval
+	if armed and catalog != null and actor.defense.uses_local_assessment():
+		var contact: Node2D = actor.encounter_participants[0]
+		_assess_local_fight(contact)
+		if _local_assessment.level == ASSESSMENT.Level.CRITICAL and panic_occurs(courage * panic_courage_factor):
+			panic(contact)
+		return
 	var enemies: Array[Node2D] = []
 	var incoming := 0.0
 	for enemy in actor.threat_detection.nearby_threats():
@@ -523,8 +698,35 @@ func update_combat() -> void:
 			incoming = maxf(incoming, enemy.attack_damage)
 	var support: int = leader.known_support() if is_instance_valid(leader) and actor.defense.visible(actor, leader.actor, contact_radius) else 1
 	if not enemies.is_empty() and (enemies.size() > support or actor.current_health <= incoming) and panic_occurs(courage * panic_courage_factor):
-		actor.cancel_encounter()
 		panic(enemies[0])
+
+func _overwhelmed(enemy: Node2D, visible_leader: bool) -> bool:
+	if armed and catalog != null and actor.defense.uses_local_assessment():
+		if not actor.threat_detection._is_visible_target(enemy):
+			return false
+		_assess_local_fight(enemy)
+		return _local_assessment.level == ASSESSMENT.Level.CRITICAL
+	var visible_count := 0
+	for other in actor.defense.nearby(actor, actor.threat_detection.detection_radius, 2):
+		if actor.threat_detection._is_visible_target(other): visible_count += 1
+	var support: int = leader.known_support() if visible_leader else 1
+	return visible_count > support
+
+
+func _can_assist_leader(enemy: Node2D, radius: float) -> bool:
+	if not is_instance_valid(enemy) or enemy.global_position.distance_to(last_leader_point) > radius:
+		return false
+	if not COMBAT_TARGET.enabled(actor):
+		return (leader.state == leader.State.COMBAT and not leader.avoids_engagement()
+			and actor.threat_detection._is_visible_target(enemy))
+	if leader.state in [leader.State.RETREAT, leader.State.RAISE_ALARM] or leader.avoids_engagement():
+		return false
+	if leader.state == leader.State.COMBAT and actor.has_civilian_ranged_weapon():
+		# support_ranged сам проверит силы и при необходимости выберет короткий отход.
+		return true
+	# Нападение уже видно спутнику, даже если стражник ещё не вступил в бой.
+	return can_resist(enemy) and (leader.state == leader.State.COMBAT or _nearby_attack)
+
 
 func update_escort(delta: float) -> bool:
 	if not actor.is_available_for_infection(): return false
@@ -560,22 +762,17 @@ func update_escort(delta: float) -> bool:
 			else: return false
 		if is_instance_valid(leader) and mode != Mode.FLEEING:
 			if decision and actor.get_recognized_threat() != null:
-				var enemies = actor.defense.nearby(actor, actor.threat_detection.detection_radius, 2)
-				var visible_count = 0
-				for enemy in enemies:
-					if actor.threat_detection._is_visible_target(enemy): visible_count += 1
-				var support: int = leader.known_support() if visible_leader else 1
-				if (visible_count > support and panic_occurs(courage * panic_courage_factor)) or (not visible_leader and panic_occurs(courage)):
+				var enemy: Node2D = actor.get_recognized_threat()
+				if (_overwhelmed(enemy, visible_leader) and panic_occurs(courage * panic_courage_factor)) or (not visible_leader and panic_occurs(courage)):
 					panic()
 					return false
-				var enemy: Node2D = actor.get_recognized_threat()
 				if (visible_leader and not actor.has_civilian_ranged_weapon()
 					and enemy.global_position.distance_to(last_leader_point) < contact_radius * 0.5 and actor.try_melee_contact(enemy)):
 					return true
 			var supported_enemy: Node2D = actor.get_recognized_threat()
 			# Join the guard's engagement before melee contact; unarmed assistance stays close.
 			var assistance_radius: float = contact_radius * 0.5 if armed else follow_distance
-			if visible_leader and leader.state == leader.State.COMBAT and not leader.dangerous() and is_instance_valid(supported_enemy) and actor.threat_detection._is_visible_target(supported_enemy) and supported_enemy.global_position.distance_to(last_leader_point) <= assistance_radius:
+			if visible_leader and _can_assist_leader(supported_enemy, assistance_radius):
 				if actor.has_civilian_ranged_weapon():
 					var near_leader := func(point: Vector2): return point.distance_to(last_leader_point) <= assistance_radius
 					if support_ranged(supported_enemy, delta, near_leader, leader.actor): return true
@@ -584,6 +781,9 @@ func update_escort(delta: float) -> bool:
 				elif not actor.has_civilian_ranged_weapon() and actor._uses_local_melee_route(supported_enemy):
 					actor._stop_movement()
 					return true
+			if (armed and (actor.melee_route.target != null or _ranged_target != null)
+					and COMBAT_TARGET.enabled(actor)):
+				_stop_support()
 			actor.threat_reaction.cancel_response()
 			if last_leader_point.is_finite():
 				var forward: Vector2 = leader.actor.velocity.normalized() if visible_leader and leader.actor.velocity.length() > 1.0 else Vector2.ZERO

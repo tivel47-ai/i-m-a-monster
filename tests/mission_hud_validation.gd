@@ -141,6 +141,7 @@ func check_monster_roster() -> void:
 	await frames()
 	var mission: Node = app.mission
 	var hud: Control = mission.mission_hud
+	_check_paused_advance(mission)
 	var roster: VBoxContainer = hud.monster_count.get_parent()
 	var panel: PanelContainer = roster.get_parent()
 	var empty_rect := panel.get_global_rect()
@@ -174,7 +175,11 @@ func check_monster_roster() -> void:
 		resident.player_infection_timer.timeout.emit()
 		var clip := resident.get_node_or_null("ResidentConversionVisual")
 		if clip != null:
-			clip._physics_process(clip.DURATION)
+			# The Brute has a longer, variable-duration transition.
+			for step in 240:
+				if not clip.is_physics_processing():
+					break
+				clip._physics_process(1.0 / 60.0)
 	var units: Array[Node] = mission._owned_zombies()
 	check(units.size() == forms.size() and hud.monster_count.text == "Монстры: 8", "Conversions update the total")
 	if units.size() != forms.size():
@@ -222,6 +227,40 @@ func check_monster_roster() -> void:
 		"Restart clears discovered rows for the new attempt")
 	await check_ordinary_visuals()
 	await check_developer_humans()
+
+
+func _tap(key: Key) -> void:
+	for pressed in [true, false]:
+		var event := InputEventKey.new()
+		event.physical_keycode = key
+		event.keycode = key
+		event.pressed = pressed
+		Input.parse_input_event(event)
+		Input.flush_buffered_events()
+
+
+func _check_paused_advance(mission: Node) -> void:
+	var horde = mission.horde_commands
+	_tap(KEY_SPACE)
+	for attempt in 2:
+		for pressed in [true, false]:
+			var event := InputEventMouseButton.new()
+			event.button_index = MOUSE_BUTTON_RIGHT
+			event.position = Vector2(640, 360)
+			event.pressed = pressed
+			event.shift_pressed = true
+			Input.parse_input_event(event)
+			Input.flush_buffered_events()
+			if pressed:
+				check(paused and mission.command_attack_move, "Tactical pause accepts Shift-RMB")
+				if attempt == 1:
+					_tap(KEY_C)
+		check(horde.order == horde.Order.ATTACK_MOVE and not mission.preparing_order() and paused,
+			"Paused Shift-RMB stores an advance, cancelling the next preview preserves it")
+	_tap(KEY_C)
+	check(horde.order == horde.Order.NONE and paused, "Paused cancellation also clears the advance")
+	_tap(KEY_SPACE)
+	check(not paused, "Space resumes the mission")
 
 
 func check_ordinary_visuals() -> void:

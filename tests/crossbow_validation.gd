@@ -167,7 +167,7 @@ func test_bolts() -> void:
 	check(not organized.shoot(moving_target) and shooter.ranged_ready_at == reload_at, "Wall blocks target acquisition even after reload")
 	blocker.queue_free()
 	await frames(2)
-	check(organized.shoot(moving_target) and is_equal_approx(shooter.ranged_ready_at - defense.elapsed, 2.8 / 0.9),
+	check(organized.shoot(moving_target) and is_equal_approx(shooter.ranged_ready_at - defense.elapsed, 2.8 * 1.15 / 0.9),
 		"Organized defender fires on the same reload clock")
 	blocker = wall(CENTER + Vector2(80, 0), Vector2(8, 60))
 	await frames(48)
@@ -213,10 +213,11 @@ func test_melee() -> void:
 	var reload: float = shooter.ranged_ready_at
 	check(target.engage_defender(shooter) and shooter.is_in_collision(), "A monster can force a real encounter")
 	check(not shooter.try_fire_defense_bolt(target), "Melee collision suppresses ranged fire")
-	await frames(101)
-	check(target.current_health == target.max_health and shooter.current_health == shooter.max_health - 21.0,
-		"Incoming melee damage lands before the crossbow's counter")
 	await frames(12)
+	check(target.current_health == target.max_health and shooter.current_health == shooter.max_health,
+		"Both melee attacks start with a preparation during reload")
+	await frames(11)
+	check(shooter.current_health == shooter.max_health - 21.0, "The monster completes one melee hit")
 	check(target.current_health == target.max_health - 8.0 and shooter.ranged_ready_at == reload, "Counterattack deals 8 and leaves ranged reload intact")
 	var visual: Sprite2D = shooter.get_node("CrossbowVisual")
 	check(visual.region_rect.position.y == (VISUAL.PUSH_ROW + 2) * VISUAL.CELL.y,
@@ -226,7 +227,7 @@ func test_melee() -> void:
 	check(shooter.try_fire_defense_bolt(target) and shooter.ranged_ready_at == reload, "Leaving melee does not grant a second shot")
 	target.infection_chance = 1.0
 	check(target.engage_defender(shooter), "Released monster can reengage")
-	await frames(98)
+	await frames(ceili(target.attack_cycle.time_left / STEP) + 2)
 	check(shooter.infection_state == shooter.InfectionState.TRANSFORMING, "An engaged crossbow can be infected")
 	shooter.queue_free()
 	target.queue_free()

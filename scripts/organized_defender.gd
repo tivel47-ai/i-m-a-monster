@@ -255,6 +255,16 @@ func crossbow_in_sector(point: Vector2, post: Vector2) -> bool:
 		and formation.inside(point) and formation.sector(point) == formation.sector(post))
 
 
+func _retreat_from_contact(delta: float, decision: bool) -> bool:
+	if actor.guard_ai == null or actor.guard_ai.crossbow == null: return false
+	actor.guard_ai.crossbow.note_contact(now())
+	if (formation.arrived(actor) and transfer_sector < 0 and formation.places.has(actor.get_instance_id())
+		and defend_crossbow_post(home(), delta, decision)):
+		return true
+	actor.guard_ai.crossbow.interrupt()
+	return false
+
+
 func defend_crossbow_post(post: Vector2, delta: float, decision: bool) -> bool:
 	var crossbow: RefCounted = actor.guard_ai.crossbow
 	var sector: int = formation.sector(post)
@@ -274,6 +284,7 @@ func defend_crossbow_post(post: Vector2, delta: float, decision: bool) -> bool:
 		target = null
 		if not crossbow.goal.is_finite(): next_decision = now()
 		return true
+	if actor.is_in_collision(): return false
 	if decision and enemies.is_empty():
 		crossbow.end_if_quiet(now(), post)
 	if crossbow.hold_position.is_finite() and not allowed.call(actor.global_position):
@@ -678,9 +689,7 @@ func update_fortified(delta: float) -> bool:
 				and actor.try_melee_contact(enemy)):
 				break
 	if actor.is_in_collision():
-		if actor.guard_ai != null and actor.guard_ai.crossbow != null:
-			actor.guard_ai.crossbow.note_contact(now())
-			actor.guard_ai.crossbow.interrupt()
+		if _retreat_from_contact(delta, decision): return true
 		mode = "hold_contact"
 		target = null
 		halt()
@@ -749,10 +758,10 @@ func update(delta: float) -> bool:
 				immediate_until = now() + formation.decision_interval * 2.0
 				if actor.priest_routine == null and not actor.has_civilian_ranged_weapon(): actor.try_melee_contact(enemy)
 	if actor.is_in_collision():
-		if actor.guard_ai != null and actor.guard_ai.crossbow != null:
-			actor.guard_ai.crossbow.note_contact(now())
-			actor.guard_ai.crossbow.interrupt()
-		if dash_until > now() and travel_goal.is_finite(): remember_failure(travel_goal)
+		if _retreat_from_contact(delta, decision): return true
+		if dash_until > now() and travel_goal.is_finite():
+			if move_to(travel_goal, delta, true) == actor.NavigationResult.MOVING: return true
+			remember_failure(travel_goal)
 		dash_until = 0.0
 		mode = "hold_contact"
 		help_sector = -1

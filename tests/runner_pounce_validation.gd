@@ -54,6 +54,9 @@ func _run() -> void:
 	await _frames(7)
 	_check(_runner._pounce_elapsed > 0.0 and visual._clip == VISUAL.Clip.POUNCE
 		and _resident.current_health == health, "First attack winds up without damage")
+	var elapsed: float = _runner._pounce_elapsed
+	_attack()
+	_check(is_equal_approx(_runner._pounce_elapsed, elapsed), "Repeating the same attack preserves the active jump")
 	_mission.toggle_tactical_pause()
 	var paused_position := _runner.global_position
 	var paused_frame := visual.region_rect
@@ -75,7 +78,7 @@ func _run() -> void:
 		and is_equal_approx(visual.position.y, VISUAL.FEET_Y),
 		"The pounce keeps its contact pose briefly on screen")
 	_resident.get_node("EncounterAttackTimer").stop()
-	await _frames(61)
+	await _frames(ceili(_runner.attack_cycle.time_left * Engine.physics_ticks_per_second) + 1)
 	_check(_runner._pounce_elapsed < 0.0 and _resident.is_encounter_owner(_runner)
 		and is_equal_approx(_resident.current_health, health - _runner.attack_damage * 2.0),
 		"Following hit in the same encounter uses the regular melee timer")

@@ -22,6 +22,15 @@ var cleared_incidents: Dictionary = {}
 var next_escape_warning: float = 0.0
 var sending_escape_warning: bool = false
 
+# Sounds, warnings, hits and visible conversions share one look.
+var attention_point := Vector2.INF
+var look_direction := Vector2.ZERO
+var _converting_resident: Node2D
+var _priority_look := false
+var _turn_at := 0.0
+var _watch_until := 0.0
+var _next_look_at := 0.0
+
 @onready var villager = get_parent()
 @onready var sensor = get_parent().get_node("ThreatDetection")
 
@@ -29,6 +38,106 @@ var sending_escape_warning: bool = false
 func _ready() -> void:
 	villager.warning_attempted.connect(_on_warning_attempted)
 	villager.threat_recognized.connect(_remember_observation)
+
+
+func _can_look(visual: bool) -> bool:
+	if not sensor.detection_enabled or villager.unit_vision == null:
+		return false
+	if not villager.autonomous_movement_enabled or not villager.is_available_for_infection():
+		return false
+	if is_instance_valid(villager.building_task) or is_instance_valid(villager.interior_building):
+		var room = villager.interior_building
+		if not visual or not is_instance_valid(room) or not room.resident_at_rest(villager):
+			return false
+	if villager.defense.alert.level >= villager.defense.alert.Level.ALARM or villager.threat_reaction.episode_active:
+		return false
+	if villager.ranged_ready_at > villager.defense.elapsed or villager.is_in_collision():
+		return false
+	if villager.guard_ai != null:
+		return (not is_instance_valid(villager.reinforcement_squad) and villager.guard_ai.peaceful_duty()
+			and villager.guard_ai.investigation.phase == villager.guard_ai.investigation.Phase.NONE)
+	return (villager.get_meta(&"village_role", &"") in [&"peasant", &"artisan"]
+		and villager.escort != null and not is_instance_valid(villager.escort.leader)
+		and not villager.escort.rare_bell_pending and not villager.escort.reporter.has_live_report())
+
+
+func hear_noise(origin: Vector2, rng: RandomNumberGenerator) -> void:
+	if not communication_enabled or hearing_radius <= 0.0 or global_position.distance_squared_to(origin) > hearing_radius * hearing_radius:
+		return
+	_begin_look(origin, rng)
+
+
+func notice_conversion(resident: Node2D, rng: RandomNumberGenerator) -> void:
+	_begin_look(resident.global_position, rng, resident)
+
+
+func notice_eyewitness(message: Dictionary) -> void:
+	# Hearing range applies to the speaker. Only the reported position is known.
+	if not communication_enabled or villager.defense.elapsed - float(message.observed_at) >= report_duration:
+		return
+	_begin_look(message.point, villager.defense.observation_rng, null, true)
+
+
+func notice_hit(origin: Vector2) -> void:
+	_begin_look(origin, villager.defense.observation_rng, null, true)
+
+
+func _begin_look(origin: Vector2, rng: RandomNumberGenerator, converting: Node2D = null, priority := false) -> void:
+	if sensor.awareness != sensor.Awareness.UNAWARE:
+		return
+	# A warning or hit can supersede ambiguous noise once. Never queue competing turns.
+	if (attention_point.is_finite() or local_time < _next_look_at) and (
+			not priority or _priority_look or is_instance_valid(_converting_resident)):
+		return
+	if not _can_look(converting != null) or (converting != null and not sensor.can_see(converting)):
+		return
+	_priority_look = priority
+	_converting_resident = converting
+	attention_point = origin
+	var guard: bool = villager.guard_ai != null
+	if look_direction.is_zero_approx():
+		_turn_at = local_time + (rng.randf_range(0.1, 0.3) if guard else rng.randf_range(0.2, 0.5))
+	else:
+		# Already stationary. Switch direction without taking a step along the old path.
+		look_direction = Vector2.ZERO
+		_turn_at = local_time
+	if converting == null:
+		_watch_until = _turn_at + (rng.randf_range(1.5, 2.5) if guard else rng.randf_range(1.2, 2.0))
+
+
+func cancel_look() -> void:
+	_converting_resident = null
+	attention_point = Vector2.INF
+	look_direction = Vector2.ZERO
+	_next_look_at = local_time + (2.0 if villager.guard_ai != null else 3.0)
+
+
+func observe() -> bool:
+	var visual := is_instance_valid(_converting_resident)
+	if visual:
+		# The resident leaves the scene when the clip hands off to the actual zombie.
+		# Leave a short window for the next physics sample to start ordinary recognition.
+		_watch_until = local_time + 0.1
+	var recognizing: bool = sensor.awareness == sensor.Awareness.RECOGNIZING
+	# Allow one recognition window even if several targets cross the field of view.
+	var deadline: float = _watch_until + (sensor.recognition_delay_max if recognizing else 0.0)
+	if (not _can_look(visual) or sensor.awareness == sensor.Awareness.AWARE
+			or (recognizing and look_direction.is_zero_approx())
+			or local_time >= deadline):
+		cancel_look()
+		return false
+	if local_time < _turn_at:
+		return false
+	if look_direction.is_zero_approx():
+		# A walking observer can round a corner during the reaction delay.
+		if visual and not sensor.can_see(_converting_resident):
+			cancel_look()
+			return false
+		look_direction = global_position.direction_to(attention_point)
+		if look_direction.is_zero_approx():
+			cancel_look()
+			return false
+	return true
 
 
 func _remember_observation(target: Node2D) -> void:
@@ -63,6 +172,8 @@ func _update_escape_warning() -> void:
 	if villager.has_tactical_controller(): return # guards use their own local protocol
 	var reaction = villager.threat_reaction
 	if not reaction.seeking_home or reaction.report_based or reaction.reaction_state == reaction.Reaction.FROZEN: return
+	# All listeners reject locations until the navigation map has synchronized.
+	if NavigationServer2D.map_get_iteration_id(villager.get_world_2d().navigation_map) == 0: return
 	next_escape_warning = local_time + maxf(escape_warning_interval, duplicate_refresh_interval + 0.01)
 	var target = villager.get_recognized_threat()
 	if is_instance_valid(target) and sensor._is_visible_target(target): _remember_observation(target)
@@ -214,14 +325,14 @@ func hear_break_in(incident: int, origin: Vector2, approach: Vector2) -> bool:
 func _accept_report(point: Vector2, incoming: Dictionary = {}) -> bool:
 	if has_report() and point.distance_to(reported_position) <= maxf(duplicate_distance, 0) and local_time - received_at < maxf(duplicate_refresh_interval, 0):
 		return false
+	var lifetime := maxf(report_duration, 0)
+	if incoming.has("observed_at") and villager.defense != null:
+		lifetime -= maxf(villager.defense.elapsed - float(incoming.observed_at), 0.0)
+	if lifetime <= 0.0:
+		return false
 	reported_position = point
 	received_at = local_time
-	remaining = maxf(report_duration, 0)
-	if incoming.has("observed_at") and villager.defense != null:
-		remaining = minf(remaining, maxf(report_duration - (villager.defense.elapsed - float(incoming.observed_at)), 0.0))
-	if remaining == 0:
-		clear_report()
-		return false
+	remaining = lifetime
 	reports_received += 1
 	villager.threat_reaction.respond_to_report(point)
 	queue_redraw()

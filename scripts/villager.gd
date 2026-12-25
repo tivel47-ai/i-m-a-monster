@@ -1,4 +1,8 @@
 extends CharacterBody2D
+const COMBAT_MOVEMENT = preload("res://scripts/combat_movement.gd")
+const COMBAT_TARGET = preload("res://scripts/local_combat_target.gd")
+const COMBAT_NOISE = preload("res://scripts/combat_noise.gd")
+const ATTACK_CYCLE = preload("res://scripts/attack_cycle.gd")
 const AUDIO = preload("res://scripts/audio/audio_manager.gd")
 const DEFENDER_PROJECTILE = preload("res://scripts/defender_projectile.gd")
 
@@ -15,7 +19,7 @@ const EXPOSED_INFECTION_TEXTURE := preload("res://assets/sprites/effects/priest/
 const MISSION_BALANCE = preload("res://scripts/mission_one_unit_balance.gd")
 const UNIT_VISION = preload("res://scripts/unit_vision.gd")
 const ZOMBIE = preload("res://scripts/zombie.gd")
-var melee_route: LOCAL_MELEE_ROUTE
+var melee_route := LOCAL_MELEE_ROUTE.new()
 var unit_vision: UNIT_VISION
 var _body_sprite: Sprite2D
 var _civilian_visual: PEASANT_VISUAL
@@ -82,7 +86,14 @@ enum InfectionSource { NONE, ZOMBIE_COMBAT, PLAYER_ABILITY }
 @export var defense_ranged_interval: float = -1.0
 @export var defense_weapon_range: float = 150.0
 @export var defense_projectile_speed: float = 280.0
-var ranged_ready_at: float = 0.0
+var combat_movement := COMBAT_MOVEMENT.new()
+var _retreat_step := false
+var _peaceful_step := false
+var _next_pain_cry := 0.0
+var ranged_clock := ATTACK_CYCLE.WeaponClock.new()
+var ranged_ready_at: float:
+	get: return ranged_clock.ready_at
+	set(value): ranged_clock.ready_at = value
 var _one_way_contacts: Array[Node2D] = []
 
 @export_group("Peaceful activities")
@@ -114,10 +125,12 @@ var _one_way_contacts: Array[Node2D] = []
 @export var social_local_rules: Vector3 = Vector3(0.8, 1.0, 1.2)
 @export var wander_local_rules: Vector3 = Vector3(1.3, 0.5, 1.8)
 @export_range(0, 1, 0.01) var local_long_move_chance: float = 0.1
+@export_range(0, 1, 0.01) var idle_glance_chance := 0.25
 
 var _using_zone: bool = false
 var current_zone: ActivityZone2D
 var local_wait_remaining: float = 0.0
+var _glance_at_remaining := -1.0
 var _last_local_origin: Vector2 = Vector2.INF
 var current_activity: Activity = Activity.NONE
 var is_performing_activity: bool = false
@@ -177,7 +190,7 @@ var _balance_profile: Dictionary = {}
 
 @onready var polygon: Polygon2D = $Polygon2D
 @onready var transformation_timer: Timer = $TransformationTimer
-@onready var encounter_attack_timer: Timer = Timer.new()
+@onready var encounter_attack_timer := ATTACK_CYCLE.new()
 @onready var death_marker_a: Line2D = $DeathMarkerA
 @onready var death_marker_b: Line2D = $DeathMarkerB
 @onready var _audio := AUDIO.service() as AUDIO
@@ -227,6 +240,10 @@ func tactical_move_speed(fallback: float) -> float:
 	return fallback if _balance_profile.is_empty() else base_tactical_move_speed(fallback) * MISSION_BALANCE.COMBAT_SPEED_FACTOR
 
 
+func walking_move_speed(speed: float) -> float:
+	return speed if _balance_profile.is_empty() else speed * MISSION_BALANCE.WALK_SPEED_FACTOR
+
+
 func running_move_speed(speed: float) -> float:
 	return speed if _balance_profile.is_empty() else speed * MISSION_BALANCE.RUN_SPEED_FACTOR
 
@@ -256,18 +273,21 @@ func melee_reach() -> float:
 	return ZOMBIE.INFECTION_DISTANCE * modifiers.z
 
 
+## Both directions use the same geometry, but each attacker supplies its own reach.
+func in_melee_reach(enemy: Node2D, reach: float) -> bool:
+	return ATTACK_CYCLE.in_reach(self, enemy, reach)
+
+
 func try_melee_contact(enemy: Node2D) -> bool:
 	if threat_detection.knows_exposure(enemy):
 		if not (guard_ai != null or priest_guard != null or has_civilian_melee_weapon() or has_civilian_ranged_weapon()):
 			return false
-		return global_position.distance_to(enemy.global_position) <= melee_reach() \
-			and civilian_attack_line_clear(enemy) and begin_encounter(Color.WHITE, enemy, true)
+		return in_melee_reach(enemy, melee_reach()) and begin_encounter(Color.WHITE, enemy, true)
 	if not has_civilian_melee_weapon():
 		return enemy.engage_defender(self)
-	var separation := global_position.distance_to(enemy.global_position)
-	if separation > melee_reach() or not civilian_attack_line_clear(enemy):
+	if not in_melee_reach(enemy, melee_reach()):
 		return false
-	if separation <= ZOMBIE.INFECTION_DISTANCE:
+	if global_position.distance_to(enemy.global_position) <= ZOMBIE.INFECTION_DISTANCE:
 		return enemy.engage_defender(self)
 	# A long weapon can make contact before the monster can bite back.
 	return begin_encounter(Color.WHITE, enemy, true)
@@ -314,7 +334,7 @@ func apply_civilian_weapon(profile: Dictionary) -> void:
 		defense_ranged_damage = profile.damage
 		defense_ranged_interval = profile.interval
 		if not _balance_profile.is_empty():
-			defense_ranged_interval /= MISSION_BALANCE.ATTACK_FREQUENCY_FACTOR
+			defense_ranged_interval *= MISSION_BALANCE.ATTACK_INTERVAL_FACTOR
 		defense_weapon_range = profile.reach
 		defense_projectile_speed = profile.speed
 		if not encounter_attack_timer.is_stopped():
@@ -325,6 +345,8 @@ func apply_civilian_weapon(profile: Dictionary) -> void:
 		attack_interval = _balance_profile.armed_interval * modifiers.y
 		# Updating wait_time only changes the following cycle, not the active one.
 		encounter_attack_timer.wait_time = attack_interval
+	if is_instance_valid(encounter_attack_timer.target):
+		_update_melee_cycle()
 	civilian_weapon_changed.emit(escort.weapon)
 
 
@@ -343,6 +365,21 @@ func note_barricade_work_visual() -> void:
 
 func civilian_torch_world_point() -> Vector2:
 	return _civilian_visual.torch_world_point() if _civilian_visual != null else global_position
+
+
+func hold_civilian_position(enemy: Node2D) -> bool:
+	if melee_route.target != null:
+		melee_route.cancel()
+	if has_destination or not velocity.is_zero_approx() or current_activity != Activity.NONE:
+		_stop_movement()
+	if has_civilian_ranged_weapon() and try_fire_defense_bolt(enemy):
+		return true
+	var direction := enemy.global_position - global_position
+	if _civilian_visual != null:
+		_civilian_visual._aim(direction)
+	elif unit_vision != null:
+		unit_vision.face_at_rest(direction)
+	return false
 
 
 func try_fire_defense_bolt(enemy: Node2D, low_cover: Array[RID] = []) -> bool:
@@ -364,10 +401,10 @@ func try_fire_defense_bolt(enemy: Node2D, low_cover: Array[RID] = []) -> bool:
 		_crossbow_visual.hold_aim()
 	elif civilian_shot and _civilian_visual != null:
 		_civilian_visual.hold_civilian_aim(offset)
-	if defense.elapsed < ranged_ready_at:
-		return true
 	var interval := defense_ranged_interval if defense_ranged_interval >= 0.0 else attack_interval
-	ranged_ready_at = defense.elapsed + maxf(interval, 0.01)
+	var recovery := minf(0.36, interval * 0.23) if civilian_shot else CROSSBOW_VISUAL.RELOAD_DELAY
+	if not ranged_clock.try_release(defense.elapsed, interval, recovery):
+		return true
 	var battlefield: Node2D = defense.get_parent()
 	if is_instance_valid(interior_building) and battlefield.get_meta(&"building_depth_sort", false):
 		battlefield = interior_building.layout.airborne_effect_layer()
@@ -401,6 +438,8 @@ func try_fire_defense_bolt(enemy: Node2D, low_cover: Array[RID] = []) -> bool:
 		bolt.display_origin_offset = _crossbow_visual.bolt_display_offset()
 		bolt.display_convergence_distance = maxf(offset.length(), 1.0)
 	battlefield.add_child(bolt)
+	if guard_variant == MISSION_BALANCE.CROSSBOW and defense.combat_noise != null:
+		defense.combat_noise.emit_from(self, COMBAT_NOISE.CROSSBOW)
 	if civilian_shot:
 		civilian_projectile_released.emit(bolt)
 	return true
@@ -411,15 +450,10 @@ func apply_armed_combat_profile() -> void:
 		return
 	attack_damage = _balance_profile.armed_damage
 	attack_interval = _balance_profile.armed_interval
-	if not encounter_attack_timer.is_stopped():
-		var elapsed := encounter_attack_timer.wait_time - encounter_attack_timer.time_left
-		encounter_attack_timer.start(maxf(attack_interval - elapsed, 0.01))
 	encounter_attack_timer.wait_time = attack_interval
 
 
 func _ready() -> void:
-	if LOCAL_MELEE_ROUTE.enabled_for(self):
-		melee_route = LOCAL_MELEE_ROUTE.new()
 	add_to_group("activity_zone_residents")
 	current_health = maxf(max_health, 0.0)
 	if not _balance_profile.is_empty():
@@ -428,7 +462,7 @@ func _ready() -> void:
 	encounter_attack_timer.name = "EncounterAttackTimer"
 	if _can_counterattack():
 		encounter_attack_timer.wait_time = maxf(attack_interval, 0.01)
-	encounter_attack_timer.timeout.connect(_on_encounter_attack_timer_timeout)
+	encounter_attack_timer.impact_due.connect(_on_encounter_attack_timer_timeout)
 	add_child(encounter_attack_timer)
 	_setup_body_sprite()
 	# Crossbow tactics already set the resident's heading on firing and after disengagement.
@@ -583,23 +617,48 @@ func _clear_activity_pose(pose: Sprite2D) -> void:
 		_body_sprite.show()
 
 
+func guard_look_direction() -> Vector2:
+	if local_warning.attention_point.is_finite():
+		return local_warning.look_direction
+	if guard_patrol != null and threat_detection.awareness == threat_detection.Awareness.UNAWARE:
+		return guard_patrol.look_direction
+	return Vector2.ZERO
+
+
 func _physics_process(delta: float) -> void:
+	_retreat_step = false
+	_peaceful_step = false
+	_update_actions(delta)
+	if not _peaceful_step or local_warning.attention_point.is_finite():
+		_glance_at_remaining = -1.0
+		if guard_patrol != null:
+			guard_patrol.cancel_scan()
+	if not _peaceful_step and local_warning.attention_point.is_finite():
+		local_warning.cancel_look()
+	if infection_state == InfectionState.IN_COLLISION:
+		if (not _retreat_step and has_civilian_melee_weapon()
+			and not is_instance_valid(building_task) and not threat_reaction.is_exposure_frozen()):
+			close_civilian_melee_gap(delta)
+		combat_movement.update_retreat(_retreat_step, global_position, delta)
+		if not combat_movement.can_counterattack():
+			encounter_attack_timer.interrupt()
+		elif encounter_attack_timer.is_stopped():
+			_update_melee_cycle()
+
+
+func _update_actions(delta: float) -> void:
 	var has_corruption_abilities: bool = is_instance_valid(priest_ai) and priest_ai.corruption_enabled
 	if has_corruption_abilities:
 		priest_ai.update_corruption(delta)
-	for enemy in encounter_participants.duplicate():
-		var live_zombie := is_instance_valid(enemy) and enemy is ZOMBIE
-		if live_zombie and not (has_civilian_melee_weapon() or has_civilian_ranged_weapon()): continue
-		var reach := melee_reach()
-		if live_zombie and not _one_way_contacts.has(enemy): reach = maxf(reach, ZOMBIE.INFECTION_DISTANCE)
-		if (not is_instance_valid(enemy) or not enemy.is_alive()
-			or global_position.distance_to(enemy.global_position) > reach
-			or not civilian_attack_line_clear(enemy)):
-			leave_encounter(enemy)
+	if not encounter_participants.is_empty():
+		_refresh_melee_contacts()
 	if threat_reaction.is_exposure_frozen():
 		threat_reaction.update_exposure_freeze(delta)
 		return
 	if is_instance_valid(building_task):
+		if local_warning.attention_point.is_finite() and building_task == interior_building:
+			_peaceful_step = true
+			local_warning.observe()
 		if has_corruption_abilities:
 			if building_task != interior_building or not building_task.resident_at_rest(self):
 				priest_ai.interrupt_maledictum(&"building_task")
@@ -618,11 +677,18 @@ func _physics_process(delta: float) -> void:
 		if is_instance_valid(priest_ai): priest_ai.interrupt_maledictum(&"holy_beacon")
 		_stop_movement()
 		return
+	if autonomous_movement_enabled and infection_state == InfectionState.IN_COLLISION:
+		if threat_reaction.is_escaping() and threat_reaction.update_response(delta):
+			return
+		if has_civilian_ranged_weapon() and escort.continue_ranged_retreat(delta):
+			return
+		if (is_instance_valid(priest_ai) and priest_ai.alarm_active()
+			and (not is_instance_valid(defense.organized) or not defense.organized.active())):
+			priest_ai.interrupt_maledictum(&"alarm_shelter")
+			if priest_ai.update_priest(delta): return
 	if threat_reaction.exposure_retreat and is_available_for_infection():
 		if threat_reaction.update_response(delta): return
 	if has_corruption_abilities and _update_priest_actions(delta): return
-	if has_civilian_melee_weapon():
-		close_civilian_melee_gap(delta)
 	if defense != null and priest_guard != null and autonomous_movement_enabled:
 		if priest_guard.update_ai(delta): return
 	if defense != null and guard_ai != null and autonomous_movement_enabled:
@@ -631,6 +697,8 @@ func _physics_process(delta: float) -> void:
 		if defense.organized.update_actor(self, delta): return
 	if escort != null and autonomous_movement_enabled and infection_state == InfectionState.IN_COLLISION:
 		escort.update_combat()
+		if threat_reaction.is_escaping() and threat_reaction.update_response(delta):
+			return
 	if not autonomous_movement_enabled or infection_state != InfectionState.AVAILABLE:
 		if not threat_reaction.exposure_retreat:
 			threat_reaction.cancel_response()
@@ -643,7 +711,20 @@ func _physics_process(delta: float) -> void:
 		if is_instance_valid(priest_ai) and priest_ai.update_priest(delta): return
 		if escort != null and escort.update_escort(delta): return
 		if not has_tactical_controller() and threat_reaction.update_response(delta): return
+	# All tactical actions take precedence. Pause without releasing the path or patrol.
+	_peaceful_step = true
+	if local_warning.attention_point.is_finite():
+		if is_performing_activity and is_instance_valid(current_zone) and _work_well(current_zone) != null:
+			local_warning.cancel_look()
+		elif local_warning.observe():
+			velocity = Vector2.ZERO
+			navigation_agent.velocity = Vector2.ZERO
+			if _body_sprite == null:
+				unit_vision.face_at_rest(local_warning.look_direction)
+			return
 	if guard_patrol!=null and guard_patrol.update_patrol(delta):
+		if _body_sprite == null and not guard_patrol.look_direction.is_zero_approx():
+			unit_vision.face_at_rest(guard_patrol.look_direction)
 		return
 	if _using_zone:
 		if not is_instance_valid(current_zone) or not current_zone.allows_resident(self) or not current_zone.has_valid_polygon():
@@ -704,14 +785,14 @@ func _update_priest_actions(delta: float) -> bool:
 
 
 func _uses_local_melee_route(enemy: Node2D) -> bool:
-	return melee_route != null and melee_route.applies(self, enemy, melee_reach())
+	return melee_route.applies(self, enemy, melee_reach())
 
 
 func _advance_melee_route(
 	enemy: Node2D, speed: float, delta: float, home := Vector2.INF, leash := INF
 ) -> bool:
-	melee_route.update(self, enemy, melee_reach(), home, leash)
-	if melee_route.path.is_empty():
+	melee_route.update(self, enemy, melee_reach(), home, leash, COMBAT_TARGET.enabled(self))
+	if melee_route.path.is_empty() and not melee_route.pending:
 		return false
 	if has_destination:
 		_stop_movement()
@@ -739,6 +820,8 @@ func _advance_navigation(goal: Vector2, speed: float, delta: float, tolerance :=
 		_track_route_progress(next_position, speed, delta)
 		if _route_stalled_seconds >= MOVEMENT_STALL_TIMEOUT:
 			return NavigationResult.FAILED
+	# Only a current route submitted by the active controller can move in contact.
+	_retreat_step = infection_state == InfectionState.IN_COLLISION
 	navigation_agent.velocity = global_position.direction_to(next_position) * maxf(speed, 0.0)
 	return NavigationResult.MOVING
 
@@ -918,6 +1001,7 @@ func _stop_movement() -> void:
 	_using_zone = false
 	current_zone = null
 	local_wait_remaining = 0.0
+	_glance_at_remaining = -1.0
 	_last_local_origin = Vector2.INF
 	has_destination = false
 	current_activity = Activity.NONE
@@ -958,9 +1042,9 @@ func _civilian_local_rules(activity: Activity) -> Vector3:
 
 
 func _zone_local_speed() -> float:
-	var speed := minf(maxf(current_zone.local_move_speed, 0.0), maxf(move_speed, 0.0) * 0.9)
+	var speed := minf(maxf(walking_move_speed(current_zone.local_move_speed), 0.0), maxf(move_speed, 0.0) * 0.9)
 	if priest_routine != null and priest_routine.routine_enabled and priest_routine.zone_territory(current_zone) in [0, 1]:
-		speed = minf(speed, maxf(priest_routine.primary_local_speed, 0.0))
+		speed = minf(speed, maxf(walking_move_speed(priest_routine.primary_local_speed), 0.0))
 	return speed
 
 
@@ -990,6 +1074,47 @@ func _begin_local_pause() -> void:
 	var interval := current_zone.local_pause_duration * maxf(_local_rules(current_activity).y, 0.0)
 	var minimum := maxf(interval.x, 0.25)
 	local_wait_remaining = randf_range(minimum, maxf(interval.y, minimum))
+	_glance_at_remaining = -1.0
+	var available := minf(local_wait_remaining, wait_remaining)
+	if available < 2.5 or unit_vision == null or defense == null or idle_glance_chance <= 0.0:
+		return
+	if get_meta(&"village_role", &"") not in [&"peasant", &"artisan"]:
+		return
+	var chance := idle_glance_chance * (2.0 if current_activity == Activity.SOCIAL else 1.0)
+	if defense.idle_rng.randf() < chance:
+		_glance_at_remaining = local_wait_remaining - available * defense.idle_rng.randf_range(0.3, 0.6)
+
+
+func _social_direction() -> Vector2:
+	# Only sample at the instant of a glance. No ongoing tracking or reciprocal order.
+	var nearest := 72.0
+	var direction := Vector2.ZERO
+	for other in defense.nearby(self, nearest, 8, 8):
+		if not other.is_in_group(&"civilian_warning_receivers") or other.current_zone != current_zone:
+			continue
+		if not other.is_performing_activity or other.has_destination or not other.is_available_for_infection():
+			continue
+		var distance := global_position.distance_to(other.global_position)
+		if distance <= nearest and threat_detection.can_see(other):
+			nearest = distance
+			direction = global_position.direction_to(other.global_position)
+	return direction
+
+
+func _glance_during_pause() -> void:
+	_glance_at_remaining = -1.0
+	if (defense.alert.level >= defense.alert.Level.ALARM or local_warning.attention_point.is_finite()
+			or threat_detection.awareness != threat_detection.Awareness.UNAWARE
+			or threat_reaction.seeking_home or escort == null or is_instance_valid(escort.leader) or escort.armed):
+		return
+	var direction := _social_direction() if current_activity == Activity.SOCIAL else Vector2.ZERO
+	if direction.is_zero_approx():
+		var side := -1.0 if defense.idle_rng.randf() < 0.5 else 1.0
+		direction = Vector2.from_angle(unit_vision.facing_angle() + side * PI / 4.0)
+	if _civilian_visual != null:
+		_civilian_visual.glance(direction)
+	else:
+		unit_vision.face_at_rest(direction)
 
 
 func _update_zone_activity(delta: float) -> void:
@@ -1003,6 +1128,8 @@ func _update_zone_activity(delta: float) -> void:
 			priest_routine.activity_completed(current_zone)
 		_stop_movement()
 		return
+	if not has_destination and local_wait_remaining <= _glance_at_remaining:
+		_glance_during_pause()
 	_advance_local_zone_cycle(delta)
 
 
@@ -1075,13 +1202,17 @@ func _advance_local_zone_cycle(delta: float) -> void:
 func _on_navigation_velocity_computed(safe_velocity: Vector2) -> void:
 	if is_instance_valid(building_task):
 		return
+	if not local_warning.look_direction.is_zero_approx():
+		velocity = Vector2.ZERO
+		return
 	if (
 		autonomous_movement_enabled and infection_state == InfectionState.AVAILABLE
-		and melee_route != null and not melee_route.path.is_empty()
+		and not melee_route.path.is_empty()
 		and melee_route.last_update == Engine.get_physics_frames()
 	):
 		return
-	if not autonomous_movement_enabled or infection_state != InfectionState.AVAILABLE or not (has_destination or threat_reaction.has_route):
+	var retreat := infection_state == InfectionState.IN_COLLISION and _retreat_step
+	if not autonomous_movement_enabled or not (is_available_for_infection() or retreat) or not (has_destination or threat_reaction.has_route):
 		velocity = Vector2.ZERO
 		return
 	if _using_zone and not is_instance_valid(current_zone):
@@ -1141,7 +1272,7 @@ func get_recognized_threat() -> Node2D:
 
 func _on_threat_recognized(zombie: Node2D) -> void:
 	if is_available_for_infection():
-		if not has_tactical_controller() and (escort == null or not escort.can_start_local_defense(zombie)):
+		if not has_tactical_controller() and (escort == null or not escort.handles_sighting(zombie)):
 			threat_reaction.recognize_threat(zombie)
 		threat_recognized.emit(zombie)
 
@@ -1264,11 +1395,28 @@ func apply_player_infection(duration: float) -> bool:
 	return true
 
 
+func _signal_attack_noise() -> void:
+	if not is_instance_valid(defense) or defense.combat_noise == null:
+		return
+	if is_instance_valid(interior_building) or defense.alert.level >= defense.alert.Level.ALARM:
+		return
+	if defense.elapsed < _next_pain_cry:
+		defense.combat_noise.emit_from(self, COMBAT_NOISE.MELEE)
+		return
+	_next_pain_cry = defense.elapsed + 5.0
+	defense.combat_noise.emit_from(self, COMBAT_NOISE.CRY)
+	if _audio != null and _audio.owns(self) and get_meta(&"village_role", &"") in [&"peasant", &"artisan"]:
+		_audio.play_at(&"human.civilian.fear", global_position, get_instance_id())
+
+
 func take_damage(amount: float, attacker: Node = null, organic_melee := false) -> void:
 	if not is_alive() or current_health <= 0.0 or amount <= 0.0:
 		return
 
 	threat_reaction.interrupt_warning()
+	var monster_hit := is_instance_valid(attacker) and attacker.is_in_group(&"player_units")
+	if monster_hit:
+		_signal_attack_noise()
 	current_health = maxf(current_health - amount, 0.0)
 	if organic_melee and _audio != null and _audio.owns(self) \
 		and get_meta("village_role", &"peasant") in [&"peasant", &"artisan", &"priest"]:
@@ -1276,6 +1424,8 @@ func take_damage(amount: float, attacker: Node = null, organic_melee := false) -
 	queue_redraw()
 	if current_health > 0.0:
 		_show_blood_hit(attacker, false)
+		if monster_hit and is_instance_valid(defense) and defense.react_to_monster_hits:
+			threat_reaction.on_monster_hit(attacker)
 		if has_exposed_infection() and is_instance_valid(attacker) and attacker.is_in_group("activity_zone_residents"):
 			threat_reaction.flee_attacker(attacker)
 		if _church_visual != null:
@@ -1427,15 +1577,25 @@ func begin_encounter(result_color: Color, zombie: Node2D, one_way := false) -> b
 
 	var starting_encounter := infection_state == InfectionState.AVAILABLE
 	if starting_encounter:
+		melee_route.cancel()
+		var escaping: bool = autonomous_movement_enabled and threat_reaction.is_escaping()
 		if not is_instance_valid(interior_building) and not has_tactical_controller():
 			threat_reaction.seeking_home = true
-			threat_reaction.threat_position = zombie.global_position
+			if not escaping:
+				threat_reaction.threat_position = zombie.global_position
 			local_warning._remember_observation(zombie)
 		infection_state = InfectionState.IN_COLLISION
-		if not threat_reaction.exposure_retreat:
-			threat_reaction.cancel_response()
-		threat_detection.reset_awareness()
-		_begin_wait()
+		if escaping:
+			threat_reaction.continue_escape(zombie)
+			_retreat_step = threat_reaction.has_route
+		elif autonomous_movement_enabled and has_civilian_ranged_weapon() and escort.has_ranged_retreat():
+			_retreat_step = true
+		else:
+			if not threat_reaction.exposure_retreat:
+				threat_reaction.cancel_response()
+			threat_detection.reset_awareness()
+			_begin_wait()
+		combat_movement.update_retreat(_retreat_step, global_position, 0.0)
 		converted_color = result_color
 	var new_contact := not encounter_participants.has(zombie)
 	if new_contact:
@@ -1444,8 +1604,7 @@ func begin_encounter(result_color: Color, zombie: Node2D, one_way := false) -> b
 			_one_way_contacts.append(zombie)
 	if not one_way:
 		_one_way_contacts.erase(zombie)
-	if (new_contact or has_civilian_ranged_weapon()) and _can_counterattack() and encounter_attack_timer.is_stopped():
-		encounter_attack_timer.start()
+	_update_melee_cycle()
 	if starting_encounter:
 		encounter_started.emit(zombie)
 	return true
@@ -1455,28 +1614,69 @@ func is_encounter_owner(zombie: Node2D) -> bool:
 	return encounter_participants.has(zombie) and not _one_way_contacts.has(zombie)
 
 
+func _refresh_melee_contacts() -> void:
+	for enemy in encounter_participants.duplicate():
+		if not is_instance_valid(enemy):
+			leave_encounter(enemy)
+			continue
+		var mutual := enemy is ZOMBIE and is_encounter_owner(enemy)
+		if mutual:
+			if not in_melee_reach(enemy, ZOMBIE.INFECTION_DISTANCE):
+				release_zombie_contact(enemy)
+			elif (encounter_attack_timer.target == enemy
+				and global_position.distance_squared_to(enemy.global_position) > melee_reach() ** 2):
+				# A shorter weapon can lose its own windup while still under attack.
+				encounter_attack_timer.interrupt()
+			continue
+		if not in_melee_reach(enemy, melee_reach()):
+			leave_encounter(enemy)
+
+
+func release_zombie_contact(zombie: Node2D, new_order := false) -> void:
+	# Whichever actor updates first, losing reach ends the timer, not the pursuit.
+	var keep_pursuit: bool = (
+		not new_order and is_alive() and zombie.is_alive()
+		and not is_instance_valid(interior_building) and not is_instance_valid(zombie.interior_building)
+	)
+	# Only the unit receiving an order cancels its own swing. A longer weapon
+	# can also keep its contact after the other side runs out of reach.
+	if (new_order or melee_reach() > ZOMBIE.INFECTION_DISTANCE) and _valid_melee_target(zombie):
+		if not _one_way_contacts.has(zombie):
+			_one_way_contacts.append(zombie)
+		zombie.on_encounter_ended(self, keep_pursuit)
+	else:
+		leave_encounter(zombie, keep_pursuit)
+
+
 func cancel_encounter() -> void:
 	for participant in encounter_participants.duplicate():
 		leave_encounter(participant)
 
 
-func leave_encounter(zombie: Variant) -> void:
+func leave_encounter(zombie: Variant, keep_pursuit := false) -> void:
 	if is_instance_valid(zombie):
 		if not encounter_participants.has(zombie): return
 		encounter_participants.erase(zombie)
 		var one_way := _one_way_contacts.has(zombie)
 		_one_way_contacts.erase(zombie)
-		if not one_way and zombie.has_method("on_encounter_ended"): zombie.call("on_encounter_ended", self)
+		if not one_way and zombie.has_method("on_encounter_ended"):
+			zombie.on_encounter_ended(self, keep_pursuit)
 	else:
 		# A despawned opponent cannot be passed to a typed Array.has/erase.
 		for index in range(encounter_participants.size() - 1, -1, -1):
 			if not is_instance_valid(encounter_participants[index]): encounter_participants.remove_at(index)
 		_one_way_contacts = _one_way_contacts.filter(func(enemy): return is_instance_valid(enemy))
-	if encounter_participants.is_empty():
-		encounter_attack_timer.stop()
+	var locked := encounter_attack_timer.target
+	if encounter_participants.is_empty() or not is_instance_valid(locked) or locked == zombie:
+		encounter_attack_timer.interrupt()
+		if not encounter_participants.is_empty():
+			_update_melee_cycle()
 	if encounter_participants.is_empty() and infection_state == InfectionState.IN_COLLISION:
 		infection_state = InfectionState.AVAILABLE
-		if not is_instance_valid(interior_building) and not has_tactical_controller(): threat_reaction.request_reassessment()
+		combat_movement.update_retreat(false, global_position, 0.0)
+		_retreat_step = false
+		if not is_instance_valid(interior_building) and not has_tactical_controller() and not threat_reaction.is_escaping():
+			threat_reaction.request_reassessment()
 	elif encounter_participants.is_empty() and infection_state == InfectionState.TRANSFORMING:
 		collision_layer = 0
 		collision_mask = 0
@@ -1488,20 +1688,35 @@ func _end_encounter() -> void:
 		leave_encounter(participant)
 
 
-func _on_encounter_attack_timer_timeout() -> void:
-	if threat_reaction.is_exposure_frozen():
+func _update_melee_cycle(after_hit := false) -> void:
+	var opponent := _encounter_attack_target(after_hit)
+	if opponent == null or threat_reaction.is_exposure_frozen():
+		encounter_attack_timer.interrupt()
 		return
-	var participant := _encounter_attack_target()
-	if participant == null:
-		if encounter_participants.is_empty() or not (has_civilian_melee_weapon() or has_civilian_ranged_weapon()):
-			encounter_attack_timer.stop()
+	var windup := 0.30
+	var recovery := 0.30
+	if get_meta("village_role", "") in ["peasant", "artisan"]:
+		windup = 0.40
+		recovery = minf(0.36, attack_interval * 0.44)
+		if has_civilian_melee_weapon():
+			windup = escort.catalog.STRIKE_WINDUP.get(escort.weapon, windup)
+			recovery = minf(windup, attack_interval * 0.36)
+	var earliest := 0.0
+	if has_civilian_ranged_weapon():
+		earliest = ranged_ready_at - defense.elapsed
+	encounter_attack_timer.track(opponent, attack_interval, windup, recovery, earliest)
+
+
+func _on_encounter_attack_timer_timeout(participant: Node2D = encounter_attack_timer.target) -> void:
+	if not _valid_melee_target(participant) or threat_reaction.is_exposure_frozen():
+		encounter_attack_timer.interrupt()
 		return
-	if has_civilian_ranged_weapon() and defense.elapsed < ranged_ready_at:
-		encounter_attack_timer.start(maxf(ranged_ready_at - defense.elapsed, 0.01))
+	if has_civilian_ranged_weapon() and ranged_ready_at - defense.elapsed > 0.00001:
+		encounter_attack_timer.start(ranged_ready_at - defense.elapsed)
 		encounter_attack_timer.wait_time = attack_interval
 		return
 	if escort != null and escort.catalog != null:
-		ranged_ready_at = defense.elapsed + attack_interval
+		ranged_clock.spend(defense.elapsed, attack_interval, encounter_attack_timer.recovery)
 	if _church_visual != null:
 		_church_visual.play_impact(participant.global_position - global_position, encounter_attack_timer.wait_time)
 	elif _guard_visual != null:
@@ -1517,6 +1732,8 @@ func _on_encounter_attack_timer_timeout() -> void:
 		unit_vision.face(participant.global_position - global_position)
 	var heading := participant.global_position - global_position
 	var armed_melee := has_civilian_melee_weapon()
+	if is_instance_valid(defense) and defense.combat_noise != null:
+		defense.combat_noise.emit_from(self, COMBAT_NOISE.MELEE)
 	if armed_melee and participant is ZOMBIE and _audio != null and _audio.owns(self):
 		var profile: Dictionary = AUDIO.REGISTRY.CIVILIAN_WEAPONS.get(escort.weapon, {})
 		var impact: StringName = profile.get("impact", AUDIO.REGISTRY.FLESH)
@@ -1527,29 +1744,33 @@ func _on_encounter_attack_timer_timeout() -> void:
 		participant.take_damage(attack_damage, self, true)
 	if armed_melee or has_civilian_ranged_weapon():
 		civilian_melee_executed.emit(participant)
+	# Только между ударами. Смерть или уход цели уже могли запустить новый цикл.
+	if (encounter_participants.size() > 1 and encounter_attack_timer.target == participant
+			and COMBAT_TARGET.enabled(self)):
+		_update_melee_cycle(true)
 
 
 func _can_counterattack() -> bool:
-	return priest_routine == null and get_meta("village_role", "") != "priest"
+	return combat_movement.can_counterattack() and priest_routine == null and get_meta("village_role", "") != "priest"
 
 
-func _encounter_attack_target() -> Node2D:
-	if not _can_counterattack() or not is_alive():
-		return null
+func _valid_melee_target(opponent: Node) -> bool:
+	return (
+		_can_counterattack() and is_instance_valid(opponent) and encounter_participants.has(opponent)
+		and opponent.has_method("take_damage") and in_melee_reach(opponent, melee_reach())
+	)
+
+
+func _encounter_attack_target(after_hit := false) -> Node2D:
+	var locked := encounter_attack_timer.target
+	var valid := _valid_melee_target(locked)
+	if valid and not after_hit:
+		return locked
+	if after_hit or (encounter_participants.size() > 1 and COMBAT_TARGET.enabled(self)):
+		var available := encounter_participants.filter(_valid_melee_target)
+		return COMBAT_TARGET.choose(self, available, locked if valid else null)
 	for participant in encounter_participants:
-		if (
-			is_instance_valid(participant)
-			and participant.has_method("is_alive")
-			and participant.has_method("take_damage")
-			and participant.call("is_alive")
-		):
-			var equipped := has_civilian_melee_weapon() or has_civilian_ranged_weapon()
-			if threat_detection.knows_exposure(participant) and (global_position.distance_to(participant.global_position) > melee_reach() or not civilian_attack_line_clear(participant)):
-				continue
-			if equipped and (global_position.distance_to(participant.global_position) > melee_reach() or not civilian_attack_line_clear(participant)):
-				continue
-			if is_instance_valid(interior_building) and not equipped and participant is ZOMBIE and (global_position.distance_to(participant.global_position) > melee_reach() or not participant._has_line_of_sight(self)):
-				continue
+		if _valid_melee_target(participant):
 			return participant
 	return null
 

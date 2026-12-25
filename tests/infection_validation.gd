@@ -261,7 +261,7 @@ func check_brute_conversion_frames() -> void:
 func enable_brute_conversions() -> void:
 	var state := PROGRESSION._fresh_state()
 	state.paid[PROGRESSION.BRUTE] = [PROGRESSION.NODES[PROGRESSION.BRUTE].costs[0]]
-	mission.mission_build = BruteBuild.new(state, mission.ability_runtime()._character_width, mission.unit_balance_v03)
+	mission.mission_build = BruteBuild.new(state, mission.ability_runtime()._character_width, mission.use_mission_unit_balance)
 
 
 func check_guard_and_church_conversion_frames() -> void:

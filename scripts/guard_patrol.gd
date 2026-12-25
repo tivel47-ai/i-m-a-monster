@@ -14,6 +14,7 @@ const MAX_AT_POST := 2
 @export var minimum_post_duration: Vector2 = Vector2(24,40)
 @export var post_radius: float = 220.0
 @export var suspicion_pause_factor: float = 0.6
+@export var scan_enabled := true
 
 var state: State = State.IDLE
 var pause_remaining := 0.0
@@ -29,6 +30,12 @@ var _cursor := 0
 var _retries := 0
 var _first_update := true
 var _route_change_pending := false
+var look_direction := Vector2.ZERO
+var _scan_rng := RandomNumberGenerator.new()
+var _scan_duration := 0.0
+var _scan_forward := Vector2.ZERO
+var _scan_offset := 0.0
+var _recognition_grace := 0.0
 @onready var actor = get_parent()
 
 func _ready() -> void:
@@ -73,12 +80,61 @@ func _can_return() -> bool:
 	return load<MAX_AT_POST and not _incoming()
 
 func cancel_patrol() -> void:
+	cancel_scan()
 	state=State.IDLE
 	pause_remaining=0
 	duty_remaining=0
 	_steps.clear()
 	_cursor=0
 	_retries=0
+
+func cancel_scan() -> void:
+	_scan_duration = 0.0
+	look_direction = Vector2.ZERO
+
+func _start_scan(duration: float) -> void:
+	cancel_scan()
+	if not scan_enabled or actor.unit_vision == null or duration < 1.0:
+		return
+	_scan_duration = duration
+	_scan_forward = Vector2.ZERO
+	# Pick once per stop, independently of navigation and combat randomness.
+	var side := -1.0 if _scan_rng.randf() < 0.5 else 1.0
+	_scan_offset = side * _scan_rng.randi_range(1, 2) * PI / 4.0
+	_recognition_grace = actor.threat_detection.recognition_delay_max
+	if actor.guard_ai != null:
+		_recognition_grace += actor.guard_ai.decision_interval
+
+# Only a sighting at the end of a stop may briefly delay departure.
+func _update_scan(remaining: float, delta: float) -> bool:
+	if _scan_duration <= 0.0:
+		return false
+	var sensor = actor.threat_detection
+	var watching: bool = sensor.awareness != sensor.Awareness.UNAWARE
+	if remaining <= delta:
+		if watching and _recognition_grace > 0.0:
+			look_direction = Vector2.ZERO
+			_recognition_grace -= delta
+			return true
+		cancel_scan()
+		return false
+	if watching:
+		look_direction = Vector2.ZERO
+		return false
+	# Sample the true arrival heading after the final movement frame.
+	var settle := _scan_duration * 0.35 if state == State.POST else 0.35
+	if _scan_duration - remaining < settle:
+		return false
+	if _scan_forward.is_zero_approx():
+		_scan_forward = Vector2.from_angle(actor.unit_vision.facing_angle())
+	var angle := _scan_offset
+	if state == State.PATROL:
+		if remaining <= 0.25:
+			angle = 0.0
+		elif _scan_duration >= 2.5 and remaining <= _scan_duration * 0.5:
+			angle = -signf(_scan_offset) * PI / 4.0
+	look_direction = _scan_forward.rotated(angle)
+	return false
 
 func _stop_velocity() -> void:
 	actor.has_destination=false
@@ -133,6 +189,7 @@ func _arrive_post() -> void:
 	duty_remaining=randf_range(minimum,maxf(minimum_post_duration.y,minimum))
 	actor.wait_remaining=duty_remaining
 	actor._begin_local_pause()
+	_start_scan(actor.local_wait_remaining)
 	post_visits+=1
 	if previous!=null: previous._leave_post()
 
@@ -161,7 +218,12 @@ func update_patrol(delta: float) -> bool:
 		duty_remaining=maxf(duty_remaining-delta,0.0)
 		actor.wait_remaining=duty_remaining
 		# Remain on duty until the relief actually arrives; reuse calm yard movement.
+		if _update_scan(actor.local_wait_remaining, delta):
+			return true
+		var new_pause: bool = actor.has_destination or actor.local_wait_remaining <= delta
 		actor._advance_local_zone_cycle(delta)
+		if new_pause and not actor.has_destination:
+			_start_scan(actor.local_wait_remaining)
 		return true
 	if state==State.PATROL:
 		patrol_seconds+=delta
@@ -174,13 +236,15 @@ func update_patrol(delta: float) -> bool:
 				if peer.actor.global_position.distance_squared_to(_zone().global_position)<nearest.actor.global_position.distance_squared_to(_zone().global_position): nearest=peer
 			# Follow the remaining road circuit to its access junction before returning.
 			if nearest==self and _begin_return(): return true
+	if pause_remaining > 0.0 and _update_scan(pause_remaining, delta):
+		return true
 	pause_remaining=maxf(pause_remaining-delta,0.0)
 	if pause_remaining>0: return true
 	if _steps.is_empty():
 		actor._stop_movement()
 		return true
 	if not actor.has_destination: actor._set_peaceful_destination(_steps[_cursor])
-	var status: int=actor._advance_navigation(actor.destination,minf(patrol_speed,actor.move_speed),delta)
+	var status: int=actor._advance_navigation(actor.destination,minf(actor.walking_move_speed(patrol_speed),actor.move_speed),delta)
 	if status==actor.NavigationResult.MOVING: return true
 	_stop_velocity()
 	if status==actor.NavigationResult.FAILED:
@@ -199,6 +263,8 @@ func update_patrol(delta: float) -> bool:
 		pause_remaining=randf_range(maxf(interval.x,0.0),maxf(interval.y,interval.x))
 		if actor.defense != null and actor.defense.alert.level == actor.defense.alert.Level.SUSPICION:
 			pause_remaining *= maxf(suspicion_pause_factor, 0.0)
+		if status == actor.NavigationResult.ARRIVED:
+			_start_scan(pause_remaining)
 	_cursor+=1
 	if _cursor<_steps.size(): return true
 	if state==State.RETURNING_POST:

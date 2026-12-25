@@ -1,6 +1,8 @@
 extends Node
 ## Mission-scoped clock and physical queries, never a shared tactical blackboard.
 const CORPSE = preload("res://scripts/corpse_perception.gd")
+const COMBAT_NOISE = preload("res://scripts/combat_noise.gd")
+const VISION = preload("res://scripts/unit_vision.gd")
 const GUARD = preload("res://scripts/guard_ai.gd")
 const ESCORT = preload("res://scripts/civilian_escort.gd")
 const PRIEST = preload("res://scripts/priest_ai.gd")
@@ -24,10 +26,25 @@ var priest_ai: Node
 var last_stand: Node
 var _priests: Array[Node] = []
 var guard_group_combat := false
+var local_combat_assessment := false
+var react_to_monster_hits := false
+var local_escape_routes := false
+var local_shelter_choice := false
+var stable_civilian_flight := false
+var combat_noise: COMBAT_NOISE
+var observation_rng := RandomNumberGenerator.new()
+var idle_rng := RandomNumberGenerator.new()
 
 func initialize(residents: Array[Node], village_alert: Node) -> void:
 	alert = village_alert
 	guard_group_combat = get_parent().get_meta("guard_group_combat", false)
+	local_combat_assessment = guard_group_combat and get_parent().get_meta("local_combat_assessment", false)
+	react_to_monster_hits = get_parent().get_meta("react_to_monster_hits", false)
+	local_escape_routes = get_parent().get_meta("local_escape_routes", false)
+	local_shelter_choice = get_parent().get_meta("local_shelter_choice", false)
+	stable_civilian_flight = local_escape_routes and local_shelter_choice and get_parent().get_meta("stable_civilian_flight", false)
+	if get_parent().get_meta("local_combat_noise", false):
+		combat_noise = COMBAT_NOISE.new()
 	if not bell_path.is_empty(): bell = get_node_or_null(bell_path)
 	if bell == null: bell = get_parent().get_node_or_null("VillagePointsOfInterest/Bell")
 	if bell == null: bell = get_parent().get_node_or_null("PointsOfInterest/Bell")
@@ -44,6 +61,9 @@ func initialize(residents: Array[Node], village_alert: Node) -> void:
 	for actor in residents:
 		if actor.priest_routine != null:
 			_register_priest(actor)
+
+func uses_local_assessment() -> bool:
+	return local_combat_assessment and (organized == null or not organized.active())
 
 func register_resident(actor: Node) -> void:
 	actor.defense = self
@@ -119,7 +139,19 @@ func calming(actor: Node2D) -> float:
 func crossing_speed(actor: Node2D) -> float:
 	return last_stand.crossing_speed(actor) if is_instance_valid(last_stand) else 1.0
 
-func nearby(actor: Node2D, radius: float, mask: int = 8) -> Array[Node2D]:
+func notice_conversion(resident: Node2D) -> void:
+	if alert.level >= alert.Level.ALARM:
+		return
+	# Two opportunities per clip, with no polling of the population or hidden infections.
+	var room = resident.interior_building
+	var candidates: Array = room.residents if is_instance_valid(room) else nearby(resident, VISION.RESIDENT_RADIUS, 8, 1024)
+	for witness in candidates:
+		if (is_instance_valid(witness) and witness != resident and witness.is_in_group(&"civilian_warning_receivers")
+				and witness.defense == self):
+			witness.local_warning.notice_conversion(resident, observation_rng)
+
+
+func nearby(actor: Node2D, radius: float, mask: int = 8, limit: int = 64) -> Array[Node2D]:
 	var result: Array[Node2D] = []
 	var shape = CircleShape2D.new()
 	shape.radius = maxf(radius, 0.1)
@@ -128,7 +160,7 @@ func nearby(actor: Node2D, radius: float, mask: int = 8) -> Array[Node2D]:
 	query.transform = Transform2D(0, actor.global_position)
 	query.collision_mask = mask
 	query.exclude = [actor.get_rid()]
-	for hit in actor.get_world_2d().direct_space_state.intersect_shape(query, 64):
+	for hit in actor.get_world_2d().direct_space_state.intersect_shape(query, limit):
 		var body = hit.collider
 		if body is Node2D and get_parent().is_ancestor_of(body) and not result.has(body): result.append(body)
 	return result
@@ -136,7 +168,7 @@ func nearby(actor: Node2D, radius: float, mask: int = 8) -> Array[Node2D]:
 func release_safety(actor: Node2D) -> void:
 	safety_reservations.erase(actor.get_instance_id())
 
-func reserve_safety(actor: Node2D, marker: Node2D, random: RandomNumberGenerator, local: bool = false, local_radius: float = 40.0, marker_radius: float = INF, allowed: Callable = Callable(), area_center: Vector2 = Vector2.INF, area_radius: float = 0.0, area_spacing: float = 0.0) -> Vector2:
+func reserved_safety_points(actor: Node2D) -> PackedVector2Array:
 	# Movement reservations only, never enemy knowledge or an NPC command bus.
 	var reserved = PackedVector2Array()
 	for id in safety_reservations.keys():
@@ -145,6 +177,13 @@ func reserve_safety(actor: Node2D, marker: Node2D, random: RandomNumberGenerator
 		if not is_instance_valid(owner) or not owner.is_alive() or owner.escort == null or is_instance_valid(owner.escort.leader):
 			safety_reservations.erase(id)
 		elif id != actor.get_instance_id(): reserved.append(entry.point)
+	return reserved
+
+func claim_safety_point(actor: Node2D, point: Vector2) -> void:
+	safety_reservations[actor.get_instance_id()] = {"owner": weakref(actor), "point": point}
+
+func reserve_safety(actor: Node2D, marker: Node2D, random: RandomNumberGenerator, local: bool = false, local_radius: float = 40.0, marker_radius: float = INF, allowed: Callable = Callable(), area_center: Vector2 = Vector2.INF, area_radius: float = 0.0, area_spacing: float = 0.0) -> Vector2:
+	var reserved := reserved_safety_points(actor)
 	var zones: Array[Node] = []
 	if not area_center.is_finite():
 		for path in actor.activity_zone_paths:
@@ -176,7 +215,7 @@ func reserve_safety(actor: Node2D, marker: Node2D, random: RandomNumberGenerator
 			if point.distance_to(other) < separation: free = false
 		if not free: continue
 		if not (allowed.call(point) if allowed.is_valid() else reachable(actor, point)): continue
-		safety_reservations[actor.get_instance_id()] = {"owner": weakref(actor), "point": point}
+		claim_safety_point(actor, point)
 		return point
 	return Vector2.INF
 

@@ -38,13 +38,14 @@ func run() -> void:
 		unit.queue_free()
 	await frames(2)
 	_check_escort_stride()
-	await _check_melee_and_work()
 	await _check_shot(&"sling")
 	await _check_shot(&"hunting_bow")
 	await _check_indoor_work("--capture" in OS.get_cmdline_user_args())
 	if "--capture" in OS.get_cmdline_user_args():
 		await _capture()
 	await _check_church_work("--capture" in OS.get_cmdline_user_args())
+	# Обращение создаёт нового зомби на площадке. Проверяем его последним.
+	await _check_melee_and_work()
 	print("Civilian equipment presentation: ", checks - failures, "/", checks, " passed")
 	quit(0 if failures == 0 else 1)
 
@@ -300,9 +301,11 @@ func _check_shot(id: StringName) -> void:
 	unit.begin_encounter(Color.WHITE, enemy, true)
 	body.play_impact(Vector2.RIGHT, unit.attack_interval)
 	check(not layer.visible and unit.escort.weapon == id, "Unarmed fallback stows the ranged weapon")
+	# Разводим участников, иначе житель успевает начать ещё один ответный удар.
+	enemy.global_position = unit.global_position + Vector2(90, 0)
 	unit.cancel_encounter()
 	await frames(27)
-	check(layer.visible and layer.weapon == id, "Ranged weapon returns after fallback")
+	check(not unit.is_in_collision() and layer.visible and layer.weapon == id, "Ranged weapon returns after fallback: " + str(id))
 	unit._die(enemy)
 	check(not layer.visible and layer.weapon.is_empty(), "Death removes the equipment and restores the existing fall")
 	unit.queue_free()

@@ -218,15 +218,9 @@ func _maintain_melee(anchor: Vector2, exposure_radius: float, delta: float) -> v
 
 func _step_toward_carrier(carrier: Node2D, delta: float) -> bool:
 	if delta <= 0.0 or not actor.civilian_attack_line_clear(carrier): return false
-	var offset: Vector2 = carrier.global_position - actor.global_position
-	var follow_distance: float = actor.melee_reach() - actor.arrival_tolerance
 	var speed: float = maxf(tactical_speed, exposure_pursuit_speed) * actor.barricade_speed_factor()
-	var step := offset.limit_length(clampf(offset.length() - follow_distance, 0.0, speed * delta))
-	if step.is_zero_approx() or actor.test_move(actor.global_transform, step): return false
 	halt()
-	actor.velocity = step / delta
-	actor.move_and_slide()
-	return true
+	return actor.COMBAT_MOVEMENT.follow(actor, carrier, actor.melee_reach(), actor.arrival_tolerance, speed, delta)
 
 
 func _last_exposure_sighting(anchor: Vector2, leash: float) -> Vector2:

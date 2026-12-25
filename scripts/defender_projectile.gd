@@ -1,8 +1,8 @@
 extends Node2D
 ## Straight, non-homing shot. Only the selected exposed carrier can be hit on the resident layer.
-const BARRICADE = preload("res://scripts/last_stand_barricade.gd")
+const ATTACK_CYCLE = preload("res://scripts/attack_cycle.gd")
 const ART = preload("res://scripts/civilian_equipment_visual.gd")
-const CIVILIAN_BLOCKERS := 1 | BARRICADE.MONSTER_OBSTACLE | BuildingInterior.ACCESS_LAYER
+const CIVILIAN_BLOCKERS := ATTACK_CYCLE.BLOCKERS
 const ARROW_FLIGHT_SIZE := Vector2(15.5, 3.0) * ART.BOW_ARROW_SCALE
 const BOLT_SIZE := Vector2(9.0, 2.0)
 

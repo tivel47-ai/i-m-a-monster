@@ -311,7 +311,14 @@ func build() -> void:
 	village.y_sort_enabled = true
 	village.set_meta("local_melee_routing", true)
 	village.set_meta("guard_group_combat", true)
+	village.set_meta("local_combat_assessment", true)
 	village.set_meta("directional_unit_vision", true)
+	village.set_meta("local_combat_noise", true)
+	village.set_meta("react_to_monster_hits", true)
+	village.set_meta("local_escape_routes", true)
+	village.set_meta("local_shelter_choice", true)
+	village.set_meta("stable_civilian_flight", true)
+	village.set_meta("observe_resident_conversion", true)
 	village.set_meta("developer_process_bars", true)
 	village.set_meta("building_depth_sort", true)
 	village.set_meta("church_character_sprites", true)
@@ -601,7 +608,7 @@ func build() -> void:
 	for key in atmosphere_preferences: atmosphere.set(key, atmosphere_preferences[key])
 	container(region, "CemeteryAndFences").set_script(preload("res://scripts/mission_one_boundary_art.gd"))
 	village.set_script(load("res://scripts/test_map.gd"))
-	village.unit_balance_v03 = true
+	village.use_mission_unit_balance = true
 	village.civilian_weapon_catalog = preload("res://scenes/civilian_weapons.tres")
 	village.zombie_infection_enabled = true
 	village.dark_fantasy_hud = true

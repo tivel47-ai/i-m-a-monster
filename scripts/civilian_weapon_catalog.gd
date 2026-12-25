@@ -2,6 +2,10 @@ extends Resource
 
 enum Source { NONE, RECRUITMENT, SHELTER, CHURCH }
 
+const STRIKE_WINDUP := {
+	&"pitchfork": 0.39, &"axe": 0.48, &"torch": 0.42, &"hammer": 0.58, &"club": 0.29,
+}
+
 const SOURCES := {
 	Source.NONE: "—",
 	Source.RECRUITMENT: "Вступление в группу",

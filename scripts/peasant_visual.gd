@@ -5,6 +5,7 @@ signal equipment_phase_started(weapon: StringName, phase: StringName)
 signal equipment_phase_ended(weapon: StringName, phase: StringName)
 signal torch_visibility_changed(active: bool)
 
+const ATTACK_CYCLE = preload("res://scripts/attack_cycle.gd")
 const ATLAS = preload("res://assets/sprites/characters/peasant/frames.png")
 const SKINS = preload("res://scripts/peasant_skins.gd")
 const EQUIPMENT = preload("res://scripts/civilian_equipment_visual.gd")
@@ -44,9 +45,7 @@ const STRIKE_ROWS := {
 	&"pitchfork": [2, 0, 2], &"axe": [1, 1, 0], &"torch": [0, 1, 0],
 	&"hammer": [1, 1, 2], &"club": [0, 0, 1],
 }
-const STRIKE_WINDUP := {
-	&"pitchfork": 0.39, &"axe": 0.48, &"torch": 0.42, &"hammer": 0.58, &"club": 0.29,
-}
+const STRIKE_WINDUP = preload("res://scripts/civilian_weapon_catalog.gd").STRIKE_WINDUP
 
 enum Motion { IDLE, WALK, RUN }
 enum Clip { NONE, ATTACK, HURT, DEATH, SHOT }
@@ -54,13 +53,14 @@ enum Clip { NONE, ATTACK, HURT, DEATH, SHOT }
 var _actor: CharacterBody2D
 var peasant_skin: int = SKINS.Variant.BROWN
 var _reaction: Node
-var _timer: Timer
+var _timer: ATTACK_CYCLE
 var _body_atlas: Texture2D
 var _bow_atlas: Texture2D
 var _last_position: Vector2
 var _direction := 2 # S, SSE, SE, ... around the turntable
 var _desired_direction := 2
 var _turn_time := 0.0
+var _glancing := false
 var _motion := Motion.IDLE
 var _stride := 0.0
 var _idle_time := 0.0
@@ -91,7 +91,7 @@ var _strike_projection := 1.0
 func _ready() -> void:
 	_actor = get_parent() as CharacterBody2D
 	_reaction = _actor.get_node("ThreatReaction")
-	_timer = _actor.get_node("EncounterAttackTimer") as Timer
+	_timer = _actor.get_node("EncounterAttackTimer") as ATTACK_CYCLE
 	_last_position = _actor.global_position
 	var variation := RandomNumberGenerator.new()
 	variation.seed = _actor.get_instance_id()
@@ -149,8 +149,16 @@ func _physics_process(delta: float) -> void:
 	if motion != Motion.IDLE:
 		var cycle_distance := RUN_CYCLE_DISTANCE if motion == Motion.RUN else WALK_CYCLE_DISTANCE
 		_stride = fposmod(_stride + minf(distance, WORLD_HEIGHT) / cycle_distance, 1.0)
+	if _glancing and (not _actor._peaceful_step or _actor.local_warning.attention_point.is_finite()
+			or _actor.threat_detection.awareness != _actor.threat_detection.Awareness.UNAWARE):
+		_desired_direction = _direction
+		_glancing = false
 	if opponent != null:
 		_aim(opponent.global_position - _actor.global_position)
+	elif not _actor.local_warning.look_direction.is_zero_approx():
+		_aim(_actor.local_warning.look_direction, false)
+	elif not _reaction.look_back_direction.is_zero_approx():
+		_aim(_reaction.look_back_direction, false)
 	elif motion != Motion.IDLE:
 		_aim(travel)
 	elif _ranged_aim_is_current():
@@ -330,6 +338,8 @@ func _advance_clip(delta: float) -> bool:
 func _windup_progress(opponent: Node2D) -> float:
 	if opponent == null:
 		return -1.0
+	if _timer.windup > 0.0:
+		return _timer.windup_progress()
 	var windup: float = WINDUP_TIMES[_next_attack]
 	var remaining := _timer.time_left
 	if _has_equipment():
@@ -410,7 +420,13 @@ func _publish_torch_visibility() -> void:
 		torch_visibility_changed.emit(active)
 
 
+func glance(direction: Vector2) -> void:
+	_aim(direction, false)
+	_glancing = true
+
+
 func _aim(direction: Vector2, use_hysteresis := true) -> void:
+	_glancing = false
 	if direction.is_zero_approx():
 		return
 	var angle := PI / 2.0 - direction.angle()
@@ -420,6 +436,7 @@ func _aim(direction: Vector2, use_hysteresis := true) -> void:
 
 func _advance_turn(delta: float) -> bool:
 	if _direction == _desired_direction:
+		_glancing = false
 		_turn_time = 0.0
 		return false
 	_turn_time += delta

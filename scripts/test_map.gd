@@ -28,7 +28,7 @@ const UNIT_BALANCE = preload("res://scripts/mission_one_unit_balance.gd")
 const CIVILIAN_WEAPON_CATALOG = preload("res://scripts/civilian_weapon_catalog.gd")
 const PRIEST_ROUTINE = preload("res://scripts/priest_routine.gd")
 const PRIEST_GUARD_ROUTES = preload("res://scripts/priest_guard_routes.gd")
-@export var unit_balance_v03 := false
+@export var use_mission_unit_balance := false
 @export var civilian_weapon_catalog: CIVILIAN_WEAPON_CATALOG
 var civilian_weapons_valid := false
 @export var zombie_infection_enabled := false
@@ -82,6 +82,7 @@ var selection_current_screen: Vector2
 @export var command_growth_speed: float = 200.0
 var command_overlay := Node2D.new()
 var command_active := false
+var command_attack_move := false
 var command_radius := 24.0
 var command_center := Vector2.ZERO
 var command_screen_position := Vector2.ZERO
@@ -110,7 +111,7 @@ func _make_ability_runtime(build: Dictionary) -> ZOMBIE_MISSION_BUILD:
 	var standard := ZOMBIE_SCENE.instantiate()
 	var width: float = standard.get_node("CollisionShape2D").shape.size.x
 	standard.free()
-	return ZOMBIE_MISSION_BUILD.new(build, width, unit_balance_v03)
+	return ZOMBIE_MISSION_BUILD.new(build, width, use_mission_unit_balance)
 
 
 func ability_runtime() -> ZOMBIE_MISSION_BUILD:
@@ -118,7 +119,7 @@ func ability_runtime() -> ZOMBIE_MISSION_BUILD:
 
 
 func _configure_resident_balance(resident: Node) -> void:
-	if not unit_balance_v03:
+	if not use_mission_unit_balance:
 		return
 	if resident.get_meta("village_role", "") == "guard" and resident.guard_variant.is_empty():
 		if _guard_variants.is_empty():
@@ -133,7 +134,7 @@ func _configure_resident_balance(resident: Node) -> void:
 
 
 func _enter_tree() -> void:
-	if not unit_balance_v03:
+	if not use_mission_unit_balance:
 		return
 	for unit in find_children("*", "CharacterBody2D", true, false):
 		if unit.has_method("configure_mission_balance"):
@@ -144,7 +145,7 @@ func _enter_tree() -> void:
 
 func _ready() -> void:
 	if civilian_weapon_catalog != null:
-		var error := civilian_weapon_catalog.validation_error() if unit_balance_v03 else "Требуется баланс Миссии №1."
+		var error := civilian_weapon_catalog.validation_error() if use_mission_unit_balance else "Требуется баланс Миссии №1."
 		civilian_weapons_valid = error.is_empty()
 		if not civilian_weapons_valid:
 			push_error("Вооружение гражданских: " + error)
@@ -273,7 +274,7 @@ func toggle_building_order() -> void:
 		cancel_infection_targeting()
 		cancel_hunger_targeting()
 		cancel_selection()
-		command_active = false
+		cancel_order_preview()
 		developer_spawn = ""
 		choosing_building = true
 		if horde_commands != null:
@@ -282,13 +283,18 @@ func toggle_building_order() -> void:
 		mission_hud.refresh_units()
 
 
+func preparing_order() -> bool:
+	return command_active or choosing_building
+
+
 func cancel_order_preview() -> bool:
-	if not command_active and not choosing_building:
+	if not preparing_order():
 		return false
 	if choosing_building and horde_commands != null:
 		horde_commands.assault_feedback = ""
 	command_active = false
 	choosing_building = false
+	command_attack_move = false
 	if horde_commands != null:
 		horde_commands.reset_assault()
 	command_overlay.queue_redraw()
@@ -309,8 +315,8 @@ func _pick_assault_building(world_position: Vector2) -> void:
 func cancel_global_order() -> void:
 	if horde_commands == null or not is_gameplay_active():
 		return
-	if command_active:
-		cancel_order_preview()
+	if cancel_order_preview():
+		return
 	horde_commands.cancel()
 	mission_hud.refresh_commands()
 	command_overlay.queue_redraw()
@@ -319,6 +325,8 @@ func cancel_global_order() -> void:
 func _handle_horde_assault_input(event: InputEventMouseButton, over_ui: bool) -> bool:
 	if event.button_index == MOUSE_BUTTON_LEFT:
 		if event.pressed and choosing_building and (horde_commands.assault_quantity > 0 or not over_ui):
+			if over_ui and mission_hud.global_cancel_button.get_global_rect().has_point(event.position):
+				return false
 			if horde_commands.assault_quantity > 0:
 				horde_commands.reset_assault()
 				mission_hud.refresh_commands()
@@ -548,7 +556,7 @@ func developer_place(kind: String, world_position: Vector2) -> bool:
 	if CATALOG.ZOMBIE_TYPES.has(kind):
 		var zombie := ZOMBIE_SCENE.instantiate()
 		zombie.position = to_local(position_on_map)
-		ZOMBIE_MISSION_BUILD.apply_form(zombie, "" if kind == "zombie" else kind, unit_balance_v03)
+		ZOMBIE_MISSION_BUILD.apply_form(zombie, "" if kind == "zombie" else kind, use_mission_unit_balance)
 		add_child(zombie)
 		if horde_commands != null:
 			horde_commands.inherit(zombie)
@@ -625,7 +633,7 @@ func _setup_developer_resident(resident: Node, kind: String) -> void:
 
 
 func _setup_developer_priest_guard(resident: Node, point: Vector2) -> void:
-	if not unit_balance_v03:
+	if not use_mission_unit_balance:
 		resident.max_health = 150.0
 		resident.attack_damage = 20.0
 	resident.home_point_path = NodePath("../VillagePointsOfInterest/Church")
@@ -710,9 +718,13 @@ func _input(event: InputEvent) -> void:
 		if event.pressed:
 			command_active = is_gameplay_active() and (
 				horde_commands != null or not _command_units().is_empty())
+			# Capture the modifier once so releasing Shift cannot change the previewed order.
+			command_attack_move = command_active and horde_commands != null and event.shift_pressed
 			command_radius = command_initial_radius
 			command_screen_position = event.position
 			command_center = _screen_to_world(event.position)
+			if horde_commands != null:
+				mission_hud.refresh_commands()
 		elif command_active:
 			command_active = false
 			_issue_command(_screen_to_world(event.position), command_radius)
@@ -986,6 +998,10 @@ func _on_resident_converted(resident: Node) -> void:
 		clip.finished.connect(_spawn_converted_resident.bind(
 			resident, spawn_position, form, clip.appearance, clip.idle_direction()), CONNECT_ONE_SHOT)
 		resident.add_child(clip)
+		if get_meta(&"observe_resident_conversion", false):
+			var on_phase: Callable = $VillageDefense.notice_conversion.bind(resident)
+			clip.mutation_started.connect(on_phase, CONNECT_ONE_SHOT)
+			on_phase.call()
 		return
 	_spawn_converted_resident(resident, spawn_position, form)
 
@@ -1003,7 +1019,7 @@ func _spawn_converted_resident(resident: Node, spawn_position: Vector2, form: St
 	new_zombie.conversion_idle_direction = idle_direction
 	if mission_build != null:
 		mission_build.prepare_zombie(new_zombie, true, form)
-	elif unit_balance_v03:
+	elif use_mission_unit_balance:
 		ZOMBIE_MISSION_BUILD.apply_form(new_zombie, "", true)
 	add_child(new_zombie)
 	if resident.infection_source != resident.InfectionSource.PLAYER_ABILITY:
@@ -1182,6 +1198,11 @@ func _command_targets(center: Vector2, radius: float) -> Array[Node2D]:
 	return result
 
 func _issue_command(center: Vector2, radius: float) -> void:
+	if command_attack_move:
+		command_attack_move = false
+		horde_commands.issue_attack_move(center, radius, _command_units())
+		mission_hud.refresh_commands()
+		return
 	var targets := _command_targets(center, radius)
 	if targets.is_empty(): _issue_area_move_order(center, radius)
 	else:
@@ -1223,7 +1244,7 @@ func _draw_command_overlay() -> void:
 			perimeter.append(perimeter[0])
 			command_overlay.draw_polyline(perimeter, Color("ecbd7c"), 2.0, true)
 	if command_active:
-		var color := Color(0.2, 0.8, 1.0, 0.8) if _command_targets(command_center, command_radius).is_empty() else Color(1.0, 0.2, 0.2, 0.8)
+		var color := _command_color()
 		command_overlay.draw_circle(to_local(command_center), command_radius, Color(color, 0.12))
 		command_overlay.draw_arc(to_local(command_center), command_radius, 0, TAU, 96, color, 2.0)
 	if horde_commands == null or horde_commands.assault_quantity == 0:
@@ -1243,6 +1264,12 @@ func _draw_vision_group(group: StringName, color: Color) -> void:
 	for actor in get_tree().get_nodes_in_group(group):
 		if is_ancestor_of(actor) and actor.is_alive() and actor.is_visible_in_tree() and actor.unit_vision != null:
 			actor.unit_vision.draw_outline(command_overlay, color)
+
+
+func _command_color() -> Color:
+	if command_attack_move:
+		return Color("ff9226")
+	return Color(0.2, 0.8, 1.0, 0.8) if _command_targets(command_center, command_radius).is_empty() else Color(1.0, 0.2, 0.2, 0.8)
 
 
 func _notification(what: int) -> void:
