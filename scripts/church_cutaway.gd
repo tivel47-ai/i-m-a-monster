@@ -174,7 +174,7 @@ func _draw() -> void:
 		draw_circle(tip, 1.0, Color("ffbb60"), true, -1.0, true)
 	if _embers <= 0.0:
 		return
-	var intensity := _embers * (0.89 + 0.08 * sin(_ember_time * 6.1) + 0.03 * sin(_ember_time * 13.2))
+	var intensity := _embers * 0.89 * preload("res://scripts/local_firelight.gd").variation(_ember_time, 5.0, 0.12, 0.0)
 	for radius in range(20, 3, -3):
 		draw_circle(FIRE, float(radius), Color(0.93, 0.33, 0.08, 0.015 * intensity), true, -1.0, true)
 	for i in 7:

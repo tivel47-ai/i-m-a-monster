@@ -121,3 +121,18 @@
 | `rain_water_01` | `ambience.weather.water` | 10 с | 1 | Петля капель по воде |
 | `thunder_near_01–02` | `ambience.weather.thunder_near` | 6,7–7,4 с | 1 | Ближний гром |
 | `thunder_far_01–02` | `ambience.weather.thunder_far` | 7,5–8 с | 1 | Дальний гром |
+
+## Звуки природы Миссии №1
+
+Разовые пространственные эффекты [из каталога wildlife](../assets/audio/local/environment/wildlife/) в формате WAV PCM16, моно, 48 кГц. Замеры до усиления в микшере. [Происхождение и хеши](../assets/audio/PROVENANCE.md#звуки-природы-миссии-1) и [условия воспроизведения](audio_design.md#звуки-животных-и-рощ).
+
+| Файл | Событие | Длина, с | Пик, дБFS | RMS, дБFS |
+|---|---|---:|---:|---:|
+| `hen_01.wav` | `environment.animal.hen` | 1,17 | -7,0 | -20,6 |
+| `frog_01.wav` | `environment.animal.frog` | 1,79 | -3,6 | -21,0 |
+| `wings_01.wav` | `environment.animal.wings` | 1,48 | -2,0 | -27,4 |
+| `flies_01.wav` | `environment.animal.flies` | 1,71 | -3,7 | -20,7 |
+| `field_01.wav` | `environment.animal.field` | 2,88 | -2,1 | -21,0 |
+| `wood_01.wav` | `environment.animal.woodpecker` | 1,31 | -2,7 | -21,5 |
+| `splash_01.wav` | `environment.animal.splash` | 0,64 | -3,1 | -28,6 |
+| `branch_01.wav` | `environment.forest.branch` | 3,2 | -2,3 | -23,5 |

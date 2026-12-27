@@ -8,7 +8,7 @@ const FADING_VOICES := 2
 const LOOP_LIMIT := 8
 const IMPORTANT_PRIORITY := 50
 const BUS_LIMITS := {&"Environment": 5, &"HumanVoices": 5, &"MonsterVoices": 6}
-const BUDGET_LIMITS := {REGISTRY.CIVILIAN_BUDGET: 7}
+const BUDGET_LIMITS := {REGISTRY.CIVILIAN_BUDGET: 7, REGISTRY.NATURE_BUDGET: 2}
 
 
 class Voice:

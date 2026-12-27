@@ -3,6 +3,8 @@ extends RefCounted
 
 const ROOT := "res://assets/audio/local/"
 const WEATHER_DIR := "ambience/weather/"
+const NATURE_DIR := "environment/wildlife/"
+const NATURE_BUDGET := &"wildlife"
 const CIVILIAN_DIR := "combat/civilians/"
 const CIVILIAN_BUDGET := &"civilian_weapon"
 const TORCH_LOOP := &"environment.civilian.torch"
@@ -22,6 +24,30 @@ const CIVILIAN_WEAPONS := {
 		"impact": &"combat.civilian.bow.impact", "obstacle": &"combat.civilian.bow.obstacle"},
 }
 const EVENTS := {
+	&"environment.forest.branch": {"bus": &"Environment", "budget": NATURE_BUDGET,
+		"file": NATURE_DIR + "branch", "count": 1, "db": -18, "distance": 365, "detail": -7,
+		"priority": 11, "limit": 1, "interval": Vector2(17, 42), "cooldown": 17, "pitch": Vector2(0.78, 0.96)},
+	&"environment.animal.hen": {"bus": &"Environment", "budget": NATURE_BUDGET,
+		"file": NATURE_DIR + "hen", "count": 1, "db": -12, "distance": 345, "detail": -7,
+		"priority": 14, "limit": 1, "cooldown": 17, "pitch": Vector2(0.94, 1.08)},
+	&"environment.animal.frog": {"bus": &"Environment", "budget": NATURE_BUDGET,
+		"file": NATURE_DIR + "frog", "count": 1, "db": -11, "distance": 380, "detail": -7,
+		"priority": 13, "limit": 1, "cooldown": 11, "pitch": Vector2(0.82, 1.04)},
+	&"environment.animal.wings": {"bus": &"Environment", "budget": NATURE_BUDGET,
+		"file": NATURE_DIR + "wings", "count": 1, "db": -14, "distance": 290, "detail": -7,
+		"priority": 15, "limit": 1, "cooldown": 6, "pitch": Vector2(0.94, 1.15)},
+	&"environment.animal.flies": {"bus": &"Environment", "budget": NATURE_BUDGET,
+		"file": NATURE_DIR + "flies", "count": 1, "db": -22, "distance": 148, "detail": -10,
+		"priority": 8, "limit": 1, "cooldown": 32, "pitch": Vector2(0.91, 1.10)},
+	&"environment.animal.field": {"bus": &"Environment", "budget": NATURE_BUDGET,
+		"file": NATURE_DIR + "field", "count": 1, "db": -16, "distance": 420, "detail": -8,
+		"priority": 11, "limit": 1, "interval": Vector2(13, 33), "cooldown": 10, "pitch": Vector2(0.84, 1.03)},
+	&"environment.animal.woodpecker": {"bus": &"Environment", "budget": NATURE_BUDGET,
+		"file": NATURE_DIR + "wood", "count": 1, "db": -11, "distance": 480, "detail": -7,
+		"priority": 13, "limit": 1, "interval": Vector2(28, 62), "cooldown": 22, "pitch": Vector2(0.9, 1.07)},
+	&"environment.animal.splash": {"bus": &"Environment", "budget": NATURE_BUDGET,
+		"file": NATURE_DIR + "splash", "count": 1, "db": -10, "distance": 265, "detail": -8,
+		"priority": 13, "limit": 1, "cooldown": 9, "pitch": Vector2(0.88, 1.11)},
 	&"ambience.weather.rain": {"bus": &"Ambience", "file": WEATHER_DIR + "rain_open",
 		"count": 1, "loop": true, "db": -9, "fade": 0.73, "background": true},
 	&"ambience.weather.leaves": {"bus": &"Ambience", "file": WEATHER_DIR + "rain_leaves",

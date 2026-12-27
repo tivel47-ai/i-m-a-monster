@@ -19,6 +19,9 @@ const THUNDER_NEAR := &"ambience.weather.thunder_near"
 const THUNDER_FAR := &"ambience.weather.thunder_far"
 const CROW := &"environment.animal.crow"
 const BIRDS := &"environment.animal.birds"
+const WOOD := &"environment.animal.woodpecker"
+const BRANCH := &"environment.forest.branch"
+const FIELD := &"environment.animal.field"
 const FIRE := &"environment.fire.loop"
 const CHATTER := &"human.civilian.chatter"
 const IDLE := &"zombie.ordinary.idle"
@@ -46,6 +49,8 @@ var _conversations: Array[Dictionary] = []
 var _initial_civilians := 0
 var _chatter_due := 0.0
 var _game_clock := 0.0
+var _nature_due := 0.0
+var _nature_rng := RandomNumberGenerator.new()
 var _sample_in := 0.0
 var _active := false
 var _draw_sources := false
@@ -76,6 +81,7 @@ func initialize(mission: Node2D) -> void:
 	_audio.begin_mission(mission, camera, 4 if _atmosphere != null else 0)
 	if _atmosphere != null:
 		_atmosphere.thunder_due.connect(_play_weather_thunder)
+		mission.ready.connect(_bind_wildlife, CONNECT_ONE_SHOT)
 	_defense = mission.get_node("VillageDefense")
 	_defense.priest_registered.connect(_connect_priest_audio)
 	for actor in mission.villagers:
@@ -97,6 +103,12 @@ func initialize(mission: Node2D) -> void:
 	for index in _groves.size():
 		if index % 2 == 0:
 			_add_emitter(BIRDS, _groves[index])
+	if _atmosphere != null:
+		for grove in _groves:
+			_add_emitter(WOOD, grove)
+			_add_emitter(BRANCH, grove)
+		for field in ["FieldsWest", "FieldsEast", "FieldsSouth"]:
+			_add_emitter(FIELD, points.get_node(field).global_position)
 	_initial_civilians = mission.villagers.filter(_is_civilian).size()
 	_chatter_due = _audio.random_interval(CHATTER) * 0.6
 	_start_layer(WIND, &"wind")
@@ -324,19 +336,48 @@ func _play_weather_thunder(distance: float) -> void:
 		_audio.play_global(THUNDER_NEAR if distance < 0.42 else THUNDER_FAR)
 
 
+func _bind_wildlife() -> void:
+	_atmosphere.wildlife.sound.connect(_wildlife_sound)
+
+
+func _wildlife_sound(kind: StringName, point: Vector2) -> void:
+	var event := StringName("environment.animal." + kind) if kind != &"finch" else BIRDS
+	if not _active or get_tree().paused or _game_clock < _nature_due:
+		return
+	if kind in [&"crow", &"finch"] and _atmosphere.rain_intensity >= 0.73:
+		return
+	if _near_combat(point, 230.0) or _atmosphere.wildlife.fighting_near(point):
+		return
+	_play_nature(event, point)
+
+
+func _play_nature(event: StringName, point: Vector2, source := 0) -> void:
+	if _audio.play_at(event, point, source) and _atmosphere != null:
+		var gap := _atmosphere.wildlife_profile.sound_gap
+		_nature_due = _game_clock + _nature_rng.randf_range(gap.x, gap.y)
+
+
 func _update_environment() -> void:
 	var rain := _atmosphere.rain_intensity if is_instance_valid(_atmosphere) else 0.0
 	for emitter in _emitters:
-		var suppressed: bool = emitter.event == BIRDS and _near_combat(emitter.point, 230.0)
+		var suppressed: bool = emitter.event != BRANCH and _near_combat(emitter.point, 230.0)
+		if _atmosphere != null and _atmosphere.wildlife != null:
+			suppressed = suppressed or _atmosphere.wildlife.fighting_near(emitter.point)
 		if suppressed:
 			_audio.stop_source_event(emitter.event, emitter.source)
 		if _game_clock < float(emitter.due):
 			continue
-		var bird: bool = emitter.event == BIRDS
-		var interval_scale := 1.0 + rain * 2.4 if bird else 1.0
+		var interval_scale := 1.0 + rain * 2.4 if emitter.event != BRANCH else 1.0
 		emitter.due = _game_clock + _audio.random_interval(emitter.event) * interval_scale
-		if not suppressed and (not bird or rain < 0.73):
-			_audio.play_at(emitter.event, emitter.point, emitter.source)
+		if suppressed or _game_clock < _nature_due:
+			continue
+		if emitter.event == BRANCH:
+			if _atmosphere.wind_strength >= 0.38:
+				_play_nature(BRANCH, emitter.point, emitter.source)
+			continue
+		var threshold := _atmosphere.wildlife_profile.insect_rain_limit if emitter.event == FIELD else 0.73
+		if rain < threshold:
+			_play_nature(emitter.event, emitter.point, emitter.source)
 
 
 func _near_combat(point: Vector2, radius: float) -> bool:

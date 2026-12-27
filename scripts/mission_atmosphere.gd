@@ -6,6 +6,9 @@ const SMOKE := preload("res://assets/sprites/buildings/guard_post/chimney_smoke.
 const LEAVES := preload("res://scripts/mission_wind_leaves.gd")
 const WEATHER := preload("res://scripts/mission_weather_profile.gd")
 const WEATHER_VISUAL := preload("res://scripts/mission_weather_visual.gd")
+const LIGHTING := preload("res://scripts/mission_lighting.gd")
+const WILDLIFE := preload("res://scripts/mission_wildlife.gd")
+const WILDLIFE_PROFILE := preload("res://scripts/mission_wildlife_profile.gd")
 const CLOUD_PERIOD := 3900.0
 const REVIEW_ARG := "--mission-atmosphere="
 const WEATHER_ARG := "--mission-weather="
@@ -20,6 +23,7 @@ enum Gust { CALM, BUILDUP, PEAK, DECAY }
 @export_range(0.75, 1.0) var environmental_brightness := 1.0
 @export_range(0.0, 1.0) var cloud_influence := 1.0
 @export var weather_profile: WEATHER
+@export var wildlife_profile: WILDLIFE_PROFILE
 
 var wind_strength := 0.10
 var wind_direction := Vector2.RIGHT
@@ -64,6 +68,8 @@ var _smoke_materials: Array[ShaderMaterial] = []
 var _light: ShaderMaterial
 var _leaves: LEAVES
 var _weather_visual: WEATHER_VISUAL
+var lighting: LIGHTING
+var wildlife: WILDLIFE
 
 
 func _ready() -> void:
@@ -91,12 +97,32 @@ func _ready() -> void:
 	_weather_visual.name = &"WeatherVisual"
 	add_child(_weather_visual)
 	_weather_visual.install(mission, bounds, noise, _ground.audio_river_geometry(), _ground.forest_centers())
+	mission.ready.connect(_install_life.bind(mission), CONNECT_ONE_SHOT)
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with(REVIEW_ARG):
 			set_review_state(StringName(arg.trim_prefix(REVIEW_ARG)))
 		elif arg.begins_with(WEATHER_ARG):
 			set_weather_override(StringName(arg.trim_prefix(WEATHER_ARG)), true)
 	_apply_weather()
+
+
+func _install_life(mission: Node2D) -> void:
+	lighting = LIGHTING.new()
+	add_child(lighting)
+	lighting.install(mission)
+	lighting.advance(elapsed, darkness())
+	wildlife = WILDLIFE.new()
+	wildlife.name = &"Wildlife"
+	add_child(wildlife)
+	if wildlife_profile == null:
+		wildlife_profile = WILDLIFE_PROFILE.new()
+	wildlife.install(mission, wildlife_profile)
+
+
+func darkness() -> float:
+	var shade := cloud_cover * cloud_influence * sunlight_intensity * 0.79
+	shade += fog_intensity * 0.39 + rain_intensity * 0.24 + (1.0 - environmental_brightness) * 2.0
+	return clampf(shade, 0.0, 1.0) * (1.0 - lightning)
 
 
 func set_review_state(state: StringName) -> void:
@@ -234,6 +260,8 @@ func _process(delta: float) -> void:
 	cloud_offset = cloud_offset.posmod(CLOUD_PERIOD)
 	_apply_weather(delta)
 	_leaves.advance(delta, wind_direction, wind_strength)
+	if wildlife != null:
+		wildlife.advance(delta, rain_intensity, wetness, darkness())
 
 
 func _advance_gust(delta: float) -> void:
@@ -316,3 +344,5 @@ func _apply_weather(delta := 0.0) -> void:
 	_light.set_shader_parameter("cloud_offset", cloud_offset)
 	_light.set_shader_parameter("cloud_cover", cloud_cover)
 	_light.set_shader_parameter("lightning", lightning)
+	if lighting != null:
+		lighting.advance(elapsed, darkness())

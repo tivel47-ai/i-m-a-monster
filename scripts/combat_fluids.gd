@@ -1,5 +1,8 @@
 extends Node
 
+signal impact(point: Vector2)
+signal body_settled(body: Node2D, point: Vector2)
+
 enum Fluid { BLOOD, SLIME }
 
 const FRESH := preload("res://assets/sprites/effects/combat_pools_fresh.png")
@@ -75,6 +78,8 @@ func _ready() -> void:
 
 
 func hit(actor: Node2D, fluid: Fluid, direction: Vector2, lethal: bool, height: float) -> void:
+	if not is_instance_valid(actor.get("interior_building")):
+		impact.emit(actor.global_position)
 	var chance := DEATH_HIT_CHANCE if lethal else HIT_CHANCE
 	if _random.randf() >= chance:
 		return
@@ -128,6 +133,8 @@ func settled(actor: Node2D, fluid: Fluid, pose: Sprite2D = null) -> void:
 			location = bounds.get_center()
 			size_factor = clampf(maxf(bounds.size.x, bounds.size.y * 1.5) / 25.0, 0.88, 1.34)
 	var layer := _ground_layer(actor)
+	if not is_instance_valid(actor.get("interior_building")):
+		body_settled.emit(actor, location)
 	if layer == null:
 		return
 	var sprite := _pool_sprite(fluid)

@@ -64,3 +64,7 @@
 # Mission 1 procedural weather. See assets/audio/PROVENANCE.md.
 !/assets/audio/local/ambience/weather/*.wav
 !/assets/audio/local/ambience/weather/*.wav.import
+
+# Mission 1 wildlife. See assets/audio/PROVENANCE.md.
+!/assets/audio/local/environment/wildlife/*.wav
+!/assets/audio/local/environment/wildlife/*.wav.import

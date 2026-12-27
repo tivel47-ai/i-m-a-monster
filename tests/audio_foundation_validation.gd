@@ -82,7 +82,7 @@ func check_registry() -> int:
 		var file: String = definition.file
 		if file.begins_with(REGISTRY.CIVILIAN_DIR) or file.begins_with(REGISTRY.PRIEST_DIR):
 			continue
-		if file.begins_with(REGISTRY.WEATHER_DIR):
+		if file.begins_with(REGISTRY.WEATHER_DIR) or file.begins_with(REGISTRY.NATURE_DIR):
 			continue
 		events += 1
 		expected += int(definition.count)
@@ -284,6 +284,7 @@ func check_spatial_and_actions() -> void:
 	# The first real hit can already have started the voice, which blocks another from the same zombie.
 	check(started(ATTACK) > 0, "Executed ordinary melee can dispatch an attack voice")
 	check(not _audio.play_attached(IDLE, ordinary), "Idle voice cannot overlap the same ordinary zombie's attack voice")
+	civilian.leave_encounter(ordinary)
 	ordinary.free()
 	special.free()
 
@@ -309,13 +310,18 @@ func check_budget_pause_and_lifecycle() -> void:
 	var last: Node = _mission.get_node("LastStand")
 	var operator: Node2D = _mission.get_node("Villagers/Priest30")
 	operator.interior_building = last.church
+	last.church.residents.append(operator)
 	last.operator = operator
-	last.signal_remaining = 2.0
+	last._on_operator_entered(operator)
+	operator.global_position = last.church._work_point
+	check(last.church.resident_at_work(operator), "Priest reaches the hearth before lighting the beacon")
 	last.signal_started_frame = -1
-	last._update_signal(1.0)
+	last._update_signal(last.signal_remaining - 1.0)
 	check(not _audio._loops.has(&"beacon"), "An unfinished beacon is silent")
 	last._update_signal(1.0)
 	check(_audio._loops.has(&"beacon") and last.beacon_lit, "Completed physical ignition starts the fire")
+	if not _audio._loops.has(&"beacon"):
+		return
 	var fire_player: Node = _audio._loops[&"beacon"].player
 	var wind_player: Node = _audio._loops[&"wind"].player
 	_mission.toggle_tactical_pause()
