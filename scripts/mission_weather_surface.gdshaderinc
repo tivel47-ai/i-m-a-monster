@@ -16,8 +16,8 @@ vec3 wet_finish(vec3 color, float darkening, float sheen) {
 
 // Each cell has a staggered impact. The center and maximum radius stay inside the cell.
 vec4 impact_cell(vec2 world, float cell_size, float frequency, float margin) {
-	// Match the 72-degree orthographic view of the ground plane.
-	vec2 grid = vec2(world.x, world.y / 0.951) / cell_size;
+	const float ground_depth = 0.9510565; // sin(72 degrees)
+	vec2 grid = vec2(world.x, world.y / ground_depth) / cell_size;
 	vec2 cell = floor(grid);
 	float offset = weather_hash(cell + 19.7);
 	float time = weather_time * frequency * (0.78 + offset * 0.45) + offset;
@@ -32,8 +32,9 @@ float water_ring(vec2 world, float cell_size, float frequency) {
 	vec4 hit = impact_cell(world, cell_size, frequency, 0.28);
 	float life = smoothstep(0.0, 0.12, hit.z) * (1.0 - smoothstep(0.50, 1.0, hit.z));
 	float radius = mix(0.029, 0.23, hit.z);
+	// hit.xy is already in ground-plane coordinates. Keep the rim fine at small zooms.
 	float edge = abs(length(hit.xy) - radius);
-	return (1.0 - smoothstep(0.012, 0.044, edge)) * hit.w * life;
+	return (1.0 - smoothstep(0.009, 0.035, edge)) * hit.w * life;
 }
 
 float surface_splash(vec2 world, float grid) {

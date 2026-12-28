@@ -266,6 +266,17 @@ func run() -> void:
 		and is_equal_approx(map_image.get_width() / float(map_image.get_height()), 3.0 / 2.0)
 		and app.mission_preview.shapes.is_empty() and app.mission == null,
 		"Mission 1 uses the captured map without starting gameplay")
+	if map_image != null:
+		# A stale imported texture can have the correct path and dimensions.
+		var source := Image.new()
+		var decoded := source.load_png_from_buffer(FileAccess.get_file_as_bytes(map_image.resource_path))
+		var displayed := map_image.get_image()
+		displayed.clear_mipmaps()
+		displayed.convert(Image.FORMAT_RGBA8)
+		if decoded == OK:
+			source.convert(Image.FORMAT_RGBA8)
+		check(decoded == OK and displayed.get_data() == source.get_data(),
+			"Mission 1 preview matches the exported PNG pixel for pixel")
 	check(app.mission_objectives.text == "Заразите или уничтожьте не менее 80% жителей деревни."
 		and "44" not in app.mission_description.text, "Mission 1 preview expresses the goal as a percentage only")
 	await frames(14)

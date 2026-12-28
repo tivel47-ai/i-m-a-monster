@@ -5,6 +5,7 @@ const WIND := preload("res://scripts/mission_terrain_wind.gdshader")
 const BOUNDARY_FOG := preload("res://scripts/mission_boundary_fog.gdshader")
 const WEATHER_PROP := preload("res://scripts/mission_weather_prop.gdshader")
 const TERRAIN_DISTANCE := preload("res://scripts/mission_terrain_distance.gd")
+const WEATHER_VISUAL := preload("res://scripts/mission_weather_visual.gd")
 const VILLAGE_LIFE := preload("res://scripts/mission_village_life.gd")
 const FIELD_CROPS := preload("res://scripts/mission_field_crops.gd")
 const MEADOW := preload("res://assets/maps/mission_01/meadow.png")
@@ -416,13 +417,20 @@ func _add_river(roads: Node2D, river: Node2D, map_bounds: Rect2) -> PackedVector
 	var bank_outline := _outline(roads.get_node("RiverBanks"), river_transform)
 	var bank_edge := _extend_to_map_edge(bank_outline, map_bounds, Vector2.AXIS_Y, 8.0)
 	var bank_mask := TERRAIN_DISTANCE.build([bank_edge])
-	_fill_mask(&"RiverBanks", bank_mask, map_bounds, _surface(Kind.BANK, DIRT, Vector2(172, 172)))
+	var bank := _surface(Kind.BANK, DIRT, Vector2(172, 172))
+	bank.set_shader_parameter("meadow_texture", MEADOW)
+	bank.set_shader_parameter("meadow_tile_size", MEADOW_TILE_SIZE)
+	_fill_mask(&"RiverBanks", bank_mask, map_bounds, bank)
 
 	var water_outline := _outline(roads.get_node("RiverWater"), river_transform)
 	var shoreline := _extend_to_map_edge(water_outline, map_bounds, Vector2.AXIS_Y, 8.0)
 	_audio_river = shoreline
 	var mask := TERRAIN_DISTANCE.build([shoreline])
 	_water = _surface(Kind.WATER, WATER, Vector2(190, 180))
+	var bank_bounds: Rect2 = bank_mask.bounds
+	_water.set_shader_parameter("bank_map", bank_mask.texture)
+	_water.set_shader_parameter("bank_bounds", Vector4(
+		bank_bounds.position.x, bank_bounds.position.y, bank_bounds.size.x, bank_bounds.size.y))
 	_fill_mask(&"RiverWater", mask, map_bounds, _water)
 	_exclude(water_outline)
 
@@ -476,7 +484,6 @@ func _add_vegetation(region: Node2D, map_bounds: Rect2, water_outline: PackedVec
 		var anchor := to_local(map.to_global(position_on_map))
 		if _plantable(anchor):
 			_tuft(anchor, rng.randf_range(0.022, 0.058), rng.randf_range(0.66, 0.93))
-	_add_reeds(water_outline, rng)
 
 	_tree_shadow = GradientTexture2D.new()
 	_tree_shadow.gradient = Gradient.new()
@@ -515,6 +522,7 @@ func _add_vegetation(region: Node2D, map_bounds: Rect2, water_outline: PackedVec
 		_tree(ground_vegetation, tree.name, to_local(tree.global_position), variant, maxf(84.0, radius * 4.2), 1.0)
 
 	_add_ground_details(region, map_bounds, ground_vegetation, puddles)
+	_add_bank_details(water_outline, map_bounds, ground_vegetation)
 	_blocked_ground.clear()
 	_decoration_clearances.clear()
 
@@ -620,24 +628,64 @@ func _place_detail(kind: Detail, layer: Node2D, anchor: Vector2, bounds: Rect2,
 	return true
 
 
-func _add_reeds(water_outline: PackedVector2Array, rng: RandomNumberGenerator) -> void:
-	for index in range(water_outline.size()):
-		var start := water_outline[index]
-		var finish := water_outline[(index + 1) % water_outline.size()]
-		var segment := finish - start
-		if absf(segment.y) < 25.0:
+func _bank_anchor(water_outline: PackedVector2Array, y: float, offset: float) -> Vector2:
+	var banks := WEATHER_VISUAL._river_crossing(water_outline, y)
+	return Vector2((banks.x if offset < 0 else banks.y) + offset, y)
+
+
+func _add_bank_details(water_outline: PackedVector2Array, bounds: Rect2, layer: Node2D) -> void:
+	# Signed offsets from the waterline keep the open shelves and the bridge approaches clear.
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 20261228
+	var placed: Array[Vector3] = []
+	for site: Vector2 in [Vector2(45, 106), Vector2(-49, 219), Vector2(58, 306),
+			Vector2(-41, 438), Vector2(43, 568), Vector2(-42, 809), Vector2(54, 918),
+			Vector2(-43, 1024), Vector2(46, 1356), Vector2(-49, 1488),
+			Vector2(52, 1640), Vector2(45, 1710), Vector2(-42, 1867), Vector2(44, 1958)]:
+		var anchor := _bank_anchor(water_outline, bounds.position.y + site.y, site.x)
+		_place_detail(Detail.BUSH, layer, anchor, bounds, placed, rng)
+
+	# Individual outcrops and scattered stones. The base is on land, the rock can overhang the water.
+	# Signed distance to the water, downstream position, width, atlas variant.
+	for site: Vector4 in [
+			Vector4(-6, 62, 39, 2), Vector4(-19, 77, 18, 1),
+			Vector4(9, 176, 26, 1), Vector4(5, 236, 45, 0), Vector4(18, 253, 26, 2),
+			Vector4(-4, 328, 48, 2), Vector4(-14, 341, 24, 1), Vector4(-20, 353, 14, 1),
+			Vector4(6, 460, 28, 0), Vector4(-10, 572, 25, 1), Vector4(-4, 607, 38, 0),
+			Vector4(6, 705, 50, 2), Vector4(14, 718, 28, 0), Vector4(24, 738, 18, 1),
+			Vector4(4, 840, 19, 1), Vector4(-4, 912, 46, 2), Vector4(-15, 921, 25, 0),
+			Vector4(11, 1000, 29, 1), Vector4(-8, 1064, 21, 0),
+			Vector4(4, 1294, 39, 2), Vector4(16, 1308, 20, 1), Vector4(-9, 1400, 23, 1),
+			Vector4(4, 1473, 45, 0), Vector4(17, 1486, 22, 1), Vector4(-4, 1550, 36, 2),
+			Vector4(-11, 1633, 20, 1), Vector4(-5, 1681, 48, 0), Vector4(-22, 1693, 26, 2),
+			Vector4(5, 1793, 40, 2), Vector4(5, 1810, 18, 1), Vector4(-8, 1932, 24, 0)]:
+		var anchor := _bank_anchor(water_outline, bounds.position.y + site.y, site.x)
+		if not _plantable(anchor) or not _outside_surfaces(_decoration_clearances, anchor, 0.0):
 			continue
-		var outward := segment.normalized().orthogonal()
-		if Geometry2D.is_point_in_polygon(start.lerp(finish, 0.5) + outward * 4.0, water_outline):
-			outward = -outward
-		var clusters := maxi(1, roundi(segment.length() / 51.0))
-		for cluster in range(clusters):
-			var center := start.lerp(finish, (float(cluster) + rng.randf_range(0.16, 0.84)) / float(clusters))
-			for _blade in range(rng.randi_range(1, 3)):
-				var anchor := center + outward * rng.randf_range(4.0, 13.0)
-				anchor += segment.normalized() * rng.randf_range(-9.0, 9.0)
-				if _plantable(anchor):
-					_tuft(anchor, rng.randf_range(0.031, 0.068), rng.randf_range(0.76, 0.99))
+		var rock := Sprite2D.new()
+		rock.name = "BankStone%d" % int(site.y)
+		rock.texture = GROUND_DETAILS
+		rock.region_enabled = true
+		rock.region_rect = DETAIL_REGIONS[Detail.STONE][int(site.w)]
+		rock.position = anchor
+		rock.scale = Vector2.ONE * (site.z / rock.region_rect.size.x)
+		rock.offset.y = -rock.region_rect.size.y * 0.15
+		rock.rotation = rng.randf_range(-0.45, 0.45)
+		rock.flip_h = rng.randf() < 0.5
+		rock.material = _stone_weather
+		layer.add_child(rock)
+
+	# Clumps follow the shoreline, independently of the number of polygon vertices.
+	for site: Vector2 in [Vector2(1, 82), Vector2(-1, 280), Vector2(-1, 320),
+			Vector2(1, 395), Vector2(-1, 503), Vector2(-1, 675), Vector2(-1, 712),
+			Vector2(1, 841), Vector2(1, 889), Vector2(-1, 934), Vector2(1, 1060),
+			Vector2(-1, 1315), Vector2(-1, 1361), Vector2(1, 1510), Vector2(-1, 1575),
+			Vector2(1, 1770), Vector2(1, 1800), Vector2(-1, 1950)]:
+		for blade in range(rng.randi_range(4, 8)):
+			var y := bounds.position.y + site.y + rng.randf_range(-16.0, 16.0)
+			var anchor := _bank_anchor(water_outline, y, site.x * rng.randf_range(3.0, 16.0))
+			if _plantable(anchor):
+				_tuft(anchor, rng.randf_range(0.031, 0.068), rng.randf_range(0.76, 0.99))
 
 
 func _tuft(anchor: Vector2, size: float, shade: float) -> void:

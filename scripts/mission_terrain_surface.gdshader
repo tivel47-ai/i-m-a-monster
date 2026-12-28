@@ -13,6 +13,8 @@ uniform sampler2D edge_map : filter_linear, repeat_disable;
 uniform vec2 edge_origin;
 uniform vec2 edge_size = vec2(1.0);
 uniform float edge_texel_size;
+uniform sampler2D bank_map : filter_linear, repeat_disable;
+uniform vec4 bank_bounds;
 uniform sampler2D local_soil_texture : source_color, filter_linear_mipmap, repeat_disable;
 uniform vec4 local_soil_bounds = vec4(0.0);
 uniform vec3 road_tint = vec3(1.0);
@@ -79,7 +81,16 @@ vec3 detail_artwork(vec3 paint, vec2 world) {
 
 float terrain_distance() {
 	vec2 uv = (terrain_position - edge_origin) / edge_size;
-	return (texture(edge_map, uv).r * 255.0 - 128.0) * (edge_texel_size / 4.0);
+	float distance = (texture(edge_map, uv).r * 255.0 - 128.0) * (edge_texel_size / 4.0);
+	if (surface_kind == 3 || surface_kind == 5) {
+		// Irregular, stationary edges. The outer verge breaks up more than the waterline.
+		vec2 point = world_position + (surface_kind == 5 ? vec2(116.0, 27.0) : vec2(0.0));
+		float roughness = (noise_at(point / 23.0) - 0.5) * 11.0
+			+ (noise_at(point / 8.0) - 0.5) * 6.0
+			+ (noise_at(point / 3.0) - 0.5) * 2.0;
+		distance += roughness * (surface_kind == 5 ? 1.55 : 1.0);
+	}
+	return distance;
 }
 
 vec4 terrain_surface(vec2 world, float opacity) {
@@ -106,14 +117,25 @@ vec4 terrain_surface(vec2 world, float opacity) {
 	}
 	if (surface_kind == 3) {
 		// Move the ripples downstream beneath the fixed shoreline.
-		uv.x += sin(world.y * 0.028 - motion_time * 0.8) * 0.045;
+		uv.x += (noise_at(vec2(world.y / 67.0, motion_time * 0.3)) - 0.5) * 0.07;
 		uv.y -= motion_time * 0.072;
 		albedo = sample_tile(surface_texture, uv, 0.0);
 		float ripples = noise_at(vec2(world.x * 0.036, (world.y - motion_time * 22.0) * 0.16));
 		albedo += smoothstep(0.71, 0.97, ripples) * vec3(0.07, 0.11, 0.12);
-		float shelf = noise_at(world / 62.0);
-		float deep = smoothstep(0.0, 8.0 + 10.0 * shelf, distance_to_edge);
-		vec3 shallows = albedo * vec3(1.14, 1.21, 1.16) + vec3(0.033, 0.044, 0.031) * shelf;
+		// Near the waterline the difference between the two distances gives the local bank width.
+		vec2 bank_uv = (terrain_position - bank_bounds.xy) / bank_bounds.zw;
+		float bank_distance = (texture(bank_map, bank_uv).r * 255.0 - 128.0) * (edge_texel_size / 4.0);
+		float shelf = smoothstep(21.0, 40.0, bank_distance - distance_to_edge);
+		float deposits = noise_at(world / 32.0 + vec2(3.0, 11.0));
+		shelf *= mix(0.65, 1.0, deposits);
+		float gravel = noise_at(world / 5.0);
+		float deep = smoothstep(0.0, 6.0 + 17.0 * shelf + 5.0 * gravel, distance_to_edge);
+		vec3 shallows = albedo * vec3(1.14, 1.21, 1.16) + vec3(0.042, 0.049, 0.028) * shelf;
+		shallows += vec3(0.045, 0.039, 0.028) * shelf * smoothstep(0.76, 0.95, gravel);
+		// Submerged stones stay fixed while the water texture moves over them.
+		float pebbles = noise_at(world / vec2(3.1, 2.2));
+		float bed = smoothstep(0.35, 0.70, deposits) * smoothstep(0.63, 0.77, pebbles);
+		shallows += vec3(0.095, 0.084, 0.065) * bed;
 		albedo = mix(shallows, albedo, deep);
 	} else {
 		albedo = sample_tile(surface_texture, uv, 0.0);
@@ -151,9 +173,21 @@ vec4 terrain_surface(vec2 world, float opacity) {
 		} else if (surface_kind == 6) {
 			albedo *= 1.32;
 		} else if (surface_kind == 5) {
-			float wet = smoothstep(4.0, 13.0, distance_to_edge);
-			vec3 silt = mix(vec3(0.90, 0.91, 0.87), vec3(1.16, 1.13, 1.04), mottling);
-			albedo *= mix(silt, vec3(0.59, 0.72, 0.76), wet);
+			float edge = distance_to_edge;
+			float wet = smoothstep(5.0, 24.0, edge + (noise_at(world / 7.0) - 0.5) * 7.0);
+			wet *= mix(0.4, 1.0, noise_at(world / 41.0 + vec2(6.1, 5.2)));
+			vec3 silt = mix(vec3(1.26, 1.18, 1.04), vec3(1.65, 1.50, 1.31), mottling);
+			albedo *= mix(silt, vec3(1.04, 1.09, 1.06), wet);
+			float gravel = noise_at(world / 2.2);
+			float scatter = noise_at(world / 17.0 + vec2(8.7, 3.4));
+			albedo += vec3(0.14, 0.13, 0.11) * smoothstep(0.80, 0.94, gravel) * scatter;
+			vec3 grass = sample_tile(meadow_texture, world / meadow_tile_size, 0.0) * meadow_tint(mottling);
+			// Irregular tongues of grass and exposed gravel interrupt the outer strip of soil.
+			float verge = noise_at(world / vec2(15.0, 26.0) + vec2(9.2, 4.1));
+			float turf = 1.0 - smoothstep(0.0, 4.0 + 11.0 * verge, edge);
+			turf = max(turf, smoothstep(0.53, 0.8, verge + 0.35 * gravel)
+				* (1.0 - smoothstep(5.0, 19.0, edge)));
+			albedo = mix(albedo, grass, turf);
 		}
 	}
 	return vec4(albedo, opacity);

@@ -43,6 +43,26 @@ func reset_units(at: Vector2) -> void:
 		units[i].position = at+Vector2(0,(i-1)*35)
 		units[i].set_selected(true)
 
+func check_river_banks() -> void:
+	var water: PackedVector2Array = map.get_node("Roads/RiverWater").polygon
+	var banks: PackedVector2Array = map.get_node("Roads/RiverBanks").polygon
+	var minimum := Vector2(INF, INF)
+	var maximum := Vector2.ZERO
+	# Both outlines use the same cross sections, with the east edge in reverse order.
+	var aligned := banks.size() == water.size() and water.size() > 2
+	if aligned:
+		for i in range(water.size() / 2):
+			var east := water.size() - 1 - i
+			aligned = aligned and banks[i].y == water[i].y and banks[east].y == water[east].y
+			var widths := Vector2(water[i].x - banks[i].x, banks[east].x - water[east].x)
+			minimum = minimum.min(widths)
+			maximum = maximum.max(widths)
+	check(aligned and minimum.x >= 20 and minimum.y >= 20,
+		"Both banks retain a visible margin throughout the river: minimum " + str(minimum))
+	check(maximum.x - minimum.x >= 10 and maximum.y - minimum.y >= 10,
+		"Both banks vary in width: maximum " + str(maximum))
+
+
 func run() -> void:
 	seed(104729)
 	root.size = Vector2i(1280,720)
@@ -53,6 +73,16 @@ func run() -> void:
 	for resident in map.villagers: resident.autonomous_movement_enabled = false
 	await frames(5)
 	nav = map.get_world_2d().navigation_map
+	# A denser shoreline can take more than five frames to synchronize.
+	for frame in range(60):
+		if NavigationServer2D.map_get_iteration_id(nav) > 0:
+			break
+		await physics_frame
+		await process_frame
+	if NavigationServer2D.map_get_iteration_id(nav) == 0:
+		push_error("Mission 1 navigation did not synchronize")
+		quit(1)
+		return
 	check(map.get_meta("map_size")==Vector2(3000,2000) and map.get_node("Camera2D").map_bounds==Rect2(0,0,3000,2000),"World and camera bounds are 3000 x 2000")
 	check(map.total_residents==44 and units.size()==3 and map.mission_state==map.MissionState.ACTIVE,"Forty-four counted residents and three playable zombies initialize")
 	var roles := {"peasant":0,"artisan":0,"guard":0,"priest":0,"priest_guard":0}
@@ -90,6 +120,7 @@ func run() -> void:
 		elif not clear_path(path): blocked.append(i)
 	check(disconnected.is_empty(),"All navmesh polygons connect to square; disconnected="+str(disconnected))
 	check(blocked.is_empty(),"Paths to all polygon centers clear real zombie body; blocked="+str(blocked))
+	check_river_banks()
 	for at in [Vector2(2700,200),Vector2(2715,460),Vector2(2705,1430),Vector2(2770,1680)]:
 		check(not body_clear(at) and NavigationServer2D.map_get_closest_point(nav,at).distance_to(at)>25,"Deep water physically and navigationally excluded: "+str(at))
 	var bridge_path := path_to(Vector2(2500,900),Vector2(2880,900))

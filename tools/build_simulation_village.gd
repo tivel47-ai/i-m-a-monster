@@ -599,7 +599,10 @@ func build() -> void:
 	populate()
 	var error := OK
 	if needs_bake:
+		var navigation_uid := ResourceLoader.get_resource_uid(NAVIGATION)
 		error = ResourceSaver.save(navigation, NAVIGATION)
+		if error == OK and navigation_uid != ResourceUID.INVALID_ID:
+			error = ResourceSaver.set_uid(NAVIGATION, navigation_uid)
 		navigation.take_over_path(NAVIGATION)
 	ground.set_script(preload("res://scripts/mission_terrain.gd"))
 	attach(village, MISSION_AUDIO.new(), "MissionAudio")
@@ -748,6 +751,9 @@ func read_npc_preferences() -> void:
 	if not reset_road_geometry:
 		for surface in previous.get_node("Roads").get_children():
 			if surface is Polygon2D:
+				# Water and banks share the source geometry of the physical river.
+				if surface.name in [&"RiverBanks", &"RiverWater"]:
+					continue
 				if guard_post == null and surface.name == &"GuardDoorPath0":
 					continue
 				var values: Dictionary={}
@@ -1004,23 +1010,90 @@ func build_guard_routes() -> void:
 		road_section("SouthBypass",Vector2(2060,1320),Vector2(2300,1350)),
 		road_section("FarmLane",Vector2(2300,1350),door[-1]),reversed_door])
 
+func river_outline(west: PackedVector2Array, east: PackedVector2Array) -> PackedVector2Array:
+	var outline := west.duplicate()
+	for index in range(east.size() - 1, -1, -1):
+		outline.append(east[index])
+	return outline
+
+
+func shore_offset(y: float, features: Array[Vector3]) -> float:
+	# Downstream position, half length and depth. Positive values extend water onto land.
+	var offset := 0.0
+	for feature in features:
+		var distance := absf(y - feature.x) / feature.y
+		offset += feature.z * (1.0 - smoothstep(0.0, 1.0, distance))
+	return offset
+
+
 func build_river() -> void:
 	var river := container(region,"River")
-	# Full river reaches both map edges. Only the bridge gap is walkable.
-	var centers := [Vector2(2725,-30),Vector2(2660,200),Vector2(2715,460),Vector2(2650,720),Vector2(2710,960),Vector2(2740,1120),Vector2(2740,1240),Vector2(2705,1430),Vector2(2770,1680),Vector2(2700,2030)]
-	var outline := PackedVector2Array()
-	for at in centers: outline.append(at+Vector2(-43,0))
-	for i in range(centers.size()-1,-1,-1): outline.append(centers[i]+Vector2(43,0))
-	var map_outline := PackedVector2Array([Vector2.ZERO,Vector2(3000,0),Vector2(3000,2000),Vector2(0,2000)])
-	polygon(roads,"RiverBanks",Geometry2D.intersect_polygons(Geometry2D.offset_polygon(outline,13)[0],map_outline)[0],Color("60634c"))
-	polygon(roads,"RiverWater",Geometry2D.intersect_polygons(outline,map_outline)[0],Color("304b50"))
-	for i in range(centers.size()-1):
-		var a: Vector2 = centers[i]
-		var b: Vector2 = centers[i+1]
-		if i==5: continue # 120-unit bridge deck; bake leaves 68-unit clear lane.
-		var vertices := PackedVector2Array([a+Vector2(-43,0),a+Vector2(43,0),b+Vector2(43,0),b+Vector2(-43,0)])
-		# Water has physical/nav exclusion without duplicating the visual fill.
-		var water := solid(river,"DeepWater"+str(i),Vector2.ZERO,vertices,Color("304b50"))
+	# Each cross section gives the two water edges and the west/east bank widths.
+	# The long northern bend, shallow middle reach and southern sweep have distinct profiles.
+	var heights := [0, 164, 244, 448, 583, 735, 905, 1040, 1120, 1240, 1320, 1455, 1590, 1730, 1895, 2000]
+	var sections := [
+		Vector4(2680, 2763, 26, 34), Vector4(2655, 2744, 36, 27),
+		Vector4(2659, 2752, 24, 39), Vector4(2690, 2770, 31, 33),
+		Vector4(2665, 2753, 37, 24), Vector4(2616, 2707, 25, 30),
+		Vector4(2630, 2710, 28, 40), Vector4(2685, 2768, 34, 24),
+		Vector4(2697, 2783, 25, 28), Vector4(2697, 2783, 25, 28),
+		Vector4(2683, 2764, 34, 36), Vector4(2663, 2755, 38, 26),
+		Vector4(2690, 2783, 25, 30), Vector4(2730, 2811, 31, 37),
+		Vector4(2713, 2791, 35, 25), Vector4(2678, 2765, 26, 32),
+	]
+	var west_features: Array[Vector3] = [
+		Vector3(60, 54, -8), Vector3(150, 88, 14), Vector3(334, 61, -12),
+		Vector3(428, 68, 11), Vector3(609, 75, -9), Vector3(685, 53, 8),
+		Vector3(904, 70, -13), Vector3(1015, 81, 10), Vector3(1395, 99, 16),
+		Vector3(1544, 68, -9), Vector3(1682, 102, -12), Vector3(1835, 86, 13),
+	]
+	var east_features: Array[Vector3] = [
+		Vector3(236, 82, -8), Vector3(363, 103, 14), Vector3(455, 56, -7),
+		Vector3(555, 81, 12), Vector3(708, 74, -12), Vector3(830, 64, 10),
+		Vector3(966, 88, 9), Vector3(1296, 51, -7), Vector3(1380, 77, 12),
+		Vector3(1475, 65, -12), Vector3(1618, 120, 15), Vector3(1792, 78, -10),
+		Vector3(1930, 61, 8),
+	]
+	var west := PackedVector2Array()
+	var east := PackedVector2Array()
+	var west_bank := PackedVector2Array()
+	var east_bank := PackedVector2Array()
+	var north_end := 0
+	var south_start := 0
+	for index in range(heights.size() - 1):
+		var before := maxi(0, index - 1)
+		var after := mini(index + 2, heights.size() - 1)
+		var start: float = heights[index]
+		var span: float = heights[index + 1] - start
+		var steps := ceili(span / 28.0)
+		var bridge := start == 1120
+		if bridge:
+			north_end = west.size() + 1
+			south_start = west.size() + steps
+		var count := steps + 1 if index == heights.size() - 2 else steps
+		for step in range(count):
+			var t := float(step) / steps
+			var section: Vector4 = sections[index]
+			if not bridge:
+				section = section.cubic_interpolate_in_time(
+					sections[index + 1], sections[before], sections[after], t,
+					span, heights[before] - start, heights[after] - start)
+			var y := start + span * t
+			var west_offset := shore_offset(y, west_features)
+			var east_offset := shore_offset(y, east_features)
+			west.append(Vector2(section.x - west_offset, y))
+			east.append(Vector2(section.y + east_offset, y))
+			# The meadow edge follows only part of each inlet, leaving room for the bank.
+			var west_width := maxf(21.0, section.z - west_offset * 0.65)
+			var east_width := maxf(21.0, section.w - east_offset * 0.65)
+			west_bank.append(Vector2(west[-1].x - west_width, y))
+			east_bank.append(Vector2(east[-1].x + east_width, y))
+	polygon(roads, "RiverBanks", river_outline(west_bank, east_bank), Color("60634c"))
+	polygon(roads, "RiverWater", river_outline(west, east), Color("304b50"))
+	# Only the bridge deck interrupts the two solid stretches of water.
+	for stretch in [Vector2i(0, north_end), Vector2i(south_start, west.size())]:
+		var vertices := river_outline(west.slice(stretch.x, stretch.y), east.slice(stretch.x, stretch.y))
+		var water := solid(river, "DeepWater" + str(river.get_child_count()), Vector2.ZERO, vertices, Color("304b50"))
 		water.get_node("Footprint").hide()
 	var bridge := container(roads,"WoodenBridge")
 	patch(bridge,"Deck",Vector2(2740,1180),Vector2(158,120),Color("796c4e"))
