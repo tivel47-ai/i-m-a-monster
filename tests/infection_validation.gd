@@ -140,7 +140,9 @@ func run() -> void:
 	root.add_child(app)
 	await launch()
 	check_conversion_frames()
-	if "--resident-conversion-only" in OS.get_cmdline_user_args():
+	if "--obscured-interior-only" in OS.get_cmdline_user_args():
+		await obscured_interior()
+	elif "--resident-conversion-only" in OS.get_cmdline_user_args():
 		await resident_conversion_clips(false)
 		await restart()
 		await resident_conversion_clips(true)
@@ -157,6 +159,8 @@ func run() -> void:
 		await outdoors_and_recovery()
 		await restart()
 		await interiors()
+		await restart()
+		await obscured_interior()
 		await restart()
 		await threshold_conversion()
 		await lifecycle()
@@ -602,6 +606,37 @@ func resident_conversion_clips(indoors: bool, as_brute := false) -> void:
 				and unit.global_position.distance_to(entry.point) < 3.0)
 		check(converted.any(matches),
 			"%s hands off to the same position, interior and appearance %s" % [entry.label, location])
+
+
+func obscured_interior() -> void:
+	settle_residents()
+	var house: InteractiveBuilding = mission.shelter_buildings[mission.get_node("VillagePointsOfInterest/Home5")]
+	var first: Node2D = residents("peasant")[0]
+	var second: Node2D = residents("peasant")[1]
+	var sheltered := await shelter(house, first) and await shelter(house, second)
+	var settled := func() -> bool:
+		return (first.global_position.distance_to(house._rest[first]) < 2.0
+			and second.global_position.distance_to(house._rest[second]) < 2.0)
+	var obscured := sheltered and await until(settled, 900) and not house._line_clear(first, second)
+	check(obscured, "Cottage05 furniture blocks sight between two settled residents")
+	if not obscured:
+		return
+	choose_infection()
+	tap_world(house.global_position)
+	var converted := await until(func(): return house.monsters.size() == 1, 600 + CONVERSION_TICKS)
+	check(converted and house.residents.size() == 1, "One occupant turns after a single building cast")
+	if not converted or house.residents.size() != 1:
+		return
+	var zombie: Node2D = house.monsters[0]
+	var survivor: Node2D = house.residents[0]
+	var health: float = survivor.current_health
+	check(zombie.aggro_target == null and not house._line_clear(zombie, survivor),
+		"The new zombie starts without a target behind the furniture")
+	var found := await until(func(): return zombie.aggro_target == survivor, 180)
+	check(found and house._line_clear(zombie, survivor) and survivor.current_health == health,
+		"The zombie moves into sight before acquiring the survivor")
+	check(await until(func(): return survivor.current_health < health, 240),
+		"The zombie closes the distance and damages the survivor")
 
 
 func interiors() -> void:

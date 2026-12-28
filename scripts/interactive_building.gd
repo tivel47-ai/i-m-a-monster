@@ -55,6 +55,7 @@ var _worker_retry: Dictionary = {}
 var _vacating: Dictionary = {}
 var _attack_stations: Dictionary = {}
 var _melee_positions: Dictionary = {}
+var _search_positions: Dictionary = {}
 var _foyer_positions: Dictionary = {}
 var _blocked_lane: Dictionary = {}
 var _exit_retry_after: Dictionary = {}
@@ -332,6 +333,7 @@ func _clear_actor(actor: Variant) -> void:
 	_worker_retry.erase(actor)
 	_attack_stations.erase(actor)
 	_melee_positions.erase(actor)
+	_search_positions.erase(actor)
 	_foyer_positions.erase(actor)
 	_blocked_lane.erase(actor)
 	_exit_retry_after.erase(actor)
@@ -950,12 +952,16 @@ func _update_battle(delta: float) -> void:
 			continue
 		var target: Node2D = _nearest_reachable(zombie, residents, true)
 		if target != zombie.aggro_target:
+			_search_positions.erase(zombie)
 			if is_instance_valid(zombie.aggro_target):
 				zombie.aggro_target.leave_encounter(zombie)
 			zombie.aggro_target = target
 		if target == null:
 			_melee_positions.erase(zombie)
-			_idle_inside(zombie, delta)
+			if zombie.unit_vision != null and residents.size() > _converting_residents.size():
+				_search_room(zombie, delta)
+			else:
+				_idle_inside(zombie, delta)
 		elif single_file and _make_room_for_entry(zombie, delta):
 			target.leave_encounter(zombie)
 			_melee_positions.erase(zombie)
@@ -980,6 +986,27 @@ func _update_battle(delta: float) -> void:
 			_melee_positions.erase(resident)
 			continue
 		_engage_resident_target(resident, target, delta)
+
+
+func _search_room(zombie: CharacterBody2D, delta: float) -> void:
+	# Check the room from another angle without targeting a hidden resident.
+	var entrance := layout.interior()
+	var goal: Vector2 = _search_positions.get(zombie, entrance)
+	var stalled := _stalled(zombie)
+	if zombie.global_position.distance_to(goal) <= ARRIVAL or stalled:
+		_paths.erase(zombie)
+		if goal == entrance or stalled:
+			for local in layout.rest_points:
+				var point := layout.to_global(local)
+				if zombie.global_position.distance_to(point) < SHELTER_PLACE_SPACING or point.distance_to(goal) < ARRIVAL:
+					continue
+				if _can_stand(zombie, point) and not _path(zombie.global_position, point, layout.map, 1.0).is_empty():
+					goal = point
+					break
+		else:
+			goal = entrance
+	_search_positions[zombie] = goal
+	_walk(zombie, goal, zombie.combat_movement_speed(), delta, true)
 
 
 func _engage_visible_carrier(resident: Node2D, delta: float) -> bool:
