@@ -17,6 +17,7 @@ var entrance: Vector2
 var outward: Vector2
 var across: Vector2
 var half_width: float
+var painted_half_width: float
 var repair_points: PackedVector2Array
 var rest_points: PackedVector2Array
 var roof: Array[CanvasItem] = []
@@ -73,6 +74,9 @@ func configure(body: StaticBody2D, door_hint: Vector2) -> bool:
 		_painted_cutaway = body.get_node_or_null("InteriorCutaway") as Sprite2D
 		if _painted_cutaway != null and _painted_cutaway.has_meta(&"floor_obstacles"):
 			_floor_obstacles.assign(_painted_cutaway.get_meta(&"floor_obstacles"))
+	painted_half_width = half_width
+	if _painted_cutaway != null:
+		painted_half_width = _painted_cutaway.get_meta(&"door_half_width", half_width)
 	for obstacle in _floor_obstacles:
 		_navigation_obstacles.append(obstacle.grow(10.0) if church_cutaway != null else
 			obstacle.grow_individual(FURNITURE_CLEARANCE.x, FURNITURE_CLEARANCE.y,
@@ -169,7 +173,7 @@ func _build_walls(body: StaticBody2D, edge: int, floor: PackedVector2Array) -> v
 	elif _painted_cutaway != null:
 		# The original physical slab stays available to the passage controller.
 		# Its painted counterpart spans only the opening between the jambs.
-		var side := across * float(_painted_cutaway.get_meta(&"door_half_width", half_width))
+		var side := across * painted_half_width
 		var strip := outward * 1.5
 		door_visual.polygon = PackedVector2Array([entrance - side - strip, entrance + side - strip,
 			entrance + side + strip, entrance - side + strip])
@@ -207,7 +211,7 @@ func _add_partition(body: StaticBody2D, floor: PackedVector2Array) -> void:
 	if rooms.size() == 1 and rooms[0].size() >= 4:
 		floor.clear()
 		floor.append_array(rooms[0])
-		_wall(body, start, end)
+		_wall(body, start, end, _painted_cutaway == null)
 
 
 func _create_inset_wall() -> bool:

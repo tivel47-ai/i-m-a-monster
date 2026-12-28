@@ -2,9 +2,10 @@ extends SceneTree
 
 const MISSION := "res://scenes/village_simulation_map.tscn"
 const ZOMBIE := preload("res://scenes/zombie.tscn")
-const STORES := [
+const BUILDINGS := [
 	{
 		"id": "river", "path": NodePath("NavigationRegion2D/River/RiverStore"),
+		"texture": "river-store-interior.png", "resident": "Artisan23",
 		"half_width": 18.0, "door_half_width": 5.95, "sill_height": 25.0,
 		"facade_jambs": [Vector2(79.4, 273.4), Vector2(126.5, 273.4)],
 		"cutaway_jambs": [Vector2(170.36143, 557.48790), Vector2(265.41154, 557.48790)],
@@ -12,10 +13,19 @@ const STORES := [
 	},
 	{
 		"id": "field", "path": NodePath("NavigationRegion2D/Buildings/Agricultural/FieldStore"),
+		"texture": "field-store-interior.png", "resident": "Artisan22",
 		"half_width": 28.0, "door_half_width": 6.93, "sill_height": 27.0,
 		"facade_jambs": [Vector2(127.3, 319.2), Vector2(182.0, 327.5)],
 		"cutaway_jambs": [Vector2(266.26136, 651.87470), Vector2(375.76227, 669.54590)],
 		"stations": [Vector2(-5, -9), Vector2(5, -11)],
+	},
+	{
+		"id": "barn", "path": NodePath("NavigationRegion2D/Buildings/Agricultural/Barn"),
+		"texture": "barn-interior.png", "resident": "Peasant8",
+		"half_width": 28.0, "door_half_width": 17.65, "sill_height": 50.0,
+		"facade_jambs": [Vector2(252, 569), Vector2(392, 557)],
+		"cutaway_jambs": [Vector2(518.832, 1151.694), Vector2(799.698, 1123.513)],
+		"stations": [Vector2(12, -28), Vector2(-18, -28)],
 	},
 ]
 
@@ -56,14 +66,14 @@ func _run() -> void:
 	if viewport != null:
 		for layer in mission.find_children("*", "CanvasLayer", true, false):
 			layer.hide()
-	for i in STORES.size():
-		var resident: CharacterBody2D = mission.get_node("Villagers/Artisan%d" % (23 - i))
-		await _validate_store(mission, camera, STORES[i], resident)
-	print("Mission 1 utility storage interiors: %d/%d passed" % [checks - failures, checks])
+	for spec in BUILDINGS:
+		var resident: CharacterBody2D = mission.get_node("Villagers/" + spec.resident)
+		await _validate_building(mission, camera, spec, resident)
+	print("Mission 1 utility interiors: %d/%d passed" % [checks - failures, checks])
 	quit(0 if failures == 0 else 1)
 
 
-func _validate_store(mission: Node2D, camera: Camera2D, spec: Dictionary, resident: CharacterBody2D) -> void:
+func _validate_building(mission: Node2D, camera: Camera2D, spec: Dictionary, resident: CharacterBody2D) -> void:
 	var label: String = spec.id
 	var store := mission.get_node(spec.path) as StaticBody2D
 	var building := store.get_node_or_null("InteractiveBuilding") as InteractiveBuilding
@@ -75,7 +85,7 @@ func _validate_store(mission: Node2D, camera: Camera2D, spec: Dictionary, reside
 	var interior := layout.get_node("InteriorArt") as Node2D
 	var cutaway := interior.get_node_or_null("InteriorCutaway") as Sprite2D
 	_check(cutaway != null and cutaway.visible
-		and cutaway.texture.resource_path.ends_with("/%s-store-interior.png" % label),
+		and cutaway.texture.resource_path.ends_with("/" + spec.texture),
 		label + ": the warehouse uses its own painted cutaway")
 	if cutaway == null:
 		return
@@ -84,12 +94,15 @@ func _validate_store(mission: Node2D, camera: Camera2D, spec: Dictionary, reside
 	for i in 2:
 		var painted := cutaway.to_global(spec.cutaway_jambs[i] + cutaway.offset)
 		var existing := facade.to_global(spec.facade_jambs[i])
-		jambs_match = jambs_match and painted.distance_to(existing) < 0.35
+		var tolerance := 0.75 if label == "barn" else 0.35
+		jambs_match = jambs_match and painted.distance_to(existing) < tolerance
 		var along: float = spec.door_half_width if i == 0 else -spec.door_half_width
 		jambs_match = jambs_match and painted.distance_to(layout.exterior(0, along)) < 0.02
 	_check(jambs_match and cutaway.global_position.distance_to(sill) < 0.02
 		and layout.entrance.is_equal_approx(Vector2(0, spec.sill_height))
-		and is_equal_approx(layout.half_width, spec.half_width), label + ": facade jambs and original physical threshold register")
+		and is_equal_approx(layout.half_width, spec.half_width)
+		and is_equal_approx(layout.painted_half_width, spec.door_half_width),
+		label + ": facade jambs and original physical threshold register")
 	_check(is_zero_approx(cutaway.global_rotation) and cutaway.global_scale.is_equal_approx(facade.global_scale * 0.5)
 		and is_equal_approx(cutaway.global_scale.x, cutaway.global_scale.y),
 		label + ": cutaway matches the facade scale and orientation")
@@ -114,6 +127,13 @@ func _validate_store(mission: Node2D, camera: Camera2D, spec: Dictionary, reside
 		return building._can_stand(resident, goal, 1) and not building._path(layout.interior(), goal, layout.map, 1.0).is_empty()),
 		label + ": both repair positions are clear and reachable")
 
+	if label == "barn":
+		var partition := layout.to_global(Vector2(-35, 0))
+		_check(not building._can_stand(resident, partition, 1)
+			and NavigationServer2D.map_get_closest_point(layout.map, partition).distance_to(partition) > 14.0
+			and building._can_stand(resident, layout.to_global(Vector2(10, 0)), 1),
+			"barn: the partition blocks the left bay and leaves the right aisle clear")
+		_check(interior.get_child_count() == 2, "barn: the painted partition has no second wall drawn over it")
 	if viewport != null:
 		var origin := store.global_position - Vector2(160, 105)
 		viewport.canvas_transform = Transform2D(0.0, Vector2(2, 2), 0.0, -origin * 2.0)

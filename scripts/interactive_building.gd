@@ -428,7 +428,9 @@ func _choose_lane(actor: CharacterBody2D) -> void:
 	_crossing_approach = Vector2.INF
 	if NavigationServer2D.map_get_iteration_id(layout.map) == 0:
 		return
-	var flank := minf(16.0, layout.half_width - layout.side_clearance(actor) - 2.0)
+	# Fit the body between both the physical walls and the painted jambs.
+	var opening := minf(layout.half_width, layout.painted_half_width)
+	var flank := minf(16.0, opening - layout.side_clearance(actor) - 2.0)
 	var clearance := layout.clearance(actor) + rules.crossing_clearance
 	var inside_depth := maxf(BuildingInterior.PORTAL_OFFSET, layout.entry_clearance(actor) + 1.0)
 	var best := INF
@@ -437,7 +439,7 @@ func _choose_lane(actor: CharacterBody2D) -> void:
 	query.shape = body.shape
 	query.collision_mask = 2 | 8
 	query.exclude = [actor.get_rid()]
-	var lanes := [0.0] if _single_file_entrance() else [0.0, -flank, flank]
+	var lanes := [0.0] if _single_file_entrance() or flank <= 0.0 else [0.0, -flank, flank]
 	for side: float in lanes:
 		var inside := layout.interior(side, inside_depth)
 		var outside := shelter_approach(side)

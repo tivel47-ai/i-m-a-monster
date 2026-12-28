@@ -605,6 +605,7 @@ func build() -> void:
 			error = ResourceSaver.set_uid(NAVIGATION, navigation_uid)
 		navigation.take_over_path(NAVIGATION)
 	ground.set_script(preload("res://scripts/mission_terrain.gd"))
+	attach(village, preload("res://scripts/combat_fluids.gd").new(), "CombatFluids")
 	attach(village, MISSION_AUDIO.new(), "MissionAudio")
 	var atmosphere := attach(village, Node2D.new(), "MissionAtmosphere")
 	atmosphere.set_script(MISSION_ATMOSPHERE)
