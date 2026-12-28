@@ -253,7 +253,8 @@ func _edit_build() -> void:
 		and tree_rect.encloses(hotbar.get_global_rect())
 		and upgrades_panel.get_global_rect().end.x < learned_panel.get_global_rect().position.x
 		and reset_rect.end.y < upgrades_panel.get_global_rect().position.y
-		and is_equal_approx(reset_rect.get_center().x, tree_rect.get_center().x)
+		# A button with an odd pixel width can only center to within half a pixel.
+		and absf(reset_rect.get_center().x - tree_rect.get_center().x) <= 0.5
 		and is_equal_approx(hotbar.get_global_rect().get_center().y, editor.back_button.get_global_rect().get_center().y),
 		"The reset is centered above the tree and the hotbar sits between the footer buttons")
 	var upgrades_top := upgrades_panel.get_global_rect().position.y

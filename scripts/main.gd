@@ -1094,7 +1094,7 @@ func _build_development_page() -> void:
 	development.apply_button.pressed.connect(_menu_audio.play_click)
 	development.leave_dialog.get_ok_button().pressed.connect(_menu_audio.play_click)
 	development.leave_dialog.get_cancel_button().pressed.connect(_menu_audio.play_click)
-	development.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 12)
+	development.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	pages[Screen.DEVELOPMENT] = development
 
 

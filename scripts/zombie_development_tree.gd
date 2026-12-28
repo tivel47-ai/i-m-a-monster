@@ -552,14 +552,10 @@ func _draw_connections() -> void:
 	for branch in _branches:
 		var index: int = branch.index
 		var growth := branch_growth[index]
-		var path: Curve2D = branch.path
-		# Every real dependency has a faint full-length route, including distant
-		# tiers. Inspectability only controls node input and fog clearing.
-		var strength := 1.0 if growth > 0.0 else 0.13 * reveal_front
-		if strength == 0.0 or branch.end <= branch.start:
+		if growth <= 0.0 or branch.end <= branch.start:
 			continue
-		var fraction := growth if growth > 0.0 else 1.0
-		var length: float = (branch.end - branch.start) * fraction
+		var path: Curve2D = branch.path
+		var length: float = (branch.end - branch.start) * growth
 		var height := _overlay.size.y
 		var texture: Texture2D = branch.texture
 		# Preserve the original transverse scale. A long route must not become
@@ -580,7 +576,7 @@ func _draw_connections() -> void:
 			for edge in [-1.0, 1.0]:
 				var point: Vector2 = center + side * edge
 				vertices.append(Vector3(point.x, point.y, 0.0))
-				uvs.append(Vector2(along * fraction, (edge + 1.0) * 0.5))
+				uvs.append(Vector2(along * growth, (edge + 1.0) * 0.5))
 			if step > 0:
 				var base := step * 2
 				indices.append_array(PackedInt32Array([base - 2, base - 1, base, base - 1, base + 1, base]))
@@ -592,7 +588,7 @@ func _draw_connections() -> void:
 		var mesh := ArrayMesh.new()
 		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 		_branch_meshes.append(mesh)
-		_branch_layer.draw_mesh(mesh, texture, Transform2D.IDENTITY, Color(1.0, 1.0, 1.0, strength))
+		_branch_layer.draw_mesh(mesh, texture)
 
 
 func _update_pulses() -> void:

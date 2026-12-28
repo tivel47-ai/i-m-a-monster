@@ -57,8 +57,8 @@ func run() -> void:
 	check(not editor.nodes[P.BRUTE].visible and editor.nodes[P.BRUTE].tooltip_text.is_empty()
 		and not editor.nodes[P.HOUND].visible and editor.nodes[P.HOUND].tooltip_text.is_empty(),
 		"Both branches hide second-tier tooltips before their first perk is learned")
-	check(complete_pending_routes(editor.tree),
-		"Every tier has a full faint connection before learning any perk")
+	check(editor.tree._branch_meshes.is_empty(),
+		"No roots are drawn before learning any perk")
 	await capture("empty_routes_1280")
 	editor.draft.purchase(P.HUNGER)
 	editor._refresh()
@@ -72,10 +72,10 @@ func run() -> void:
 	check(not editor.nodes[P.HOUND].visible and editor.nodes[P.HOUND].tooltip_text.is_empty()
 		and editor.tree._frames[P.HOUND].visible,
 		"The distant Hound retains only a faint silhouette without a tooltip")
-	check(complete_pending_routes(editor.tree),
-		"Distant routes remain complete in a partially purchased tree")
 	editor.tree._process(1.5)
 	await settle()
+	check(editor.tree._branch_meshes.size() == 1 and editor.tree.active_branch_count() == 1,
+		"Only the root to Hunger is drawn after the first purchase")
 	await capture("single_1280")
 	for id in P.NODES:
 		while P.level(editor.draft.build, id) < P.NODES[id].costs.size():
@@ -122,6 +122,10 @@ func run() -> void:
 	for dimensions in [Vector2i(1280, 720), Vector2i(1920, 1080)]:
 		root.size = dimensions
 		await settle()
+		var viewport_rect := root.get_visible_rect()
+		check(editor.get_global_rect() == viewport_rect and editor.tree.get_global_rect() == viewport_rect
+			and editor.tree._fog_layer.get_global_rect() == viewport_rect,
+			"Development and its fog reach all viewport edges at %s" % dimensions)
 		var left: Control = improvements.get_parent().get_parent()
 		var right: Control = abilities.get_parent().get_parent()
 		check(left.size.y > editor.size.y * 0.70 and right.size.y == left.size.y
@@ -194,19 +198,6 @@ func perk_hover(editor) -> void:
 	root.push_input(motion, true)
 	await settle()
 	check(not glow.visible, "Leaving the perk for the central ability clears the glow")
-
-
-func complete_pending_routes(tree) -> bool:
-	if tree._branch_meshes.size() != tree._branches.size():
-		return false
-	for index in tree._branches.size():
-		if tree.branch_growth[tree._branches[index].index] > 0.0:
-			continue
-		var arrays: Array = tree._branch_meshes[index].surface_get_arrays(0)
-		var uv: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV]
-		if not is_equal_approx(uv[-1].x, 1.0):
-			return false
-	return true
 
 
 func continuous_stem(image: Image) -> bool:
@@ -373,7 +364,7 @@ func scalability() -> void:
 	await settle()
 	check(tree.active_branch_count() == 0 and tree.branch_growth.count(0.0) == 16,
 		"Cascade retraction reaches zero even in the expanded graph")
-	check(complete_pending_routes(tree),
-		"All seventeen faint routes remain after refunding the expanded tree")
+	check(tree._branch_meshes.is_empty(),
+		"No roots remain after refunding the expanded tree")
 	tree.queue_free()
 	await process_frame
