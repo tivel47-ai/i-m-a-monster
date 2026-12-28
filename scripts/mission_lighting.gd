@@ -21,19 +21,19 @@ func install(mission: Node2D) -> void:
 	_additive.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
 	var buildings := mission.get_node("NavigationRegion2D/Buildings")
 	for glow: Polygon2D in buildings.find_children("LanternGlow", "Polygon2D", true, false):
-		_attach(glow, Vector2.ZERO, 59, 0.21).core = glow
+		_attach(glow, Vector2.ZERO, 59, 0.21, 0.23, 5.0).core = glow
 	var forge := buildings.get_node("Workshops/Blacksmith").find_child("ForgeEmbers", true, false)
 	_attach(forge, Vector2(860, 835), 84, 0.26, 0.17, 3.6).core = forge
 	var tavern := buildings.get_node("Public/Tavern")
 	var front := tavern.find_child("Exterior", true, false)
 	for pane in [Vector2(347, 377), Vector2(793, 377), Vector2(530, 669), Vector2(690, 669)]:
-		_attach(front, pane, 33, 0.105, 0.04, 2.0)
-	_attach(tavern.find_child("EastWing", true, false), Vector2(976, 983), 36, 0.12, 0.04, 2.0)
+		_attach(front, pane, 39, 0.19, 0.17, 3.2).accent(Vector2(14, 11), 0.37)
+	_attach(tavern.find_child("EastWing", true, false), Vector2(976, 983), 42, 0.19, 0.17, 3.2).accent(Vector2(15, 12), 0.37)
 	for lamp: Sprite2D in mission.get_node("VillageLifeProps").find_children("*Lantern*", "Sprite2D", false, false):
 		var glass := Vector2(32, 137)
 		if lamp.flip_h:
 			glass.x = 153.0 - glass.x
-		_attach(lamp, lamp.get_rect().position + glass, 53, 0.23)
+		_attach(lamp, lamp.get_rect().position + glass, 61, 0.32, 0.23, 5.0).accent(Vector2(7, 9), 0.45, 12)
 	for building: InteractiveBuilding in mission.buildings:
 		var layout := building.layout
 		if layout.church_cutaway != null:
@@ -41,11 +41,13 @@ func install(mission: Node2D) -> void:
 			_hearth = _attach(_chapel, ChurchCutaway.FIRE, 63, 0.22)
 			_hearth.phase = 0.0
 			for candle in [Vector2(-83, -164), Vector2(-55, -164)]:
-				_attach(_chapel, candle, 35, 0.15, 0.14, 5.8)
+				_attach(_chapel, candle, 41, 0.24, 0.25, 6.2).accent(Vector2(4, 7), 0.55)
 		var art := layout._painted_cutaway as Sprite2D
 		if art != null and art.texture.resource_path.get_file().begins_with("cottage_"):
 			var index := art.texture.resource_path.get_file().get_slice("_", 1).to_int() - 1
-			_attach(art, art.get_rect().position + HEARTHS[index], 39, 0.15, 0.09, 3.0)
+			var stove := _attach(art, art.get_rect().position + HEARTHS[index], 47, 0.28, 0.24, 4.2)
+			stove.tint = Color("ff792b")
+			stove.accent(Vector2(12, 5), 0.56, 18)
 	var fire := mission.get_node("LastStand").beacon_fire as AnimatedSprite2D
 	if fire != null:
 		_attach(fire, Vector2(0, -12), 109, 0.26, 0.16, 5.3)

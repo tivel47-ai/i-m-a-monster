@@ -15,10 +15,30 @@ var activation := 1.0
 var response := 0.8
 var core: CanvasItem
 var follow: Callable
+var _hotspot: Sprite2D
+var _strength := 0.0
+var _spill: Sprite2D
 
 
 func _ready() -> void:
 	global_scale = Vector2(1.0, 0.951) * radius / 64.0
+
+
+func _glow(size: Vector2, offset: Vector2) -> Sprite2D:
+	var glow := Sprite2D.new()
+	glow.texture = texture
+	glow.material = material
+	add_child(glow)
+	glow.global_scale = size / 64.0
+	glow.global_position = global_position + offset
+	return glow
+
+
+func accent(size: Vector2, strength: float, floor_offset := 0.0) -> void:
+	_hotspot = _glow(size, Vector2.ZERO)
+	_strength = strength
+	if floor_offset > 0.0:
+		_spill = _glow(Vector2(51, 35), Vector2.DOWN * floor_offset)
 
 
 static func make_falloff() -> GradientTexture2D:
@@ -49,3 +69,7 @@ func illuminate(clock: float, darkness: float, overlap := 1.0) -> void:
 		core.set_instance_shader_parameter(&"fire_gain", gain)
 	var ambient := lerpf(1.0 - response, 1.0, darkness)
 	self_modulate = Color(tint, intensity * gain * ambient * overlap)
+	if _hotspot != null:
+		_hotspot.self_modulate = Color(1.0, 0.40, 0.10, _strength * gain * lerpf(0.58, 1.0, darkness))
+	if _spill != null:
+		_spill.self_modulate = Color(tint, 0.22 * gain * ambient)
