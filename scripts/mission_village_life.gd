@@ -9,26 +9,29 @@ enum Prop { STALL, SACK_CART, HAY_CART, LANTERN, BARRELS, CRATES, TUBS, LAUNDRY,
 enum Detail { COBBLES, GRAVEL, STRAW, PUDDLE, RUTS, FOOTPRINTS, WEEDS, TWIGS }
 enum Wear { YARD, TRACK, WET }
 
-# Source rectangles and normalized ground contacts in the three-quarter atlas.
+# Atlas rectangles and normalized ground contacts, in Prop order.
 const PROP_FRAMES := [
-	[Rect2(59, 54, 237, 250), Vector2(0.48, 0.93)],
-	[Rect2(357, 41, 221, 280), Vector2(0.52, 0.74)],
-	[Rect2(680, 45, 217, 267), Vector2(0.48, 0.77)],
-	[Rect2(1013, 89, 153, 189), Vector2(0.82, 0.96)],
-	[Rect2(67, 355, 214, 253), Vector2(0.43, 0.92)],
-	[Rect2(359, 360, 215, 240), Vector2(0.50, 0.90)],
-	[Rect2(647, 369, 249, 225), Vector2(0.53, 0.82)],
-	[Rect2(941, 356, 295, 260), Vector2(0.49, 0.76)],
-	[Rect2(18, 648, 295, 265), Vector2(0.49, 0.68)],
-	[Rect2(338, 688, 257, 200), Vector2(0.51, 0.82)],
-	[Rect2(658, 720, 246, 144), Vector2(0.50, 0.88)],
-	[Rect2(968, 713, 254, 156), Vector2(0.54, 0.79)],
-	[Rect2(29, 985, 255, 220), Vector2(0.48, 0.81)],
-	[Rect2(335, 986, 273, 234), Vector2(0.49, 0.83)],
-	[Rect2(655, 998, 256, 206), Vector2(0.45, 0.54)],
-	[Rect2(943, 981, 274, 230), Vector2(0.51, 0.53)],
+	[Rect2(32, 42, 448, 427), Vector2(0.50, 0.95)],
+	[Rect2(611, 32, 313, 448), Vector2(0.52, 0.68)],
+	[Rect2(1119, 32, 321, 448), Vector2(0.48, 0.68)],
+	[Rect2(1654, 32, 276, 448), Vector2(0.85, 0.99)],
+	[Rect2(73, 544, 366, 448), Vector2(0.50, 0.91)],
+	[Rect2(556, 544, 424, 448), Vector2(0.48, 0.89)],
+	[Rect2(1056, 563, 448, 409), Vector2(0.52, 0.87)],
+	[Rect2(1568, 622, 448, 291), Vector2(0.50, 0.72)],
+	[Rect2(42, 1056, 427, 448), Vector2(0.50, 0.72)],
+	[Rect2(544, 1113, 448, 333), Vector2(0.49, 0.89)],
+	[Rect2(1056, 1163, 448, 233), Vector2(0.50, 0.93)],
+	[Rect2(1568, 1100, 448, 359), Vector2(0.50, 0.85)],
+	[Rect2(32, 1594, 448, 395), Vector2(0.48, 0.80)],
+	[Rect2(544, 1626, 448, 331), Vector2(0.49, 0.78)],
+	[Rect2(1056, 1615, 448, 353), Vector2(0.46, 0.55)],
+	[Rect2(1588, 1568, 408, 448), Vector2(0.51, 0.54)],
 ]
-const PROP_WIDTHS := [52.0, 62.0, 62.0, 23.0, 31.0, 34.0, 32.0, 52.0,
+const PROP_WIDTHS := [44.0, 49.0, 49.0, 23.0, 26.0, 29.0, 30.0, 46.0,
+	49.0, 38.0, 36.0, 23.0, 34.0, 32.0, 28.0, 27.0]
+# Yard clearances follow the original layout independently of the painted silhouettes.
+const PLACEMENT_WIDTHS := [52.0, 62.0, 62.0, 23.0, 31.0, 34.0, 32.0, 52.0,
 	58.0, 43.0, 38.0, 27.0, 40.0, 34.0, 30.0, 30.0]
 const PROP_NAMES := ["Stall", "SackCart", "HayCart", "Lantern", "Barrels", "Crates", "Tubs",
 	"Laundry", "Racks", "Firewood", "Trough", "Baskets", "Wattle", "Trellis", "Wheel", "Tools"]
@@ -43,7 +46,7 @@ const DETAIL_RECTS := [
 const YARDS := {
 	"Market": [
 		[Prop.STALL, Vector2(1284, 1060)], [Prop.SACK_CART, Vector2(1384, 1072)],
-		[Prop.LANTERN, Vector2(1320, 1031)], [Prop.BASKETS, Vector2(1323, 1080)],
+		[Prop.LANTERN, Vector2(1345, 987), true], [Prop.BASKETS, Vector2(1323, 1080)],
 	],
 	"Tavern": [
 		[Prop.LAUNDRY, Vector2(2063, 1450)], [Prop.TUBS, Vector2(2054, 1491)],
@@ -71,7 +74,7 @@ const YARDS := {
 	],
 	"FieldYards": [
 		[Prop.HAY_CART, Vector2(1096, 1459)], [Prop.FIREWOOD, Vector2(1127, 1497)],
-		[Prop.WHEEL, Vector2(1098, 1534)], [Prop.WATTLE, Vector2(1089, 1431)],
+		[Prop.WHEEL, Vector2(1098, 1534)], [Prop.WATTLE, Vector2(1050, 1431)],
 		[Prop.TOOLS, Vector2(1102, 1640)], [Prop.RACKS, Vector2(805, 1446)],
 		[Prop.BASKETS, Vector2(779, 1477)], [Prop.CRATES, Vector2(792, 1615)],
 		[Prop.TOOLS, Vector2(686, 1475)], [Prop.HAY_CART, Vector2(506, 1418)],
@@ -83,16 +86,34 @@ const YARDS := {
 		# Carpenter and weaver supplies are authored in their approved scenes.
 		[Prop.BARRELS, Vector2(2145, 789)],
 		[Prop.TOOLS, Vector2(2143, 827)],
-		[Prop.CRATES, Vector2(2514, 1085)],
+		[Prop.CRATES, Vector2(2535, 1045)],
 		[Prop.SACK_CART, Vector2(2537, 1122)], [Prop.BARRELS, Vector2(2374, 1160)],
 	],
 	"Outskirts": [
 		[Prop.TOOLS, Vector2(1510, 455)], [Prop.BARRELS, Vector2(1290, 493)],
 		[Prop.FIREWOOD, Vector2(2247, 1547)], [Prop.CRATES, Vector2(2524, 1600)],
-		[Prop.BARRELS, Vector2(2538, 1568)], [Prop.LANTERN, Vector2(2566, 1168)],
+		[Prop.BARRELS, Vector2(2538, 1568)], [Prop.LANTERN, Vector2(2638, 1098), false],
 		[Prop.CRATES, Vector2(2864, 723)], [Prop.BARRELS, Vector2(2943, 717)],
 		[Prop.WHEEL, Vector2(2918, 827)], [Prop.TOOLS, Vector2(2854, 1000)],
 		[Prop.FIREWOOD, Vector2(240, 904)], [Prop.WHEEL, Vector2(280, 912)],
+	],
+}
+
+# Post foot in mission coordinates and whether the arm extends to the right.
+const STREET_LAMPS := {
+	"Square": [
+		[Vector2(1289, 860), true], [Vector2(1690, 856), false], [Vector2(1624, 1009), false],
+	],
+	"MainStreet": [
+		[Vector2(265, 1050), true], [Vector2(565, 1018), false], [Vector2(1130, 754), false],
+		[Vector2(1880, 917), true], [Vector2(2250, 990), false],
+	],
+	"NorthLane": [
+		[Vector2(995, 597), true], [Vector2(1790, 536), true], [Vector2(2350, 590), false],
+	],
+	"SouthBypass": [
+		[Vector2(432, 1164), false], [Vector2(920, 1401), true],
+		[Vector2(1550, 1298), false], [Vector2(1705, 1331), true], [Vector2(2315, 1400), false],
 	],
 }
 
@@ -170,9 +191,15 @@ func build(ground: Polygon2D, props: Node2D, roads: Node2D, environment: Node2D,
 		for specification: Array in YARDS[zone]:
 			var point: Vector2 = specification[1]
 			var anchor := ground.to_local(mission.to_global(point))
-			_place_prop(specification[0], anchor, zone, is_clear)
+			var faces_right: bool = specification[2] if specification[0] == Prop.LANTERN else false
+			_place_prop(specification[0], anchor, zone, is_clear, faces_right)
 	_place_prop(Prop.TUBS, ground.to_local(mission.to_global(Vector2(1461, 884))),
 		"PlotOrWell", _clear_of_solids)
+	# Place street lamps last so they don't change the seeded yard decoration.
+	for street: String in STREET_LAMPS:
+		for lamp: Array in STREET_LAMPS[street]:
+			var anchor := ground.to_local(mission.to_global(lamp[0]))
+			_place_prop(Prop.LANTERN, anchor, street, is_clear, lamp[1])
 	return _reserved
 
 
@@ -319,8 +346,9 @@ func _add_road_details(roads: Node2D) -> void:
 			distance += _rng.randf_range(75, 120)
 
 
-func _place_prop(kind: Prop, desired: Vector2, district: String, is_clear: Callable) -> void:
-	var width: float = PROP_WIDTHS[kind]
+func _place_prop(kind: Prop, desired: Vector2, district: String, is_clear: Callable,
+		faces_right := false) -> void:
+	var width: float = PLACEMENT_WIDTHS[kind]
 	for delta: Vector2 in SEARCH_OFFSETS:
 		var anchor := desired + delta
 		var pad := Rect2(anchor - Vector2(width * 0.48, width * 0.22), Vector2(width * 0.96, width * 0.29))
@@ -332,11 +360,12 @@ func _place_prop(kind: Prop, desired: Vector2, district: String, is_clear: Calla
 		var frame: Array = PROP_FRAMES[kind]
 		var rect: Rect2 = frame[0]
 		var support: Vector2 = frame[1]
-		var prop := _sprite(PROPS, rect, width)
+		var prop := _sprite(PROPS, rect, PROP_WIDTHS[kind])
 		prop.name = "%s%s%02d" % [district, PROP_NAMES[kind], _reserved.size()]
 		prop.z_index = 1
 		prop.position = _props.to_local(_ground.to_global(anchor))
-		prop.flip_h = _rng.randf() > 0.58
+		var random_flip := _rng.randf() > 0.58
+		prop.flip_h = faces_right if kind == Prop.LANTERN else random_flip
 		if prop.flip_h:
 			support.x = 1.0 - support.x
 		prop.offset = (Vector2(0.5, 0.5) - support) * rect.size

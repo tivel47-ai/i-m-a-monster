@@ -30,10 +30,11 @@ func install(mission: Node2D) -> void:
 		_attach(front, pane, 39, 0.19, 0.17, 3.2).accent(Vector2(14, 11), 0.37)
 	_attach(tavern.find_child("EastWing", true, false), Vector2(976, 983), 42, 0.19, 0.17, 3.2).accent(Vector2(15, 12), 0.37)
 	for lamp: Sprite2D in mission.get_node("VillageLifeProps").find_children("*Lantern*", "Sprite2D", false, false):
-		var glass := Vector2(32, 137)
+		var glass := Vector2(0.205, 0.39)
 		if lamp.flip_h:
-			glass.x = 153.0 - glass.x
-		_attach(lamp, lamp.get_rect().position + glass, 61, 0.32, 0.23, 5.0).accent(Vector2(7, 9), 0.45, 12)
+			glass.x = 1.0 - glass.x
+		var frame := lamp.get_rect()
+		_attach(lamp, frame.position + glass * frame.size, 61, 0.32, 0.23, 5.0).accent(Vector2(7, 9), 0.45, 12)
 	for building: InteractiveBuilding in mission.buildings:
 		var layout := building.layout
 		if layout.church_cutaway != null:
