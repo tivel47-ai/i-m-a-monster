@@ -1600,6 +1600,8 @@ func begin_encounter(result_color: Color, zombie: Node2D, one_way := false) -> b
 	var new_contact := not encounter_participants.has(zombie)
 	if new_contact:
 		encounter_participants.append(zombie)
+		if zombie is ZOMBIE:
+			zombie.set_melee_contact(self, true)
 		if one_way:
 			_one_way_contacts.append(zombie)
 	if not one_way:
@@ -1657,6 +1659,8 @@ func leave_encounter(zombie: Variant, keep_pursuit := false) -> void:
 	if is_instance_valid(zombie):
 		if not encounter_participants.has(zombie): return
 		encounter_participants.erase(zombie)
+		if zombie is ZOMBIE:
+			zombie.set_melee_contact(self, false)
 		var one_way := _one_way_contacts.has(zombie)
 		_one_way_contacts.erase(zombie)
 		if not one_way and zombie.has_method("on_encounter_ended"):

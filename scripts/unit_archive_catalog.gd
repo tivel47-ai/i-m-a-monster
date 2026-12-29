@@ -78,7 +78,8 @@ const ENTRIES := {
 		"skins": [{"art": "priest-escort"}],
 	},
 }
-const ZOMBIE_UNIT_PASSIVES := [PROGRESSION.FLESH, PROGRESSION.TENDONS, PROGRESSION.SALIVA, PROGRESSION.GROWTHS]
+const ZOMBIE_UNIT_PASSIVES := [PROGRESSION.FLESH, PROGRESSION.TENDONS, PROGRESSION.SALIVA, PROGRESSION.GROWTHS,
+	PROGRESSION.MUSCLES, PROGRESSION.TISSUES, PROGRESSION.REGENERATION]
 
 
 static func unlocked(race: String, type_id: String, profile: Dictionary) -> bool:
@@ -96,7 +97,7 @@ static func stats(race: String, type_id: String, skin: Dictionary, build: Dictio
 		return [
 			["Здоровье", base.health, base.health * (1.0 + bonus.health)],
 			["Скорость", base.speed, base.speed * (1.0 + bonus.speed)],
-			["Урон за удар", base.damage, base.damage],
+			["Урон за удар", base.damage, base.damage * (1.0 + bonus.damage)],
 			["Интервал атак", base.interval, base.interval, " с"],
 			["Шанс заражения", base.infection * 100.0, (base.infection + bonus.infection) * 100.0, "%"],
 		]

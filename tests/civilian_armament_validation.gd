@@ -335,6 +335,7 @@ func continued_encounter() -> void:
 
 
 func shooting() -> void:
+	var upgraded := "--combat-passives" in OS.get_cmdline_user_args()
 	for id in [&"sling", &"hunting_bow"]:
 		var unit := resident("peasant")
 		choose_weapon(unit, id)
@@ -342,6 +343,8 @@ func shooting() -> void:
 		unit.civilian_projectile_released.connect(func(shot): projectile = shot)
 		unit.unit_vision.face_at_rest(Vector2.RIGHT)
 		var target := monster(ARENA + Vector2(95, 0))
+		if upgraded:
+			target.ranged_damage_reduction = 0.1
 		var friend := resident("artisan", ARENA + Vector2(48, 0))
 		var health: float = target.current_health
 		await frames(3)
@@ -359,7 +362,8 @@ func shooting() -> void:
 			check(projectile.global_position == point, "A shot pauses with the simulation")
 			paused = false
 		await frames(40)
-		check(is_equal_approx(health - target.current_health, unit.defense_ranged_damage) and friend.current_health == friend.max_health,
+		var expected_damage: float = unit.defense_ranged_damage * (0.9 if upgraded else 1.0)
+		check(is_equal_approx(health - target.current_health, expected_damage) and friend.current_health == friend.max_health,
 			"Physical impact damages the monster and passes through a human")
 		target.global_position = ARENA + Vector2(18, 0)
 		check(target.engage_defender(unit), "A ranged civilian can be forced into melee")

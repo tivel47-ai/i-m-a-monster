@@ -81,7 +81,7 @@ func _physics_process(delta: float) -> void:
 			body.take_damage(damage, _shooter.get_ref())
 		elif body.is_in_group("player_units") and body.interior_building == interior_building and body.is_alive():
 			target = body
-			body.take_damage(damage, direction)
+			body.take_projectile_damage(damage, direction)
 		elif not body.is_in_group("player_units"):
 			obstacle_impacted.emit(hit.position)
 		impacted.emit(weapon, hit.position, target)

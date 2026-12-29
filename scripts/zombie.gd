@@ -17,6 +17,7 @@ const CROWD_PUSH_CLEARANCE := 48.0
 const MOVEMENT_STALL_TIMEOUT := 3.0
 const LOCAL_MELEE_ROUTE = preload("res://scripts/local_melee_route.gd")
 const PROGRESSION = preload("res://scripts/zombie_progression.gd")
+const REGENERATION = PROGRESSION.NODES[PROGRESSION.REGENERATION]
 const ORDINARY_VISUAL = preload("res://scripts/ordinary_zombie_visual.gd")
 const BRUTE_VISUAL = preload("res://scripts/brute_visual.gd")
 const INFECTED_FORM_VISUAL = preload("res://scripts/infected_form_visual.gd")
@@ -60,7 +61,16 @@ var recovery_blocked_seconds: float = 0.0
 var nearby_allies: Array[Node2D] = []
 
 var is_selected: bool = false
-var current_health: float
+var current_health: float:
+	set(value):
+		# Любая потеря HP прерывает восстановление, включая прямой расход здоровья.
+		if value < current_health:
+			_regeneration_time = 0.0
+		current_health = value
+var regeneration_rate := 0.0
+var _regeneration_time := 0.0
+var _rest_position: Vector2
+var _melee_contacts: Array[Node2D] = []
 var is_dead: bool = false
 var is_brute := false
 var zombie_form := ""
@@ -78,6 +88,7 @@ var _portrait_atlas: Texture2D
 var _portrait_region: Rect2
 var entrance_damage_bonus := 0.0
 var damage_reduction := 0.0
+var ranged_damage_reduction := 0.0
 var attack_frequency_bonus := 0.0
 var racial_timers: Dictionary[String, Timer] = {}
 var speed_modifiers: Dictionary[String, float] = {}
@@ -85,7 +96,11 @@ var combat_speed_factor := 1.0
 var run_speed_factor := 1.0
 var hunger_timer: Timer
 var _base_avoidance_speed: float
-var building_task: Node
+var building_task: Node:
+	set(value):
+		if value != building_task:
+			_regeneration_time = 0.0
+		building_task = value
 var interior_building: Node
 var target_position: Vector2
 var has_target: bool = false
@@ -96,7 +111,11 @@ var follows_horde_order := false
 var attack_move: ATTACK_MOVE
 var clearing_building_exit := false
 var aggro_reacquire_delay: float = 0.0
-var aggro_target: Node2D
+var aggro_target: Node2D:
+	set(value):
+		if value != aggro_target:
+			_regeneration_time = 0.0
+		aggro_target = value
 var aggro_destination_origin: Vector2
 var aggro_candidates: Array[Node2D] = []
 var melee_route := LOCAL_MELEE_ROUTE.new()
@@ -117,6 +136,7 @@ var crowd_default_target_desired_distance: float
 
 
 func _ready() -> void:
+	_rest_position = global_position
 	collision_mask |= BARRICADE.MONSTER_OBSTACLE
 	current_health = maxf(max_health, 0.0)
 	_base_avoidance_speed = navigation_agent.max_speed
@@ -199,6 +219,7 @@ func _uses_form_sprites(flag: StringName) -> bool:
 
 
 func play_attack_visual(world_point: Vector2) -> void:
+	_regeneration_time = 0.0
 	if _brute_visual != null:
 		# Every caller reports a resolved hit. Only the encounter timer offers a windup.
 		_brute_visual.play_attack(world_point - global_position, effective_attack_interval())
@@ -360,13 +381,18 @@ func _draw() -> void:
 		)
 
 
+func take_projectile_damage(amount: float, direction: Vector2) -> void:
+	take_damage(amount, direction, false, AUDIO.REGISTRY.FLESH, true)
+
+
 func take_damage(amount: float, direction := Vector2.ZERO, organic_melee := false,
-		impact_event := AUDIO.REGISTRY.FLESH) -> void:
+		impact_event := AUDIO.REGISTRY.FLESH, ranged := false) -> void:
 	if is_dead or amount <= 0.0:
 		return
 
 	var previous_health := current_health
-	current_health = maxf(current_health - amount * (1.0 - damage_reduction), 0.0)
+	var reduction := damage_reduction + (ranged_damage_reduction if ranged else 0.0)
+	current_health = maxf(current_health - amount * maxf(1.0 - reduction, 0.0), 0.0)
 	queue_redraw()
 	if current_health < previous_health:
 		if organic_melee and _audio != null and _audio.owns(self):
@@ -413,6 +439,7 @@ func _die() -> void:
 		return
 
 	is_dead = true
+	_melee_contacts.clear()
 	attack_move = null
 	_cancel_pounce()
 	current_health = 0.0
@@ -1021,8 +1048,40 @@ func _advance_to_barricade(hit: Dictionary, delta: float) -> void:
 		hit_blocking_barricade()
 
 
+func set_melee_contact(resident: Node2D, active: bool) -> void:
+	if regeneration_rate <= 0.0:
+		return
+	if active:
+		_melee_contacts.append(resident)
+		_regeneration_time = 0.0
+	else:
+		_melee_contacts.erase(resident)
+
+
+func _update_regeneration(delta: float) -> void:
+	# Односторонний контакт может существовать без собственной цели зомби.
+	while not _melee_contacts.is_empty() and not is_instance_valid(_melee_contacts.back()):
+		_melee_contacts.pop_back()
+	if (global_position != _rest_position or not _melee_contacts.is_empty()
+			or is_instance_valid(aggro_target) or not attack_cycle.is_stopped()
+			or _pounce_elapsed >= 0.0 or (is_instance_valid(building_task) and building_task.blocks_regeneration(self))):
+		_rest_position = global_position
+		_regeneration_time = 0.0
+		return
+	_regeneration_time += delta
+	# Сохраняем дробный остаток и начисляем только полные секунды после задержки.
+	var seconds := floorf(_regeneration_time - REGENERATION.delay + 0.0000001)
+	if seconds < 1.0:
+		return
+	_regeneration_time -= seconds
+	current_health = minf(max_health * REGENERATION.cap, current_health + seconds * max_health * regeneration_rate)
+	queue_redraw()
+
+
 func _physics_process(delta: float) -> void:
 	barricade_attack_remaining = maxf(barricade_attack_remaining - delta, 0.0)
+	if regeneration_rate > 0.0 and not is_dead and current_health > 0.0 and current_health < max_health * REGENERATION.cap:
+		_update_regeneration(delta)
 	if is_dead or is_instance_valid(building_task):
 		return
 	if _pounce_elapsed >= 0.0:

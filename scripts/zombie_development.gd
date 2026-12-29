@@ -414,7 +414,8 @@ func _clear(list: Control) -> void:
 func _node_tooltip(id: String, rank: int) -> String:
 	var spec: Dictionary = PROGRESSION.NODES[id]
 	var lines := PackedStringArray([spec.title, "Уровень %d из %d" % [rank, spec.costs.size()]])
-	if rank > 0:
+	var combat_passive := id in PROGRESSION.COMBAT_PASSIVES
+	if rank > 0 or combat_passive:
 		lines.append(PROGRESSION.effect_text(id, rank))
 	if rank < spec.costs.size():
 		lines.append("Следующий уровень · %d Вируса" % spec.costs[rank])
@@ -425,6 +426,8 @@ func _node_tooltip(id: String, rank: int) -> String:
 		if PROGRESSION.level(draft.build, parent) < spec.requires[parent]:
 			unmet = true
 			lines.append("Требуется «%s», ур. %d" % [PROGRESSION.NODES[parent].title, spec.requires[parent]])
+		elif combat_passive:
+			lines.append("Требование выполнено · «%s», ур. %d" % [PROGRESSION.NODES[parent].title, spec.requires[parent]])
 	if not block.is_empty() and not unmet:
 		lines.append(block)
 	lines.append("ЛКМ: купить · ПКМ: вернуть уровень")

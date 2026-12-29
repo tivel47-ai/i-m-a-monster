@@ -556,7 +556,10 @@ func developer_place(kind: String, world_position: Vector2) -> bool:
 	if CATALOG.ZOMBIE_TYPES.has(kind):
 		var zombie := ZOMBIE_SCENE.instantiate()
 		zombie.position = to_local(position_on_map)
-		ZOMBIE_MISSION_BUILD.apply_form(zombie, "" if kind == "zombie" else kind, use_mission_unit_balance)
+		var form := "" if kind == "zombie" else kind
+		ZOMBIE_MISSION_BUILD.apply_form(zombie, form, use_mission_unit_balance)
+		if use_mission_unit_balance and mission_build != null:
+			ZOMBIE_MISSION_BUILD.apply_combat_passives(zombie, ZOMBIE_MISSION_BUILD.passive_bonuses(mission_build.build, form))
 		add_child(zombie)
 		if horde_commands != null:
 			horde_commands.inherit(zombie)

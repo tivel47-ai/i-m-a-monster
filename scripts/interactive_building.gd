@@ -209,6 +209,10 @@ func resident_at_work(resident: Node2D) -> bool:
 	return _resident_work_available(resident) and resident.global_position.distance_to(_work_point) <= ARRIVAL
 
 
+func blocks_regeneration(zombie: CharacterBody2D) -> bool:
+	return attackers.has(zombie) or _crossing == zombie or (battle_active and zombie.interior_building == self)
+
+
 func order_assault(zombie: CharacterBody2D) -> void:
 	zombie.building_task = self
 	attackers[zombie] = {"next_hit": _elapsed}

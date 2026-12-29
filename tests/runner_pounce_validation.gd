@@ -21,7 +21,17 @@ func _run() -> void:
 	_mission = MISSION.instantiate()
 	_mission.set_meta("developer_mode", true)
 	root.add_child(_mission)
-	_mission.mission_build = _mission._make_ability_runtime(PROGRESSION._fresh_state())
+	var build := PROGRESSION._fresh_state()
+	var upgraded := "--combat-passives" in OS.get_cmdline_user_args()
+	if upgraded:
+		build.initial_unlocked = true
+		build.virus = 752
+		var draft := PROGRESSION.Draft.new(build, 0)
+		for id in [PROGRESSION.FLESH, PROGRESSION.MUSCLES, PROGRESSION.TISSUES]:
+			for rank in (3 if id == PROGRESSION.FLESH else 5):
+				draft.purchase(id)
+		build = draft.build
+	_mission.mission_build = _mission._make_ability_runtime(build)
 	await _frames(6)
 	if (
 		not _mission.developer_place(PROGRESSION.CARRIER, ORIGIN + Vector2(-70.0, 45.0))
@@ -34,6 +44,10 @@ func _run() -> void:
 	var zombies: Array = _mission._owned_zombies()
 	var carrier: CharacterBody2D = zombies[-2]
 	_runner = zombies[-1]
+	if upgraded:
+		_check(is_equal_approx(_runner.attack_damage, 16.5) and is_equal_approx(carrier.attack_damage, 14.3)
+			and is_equal_approx(_runner.ranged_damage_reduction, 0.1) and is_equal_approx(carrier.ranged_damage_reduction, 0.1),
+			"Developer placement applies both combat passives before the first pounce")
 	var residents: Array = _mission.villagers
 	_resident = residents[-1]
 	carrier.set_physics_process(false)

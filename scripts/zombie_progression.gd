@@ -13,6 +13,11 @@ const HOUND := "hound"
 const CARRIER := "carrier"
 const FORTITUDE := "dead_fortitude"
 const SPASM := "hungry_spasm"
+const MUSCLES := "dead_muscles"
+const TISSUES := "necrotic_tissues"
+const REGENERATION := "rotting_regeneration"
+const COMBAT_PASSIVES := [MUSCLES, TISSUES, REGENERATION]
+const COMBAT_PASSIVE_COSTS := [20, 40, 65, 95, 130]
 const FORMS := [BRUTE, HOUND, CARRIER]
 const NODES := {
 	FLESH: {
@@ -48,6 +53,7 @@ const NODES := {
 	},
 	SALIVA: {
 		"tree_position": Vector2(0.28, 0.015),
+		"tree_via": [Vector2(0.255, 0.185), Vector2(0.255, 0.115)],
 		"title": "Заразная слюна", "costs": [10, 20, 35, 55, 80], "requires": {FLESH: 1},
 		"infection_per_level": 0.01, "icon": preload("res://assets/ui/zombie_style/infectious_saliva.png"),
 	},
@@ -91,6 +97,25 @@ const NODES := {
 			{"frequency": 0.23, "speed": -0.15, "duration": 10.0, "radius": 4.2, "uses": 5},
 		],
 	},
+	MUSCLES: {
+		"tree_position": Vector2(0.184, 0.45),
+		"title": "Мёртвые мышцы", "costs": COMBAT_PASSIVE_COSTS, "requires": {FLESH: 2},
+		"damage_per_level": 0.02, "icon": preload("res://assets/ui/zombie_style/hungry_spasm.png"),
+	},
+	TISSUES: {
+		"tree_position": Vector2(0.42, 0.82),
+		"tree_via": [Vector2(0.363, 0.365), Vector2(0.37, 0.59)],
+		"title": "Омертвевшие ткани", "costs": COMBAT_PASSIVE_COSTS, "requires": {FLESH: 3},
+		"ranged_reduction_per_level": 0.02, "icon": preload("res://assets/ui/zombie_style/dead_fortitude.png"),
+	},
+	REGENERATION: {
+		"tree_position": Vector2(0.45, 0.16),
+		"tree_via": [Vector2(0.35, 0.17)],
+		"tree_root_b": true,
+		"title": "Гниющая регенерация", "costs": [30, 60, 100, 150, 210], "requires": {FLESH: 5},
+		"rate_per_level": 0.001, "delay": 5.0, "cap": 0.5,
+		"icon": preload("res://assets/ui/zombie_style/tough_flesh.png"),
+	},
 }
 
 var state := _fresh_state()
@@ -123,6 +148,11 @@ func _init(save_path := SAVE_PATH) -> void:
 			loaded.archive_humans = PackedStringArray()
 		state = loaded
 		_dirty = version != 3
+		# В старых профилях v3 родитель уже мог быть изучен до появления этих ветвей.
+		for id in COMBAT_PASSIVES:
+			if id not in state.revealed and Draft.requirements_met(state, id):
+				state.revealed.append(id)
+				_dirty = true
 	else:
 		_read_only = true
 		_record_error(ERR_FILE_CORRUPT if error == OK else error)
@@ -158,6 +188,13 @@ static func effect_text(id: String, rank: int) -> String:
 		TENDONS: return "+%d%% скорости всех форм от базовой скорости формы" % (rank * 2)
 		SALIVA: return "+%d п.п. заражения обычных зомби, Бегунов и Носителей. Громила сохраняет 2%%." % rank
 		GROWTHS: return "+%d%% урона дверям и баррикадам всех форм" % (rank * 5)
+		MUSCLES: return "+%d%% к урону всех форм зомби" % roundi(NODES[id].damage_per_level * rank * 100)
+		TISSUES: return "−%d%% урона от дальнобойных атак для всех форм зомби" % roundi(NODES[id].ranged_reduction_per_level * rank * 100)
+		REGENERATION:
+			var data: Dictionary = NODES[id]
+			var rate := ("%.1f" % (data.rate_per_level * rank * 100)).replace(".", ",")
+			return "%s%% макс. HP в секунду после %d с без движения и боя. До %d%% макс. HP." % [
+				rate, data.delay, roundi(data.cap * 100)]
 		FORTITUDE:
 			var data: Dictionary = NODES[id].effects[rank - 1]
 			return "−%d%% входящего урона · %s с · %sW · %d прим. Без лечения." % [roundi(data.reduction * 100), data.duration, data.radius, data.uses]

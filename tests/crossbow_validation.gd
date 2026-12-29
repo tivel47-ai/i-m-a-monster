@@ -111,6 +111,10 @@ func test_bolts() -> void:
 	var shooter := guard()
 	var ally := guard(&"shield", CENTER + Vector2(90, 0))
 	var target := monster("", CENTER + Vector2(175, 0))
+	var upgraded := "--combat-passives" in OS.get_cmdline_user_args()
+	if upgraded:
+		target.ranged_damage_reduction = 0.1
+		target.apply_racial_effect(FORMS.PROGRESSION.FORTITUDE, FORMS.PROGRESSION.NODES[FORMS.PROGRESSION.FORTITUDE].effects[4])
 	var far_target := monster("", CENTER + Vector2(205, 20))
 	await frames(2)
 	check(shooter.unit_vision.contains(CENTER + Vector2(0, 250))
@@ -149,8 +153,8 @@ func test_bolts() -> void:
 	var alternative := monster("", CENTER + Vector2(150, 30))
 	check(organized.shoot(alternative) and shooter.ranged_ready_at == reload_at, "Changing target and entering organized behavior preserves reload")
 	await frames(42)
-	check(target.current_health == 140.0 and ally.current_health == ally.max_health
-		and alternative.current_health == alternative.max_health, "Only the target takes 40 damage through the friendly guard")
+	check(is_equal_approx(target.current_health, 153.2 if upgraded else 140.0) and ally.current_health == ally.max_health
+		and alternative.current_health == alternative.max_health, "Only the target takes bolt damage through the friendly guard")
 	check(visual.region_rect.position.y == (VISUAL.RELOAD_ROW + 2) * VISUAL.CELL.y,
 		"Stationary crossbow uses its reload poses during the existing cooldown")
 	target.queue_free()

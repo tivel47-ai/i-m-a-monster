@@ -77,6 +77,31 @@ func run() -> void:
 	check(editor.tree._branch_meshes.size() == 1 and editor.tree.active_branch_count() == 1,
 		"Only the root to Hunger is drawn after the first purchase")
 	await capture("single_1280")
+	editor._purchase(P.FLESH)
+	var regen_tip: String = editor.nodes[P.REGENERATION].tooltip_text
+	check(editor.tree.node_state(P.REGENERATION) == editor.tree.PerkView.BLOCKED
+		and "Уровень 0 из 5" in regen_tip and "0,0%" in regen_tip and "0,1%" in regen_tip
+		and "30 Вируса" in regen_tip and "ур. 5" in regen_tip and "5 с" in regen_tip and "50%" in regen_tip,
+		"Regeneration shows current and next rate, delay, cap, price and Flesh V")
+	for id in [P.MUSCLES, P.TISSUES]:
+		var tooltip: String = editor.nodes[id].tooltip_text
+		check(editor.tree.node_state(id) == editor.tree.PerkView.BLOCKED and "Уровень 0 из 5" in tooltip
+			and "0%" in tooltip and "2%" in tooltip and "20 Вируса" in tooltip
+			and "Крепкая плоть" in tooltip and "ур. %d" % P.NODES[id].requires[P.FLESH] in tooltip,
+			"Blocked passive shows both effects, cost and required rank: " + id)
+	editor._purchase(P.FLESH)
+	editor._purchase(P.MUSCLES)
+	var muscles_tip: String = editor.nodes[P.MUSCLES].tooltip_text
+	check("Уровень 1 из 5" in muscles_tip and "+2%" in muscles_tip and "+4%" in muscles_tip
+		and "40 Вируса" in muscles_tip and "Крепкая плоть" in muscles_tip
+		and editor.tree.node_state(P.TISSUES) == editor.tree.PerkView.BLOCKED,
+		"Flesh II opens only Muscles and its next rank is inspectable")
+	for level in 3:
+		editor._purchase(P.FLESH)
+	editor._purchase(P.REGENERATION)
+	regen_tip = editor.nodes[P.REGENERATION].tooltip_text
+	check("Уровень 1 из 5" in regen_tip and "0,1%" in regen_tip and "0,2%" in regen_tip
+		and "60 Вируса" in regen_tip and "Крепкая плоть" in regen_tip, "Regeneration I previews rank II")
 	for id in P.NODES:
 		while P.level(editor.draft.build, id) < P.NODES[id].costs.size():
 			editor.draft.purchase(id)
@@ -119,7 +144,7 @@ func run() -> void:
 	var conflicts: Array[String] = await painted_layout_conflicts(editor.tree)
 	check(conflicts.is_empty(), "Painted roots do not cross outside shared nodes: " + ", ".join(conflicts))
 	await stable_rank_geometry(editor.tree, editor.draft.build)
-	for dimensions in [Vector2i(1280, 720), Vector2i(1920, 1080)]:
+	for dimensions in [Vector2i(960, 720), Vector2i(1280, 720), Vector2i(1920, 1080)]:
 		root.size = dimensions
 		await settle()
 		var viewport_rect := root.get_visible_rect()
@@ -137,6 +162,12 @@ func run() -> void:
 			check(node.get_global_rect().position.x > left.get_global_rect().end.x
 				and node.get_global_rect().end.x < right.get_global_rect().position.x,
 				"Perk is clear of side panels at %s: %s" % [dimensions, id])
+			if id in P.COMBAT_PASSIVES:
+				var rect := node.get_global_rect()
+				check(editor.nodes.keys().all(func(other): return other == id or not rect.intersects(editor.nodes[other].get_global_rect()))
+					and not rect.intersects(editor.tree._core_title.get_global_rect())
+					and not rect.intersects(editor.tree._core_hover.get_global_rect()),
+					"New perk has a separate click area at %s: %s" % [dimensions, id])
 		await capture("full_%d" % dimensions.x)
 	await perk_hover(editor)
 	editor.tree.zoom = 2.5
@@ -154,7 +185,7 @@ func run() -> void:
 	editor.tree._update_view()
 	root.size = Vector2i(1280, 720)
 	await settle()
-	check(improvements.get_v_scroll_bar().visible, "Ten upgrade descriptions scroll when they exceed the panel")
+	check(improvements.get_v_scroll_bar().visible, "Upgrade descriptions scroll when they exceed the panel")
 	# Future-sized content validates overflow without inventing more game abilities.
 	for index in 16:
 		editor.learned.add_child(first.duplicate())
@@ -349,11 +380,11 @@ func scalability() -> void:
 		tree.add_upgrade(id, Button.new())
 	tree.begin(build, false, false)
 	await settle()
-	check(tree.node_ids.size() == 16 and tree.active_branch_count() == 17,
-		"Sixteen nodes and multiple prerequisites render without changing shaders or artwork")
+	check(tree.node_ids.size() == P.NODES.size() + 6 and tree.active_branch_count() == tree.node_ids.size() + 1,
+		"Six extra nodes and multiple prerequisites render without changing shaders or artwork")
 	check(tree._frames.values().all(func(frame): return frame.texture == tree.FRAME),
 		"Original, new and future nodes all use the same extracted painted frame")
-	check(tree._branch_meshes.size() == 17,
+	check(tree._branch_meshes.size() == tree.node_ids.size() + 1,
 		"Every prerequisite produces exactly one real connection, with no decorative branches")
 	tree.set_process(false)
 	for id: String in definitions:
@@ -362,7 +393,7 @@ func scalability() -> void:
 	for step in 8:
 		tree._process(1.0)
 	await settle()
-	check(tree.active_branch_count() == 0 and tree.branch_growth.count(0.0) == 16,
+	check(tree.active_branch_count() == 0 and tree.branch_growth.count(0.0) == tree.node_ids.size(),
 		"Cascade retraction reaches zero even in the expanded graph")
 	check(tree._branch_meshes.is_empty(),
 		"No roots remain after refunding the expanded tree")

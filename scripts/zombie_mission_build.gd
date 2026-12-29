@@ -98,6 +98,13 @@ func prepare_zombie(zombie: Node, converted: bool, selected_form: Variant = null
 	zombie.speed_modifiers[PROGRESSION.TENDONS] = bonuses.speed
 	zombie.infection_chance += bonuses.infection
 	zombie.entrance_damage_bonus = bonuses.entrance
+	apply_combat_passives(zombie, bonuses)
+
+
+static func apply_combat_passives(zombie: Node, bonuses: Dictionary) -> void:
+	zombie.attack_damage *= 1.0 + bonuses.damage
+	zombie.ranged_damage_reduction = bonuses.ranged_reduction
+	zombie.regeneration_rate = bonuses.regeneration
 
 
 static func passive_bonuses(saved_build: Dictionary, form: String) -> Dictionary:
@@ -107,6 +114,9 @@ static func passive_bonuses(saved_build: Dictionary, form: String) -> Dictionary
 		"infection": 0.0 if form == PROGRESSION.BRUTE else (
 			PROGRESSION.NODES[PROGRESSION.SALIVA].infection_per_level * PROGRESSION.level(saved_build, PROGRESSION.SALIVA)),
 		"entrance": PROGRESSION.NODES[PROGRESSION.GROWTHS].entrance_per_level * PROGRESSION.level(saved_build, PROGRESSION.GROWTHS),
+		"damage": PROGRESSION.NODES[PROGRESSION.MUSCLES].damage_per_level * PROGRESSION.level(saved_build, PROGRESSION.MUSCLES),
+		"ranged_reduction": PROGRESSION.NODES[PROGRESSION.TISSUES].ranged_reduction_per_level * PROGRESSION.level(saved_build, PROGRESSION.TISSUES),
+		"regeneration": PROGRESSION.NODES[PROGRESSION.REGENERATION].rate_per_level * PROGRESSION.level(saved_build, PROGRESSION.REGENERATION),
 	}
 
 

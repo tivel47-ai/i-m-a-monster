@@ -257,7 +257,8 @@ func _build_connections() -> void:
 				first += 0.001
 			while last > first and path.sample_baked(last).distance_to(target * ART_SCALE) < NODE_RADIUS:
 				last -= 0.001
-			var texture := BRANCH_ART if node_ids.find(id) % 2 == 0 else BRANCH_ART_B
+			var use_alternate: bool = definitions[id].get("tree_root_b", node_ids.find(id) % 2 != 0)
+			var texture := BRANCH_ART_B if use_alternate else BRANCH_ART
 			if (last - first) * 941.0 > 460.0:
 				texture = BRANCH_ART_LONG
 			_branches.append({"from": parent, "to": id, "index": node_ids.find(id),
