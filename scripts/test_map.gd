@@ -111,7 +111,15 @@ func _make_ability_runtime(build: Dictionary) -> ZOMBIE_MISSION_BUILD:
 	var standard := ZOMBIE_SCENE.instantiate()
 	var width: float = standard.get_node("CollisionShape2D").shape.size.x
 	standard.free()
-	return ZOMBIE_MISSION_BUILD.new(build, width, use_mission_unit_balance)
+	var runtime := ZOMBIE_MISSION_BUILD.new(build, width, use_mission_unit_balance)
+	# The queue runs before the simulation and its audio resume.
+	runtime.decay_cast.connect(_play_decay_cast, CONNECT_DEFERRED)
+	return runtime
+
+
+func _play_decay_cast(point: Vector2) -> void:
+	if mission_audio != null and _audio != null and is_gameplay_active():
+		_audio.play_at(AUDIO.REGISTRY.DECAY_CALL, point)
 
 
 func ability_runtime() -> ZOMBIE_MISSION_BUILD:
@@ -520,10 +528,17 @@ func set_developer_process_bars(enabled: bool) -> void:
 		last_stand.set_process_bars_visible(enabled)
 
 
+func developer_abilities(race: String) -> Array:
+	var perks: Array = CATALOG.RACES[race].active_perks
+	if use_mission_unit_balance:
+		return perks
+	return perks.filter(func(id): return id != ZOMBIE_PROGRESSION.DECAY)
+
+
 func developer_add_ability(race: String, id: String) -> bool:
 	if not developer_mode or menu_paused or not is_gameplay_active() or not CATALOG.RACES.has(race):
 		return false
-	if not id in CATALOG.RACES[race].active_perks:
+	if not id in developer_abilities(race):
 		return false
 	if ability_runtime() == null:
 		_developer_build = _make_ability_runtime(ZOMBIE_PROGRESSION._fresh_state())

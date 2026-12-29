@@ -16,6 +16,7 @@ const SPASM := "hungry_spasm"
 const MUSCLES := "dead_muscles"
 const TISSUES := "necrotic_tissues"
 const REGENERATION := "rotting_regeneration"
+const DECAY := "call_of_decay"
 const COMBAT_PASSIVES := [MUSCLES, TISSUES, REGENERATION]
 const COMBAT_PASSIVE_COSTS := [20, 40, 65, 95, 130]
 const FORMS := [BRUTE, HOUND, CARRIER]
@@ -116,6 +117,18 @@ const NODES := {
 		"rate_per_level": 0.001, "delay": 5.0, "cap": 0.5,
 		"icon": preload("res://assets/ui/zombie_style/rotting_regeneration.png"),
 	},
+	DECAY: {
+		"tree_position": Vector2(0.15, -0.07),
+		"title": "Зов разложения", "costs": [30, 60, 100, 150, 210], "requires": {SALIVA: 5},
+		"optional": true, "icon": preload("res://assets/ui/zombie_style/call_of_decay.png"),
+		"effects": [
+			{"infection": 0.03, "duration": 5.0, "radius": 4.0, "uses": 1},
+			{"infection": 0.04, "duration": 6.0, "radius": 4.5, "uses": 2},
+			{"infection": 0.05, "duration": 7.0, "radius": 5.0, "uses": 3},
+			{"infection": 0.06, "duration": 8.0, "radius": 5.5, "uses": 4},
+			{"infection": 0.07, "duration": 9.0, "radius": 6.0, "uses": 5},
+		],
+	},
 }
 
 var state := _fresh_state()
@@ -149,7 +162,7 @@ func _init(save_path := SAVE_PATH) -> void:
 		state = loaded
 		_dirty = version != 3
 		# В старых профилях v3 родитель уже мог быть изучен до появления этих ветвей.
-		for id in COMBAT_PASSIVES:
+		for id in COMBAT_PASSIVES + [DECAY]:
 			if id not in state.revealed and Draft.requirements_met(state, id):
 				state.revealed.append(id)
 				_dirty = true
@@ -195,6 +208,10 @@ static func effect_text(id: String, rank: int) -> String:
 			var rate := ("%.1f" % (data.rate_per_level * rank * 100)).replace(".", ",")
 			return "%s%% макс. HP в секунду после %d с без движения и боя. До %d%% макс. HP." % [
 				rate, data.delay, roundi(data.cap * 100)]
+		DECAY:
+			var data: Dictionary = NODES[id].effects[rank - 1]
+			return "+%d п.п. заражения · %d с · %sW · %d прим." % [
+				roundi(data.infection * 100), data.duration, str(data.radius).trim_suffix(".0").replace(".", ","), data.uses]
 		FORTITUDE:
 			var data: Dictionary = NODES[id].effects[rank - 1]
 			return "−%d%% входящего урона · %s с · %sW · %d прим. Без лечения." % [roundi(data.reduction * 100), data.duration, data.radius, data.uses]

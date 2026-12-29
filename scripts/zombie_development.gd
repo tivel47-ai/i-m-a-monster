@@ -389,7 +389,8 @@ func _refresh_abilities() -> void:
 		if assigned >= 0:
 			button.text += " · " + _key(assigned)
 			button.modulate.a = 0.65
-		button.tooltip_text = PROGRESSION.effect_text(id, PROGRESSION.level(draft.build, id)) + "\nПеретащите в слот хотбара"
+		var rank := PROGRESSION.level(draft.build, id)
+		button.tooltip_text = "Уровень %d\n%s\nПеретащите в слот хотбара" % [rank, PROGRESSION.effect_text(id, rank)]
 		learned.add_child(button)
 	if learned.get_child_count() == 0:
 		_label(learned, "Изучите способность в древе", DARK_THEME.HINT_SIZE, DARK_THEME.MUTED).custom_minimum_size.x = 196
@@ -415,6 +416,8 @@ func _node_tooltip(id: String, rank: int) -> String:
 	var spec: Dictionary = PROGRESSION.NODES[id]
 	var lines := PackedStringArray([spec.title, "Уровень %d из %d" % [rank, spec.costs.size()]])
 	var combat_passive := id in PROGRESSION.COMBAT_PASSIVES
+	if id == PROGRESSION.DECAY:
+		lines.append("Усиливает заражение при ударах всех зомби в круге. Складывается с «Заразной слюной».")
 	if rank > 0 or combat_passive:
 		lines.append(PROGRESSION.effect_text(id, rank))
 	if rank < spec.costs.size():
@@ -426,7 +429,7 @@ func _node_tooltip(id: String, rank: int) -> String:
 		if PROGRESSION.level(draft.build, parent) < spec.requires[parent]:
 			unmet = true
 			lines.append("Требуется «%s», ур. %d" % [PROGRESSION.NODES[parent].title, spec.requires[parent]])
-		elif combat_passive:
+		elif combat_passive or id == PROGRESSION.DECAY:
 			lines.append("Требование выполнено · «%s», ур. %d" % [PROGRESSION.NODES[parent].title, spec.requires[parent]])
 	if not block.is_empty() and not unmet:
 		lines.append(block)

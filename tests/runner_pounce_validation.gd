@@ -164,10 +164,17 @@ func _run() -> void:
 	_check(visual._clip == VISUAL.Clip.POUNCE and visual.position.y < VISUAL.FEET_Y,
 		"The Runner is airborne before the approaching target enters its path")
 	_resident.global_position = _runner.global_position + Vector2(9.0, 0.0)
+	var decay := "--decay" in OS.get_cmdline_user_args()
+	if decay:
+		_runner.infection_chance = 0.94
+		_runner.apply_racial_effect(PROGRESSION.DECAY, PROGRESSION.NODES[PROGRESSION.DECAY].effects[4])
 	await _frames(2)
 	_check(_resident.is_encounter_owner(_runner) and visual._clip == VISUAL.Clip.SPECIAL
 		and is_equal_approx(_resident.current_health, health - _runner.attack_damage),
 		"Contact with the chosen opponent lands the pounce instead of canceling it")
+	if decay:
+		_check(_resident.infection_source == _resident.InfectionSource.ZOMBIE_COMBAT,
+			"Decay applied mid-flight raises the landing chance to 100 percent")
 
 	await _check_runner_death(visual)
 

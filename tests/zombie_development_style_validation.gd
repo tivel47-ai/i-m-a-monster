@@ -102,15 +102,35 @@ func run() -> void:
 	regen_tip = editor.nodes[P.REGENERATION].tooltip_text
 	check("Уровень 1 из 5" in regen_tip and "0,1%" in regen_tip and "0,2%" in regen_tip
 		and "60 Вируса" in regen_tip and "Крепкая плоть" in regen_tip, "Regeneration I previews rank II")
+	for level in 5:
+		editor._purchase(P.SALIVA)
+	var decay_tip: String = editor.nodes[P.DECAY].tooltip_text
+	check("Уровень 0 из 5" in decay_tip and "30 Вируса" in decay_tip and "+3 п.п." in decay_tip
+		and "5 с" in decay_tip and "4W" in decay_tip and "1 прим." in decay_tip and "ур. 5" in decay_tip,
+		"Decay shows its first rank and Saliva V requirement: " + decay_tip)
+	editor._purchase(P.DECAY)
+	decay_tip = editor.nodes[P.DECAY].tooltip_text
+	check("Уровень 1 из 5" in decay_tip and "+3 п.п." in decay_tip and "+4 п.п." in decay_tip
+		and "60 Вируса" in decay_tip and "6 с" in decay_tip and "4,5W" in decay_tip and "2 прим." in decay_tip,
+		"Decay previews the next rank and retains current stats")
+	var decay_card: Button = editor.learned.get_child(editor.learned.get_child_count() - 1)
+	var slot: Button = editor.slots[9]
+	slot._drop_data(Vector2.ZERO, {"editor": editor, "index": -1, "id": decay_card.ability})
+	check(slot.icon == P.NODES[P.DECAY].icon and "Уровень 1" in decay_card.tooltip_text, "Decay I can be dragged to the last slot")
+	var right_click := InputEventMouseButton.new()
+	right_click.pressed = true
+	right_click.button_index = MOUSE_BUTTON_RIGHT
+	slot._gui_input(right_click)
+	check(slot.ability.is_empty() and P.level(editor.draft.build, P.DECAY) == 1, "Right click removes the assignment only")
 	for id in P.NODES:
 		while P.level(editor.draft.build, id) < P.NODES[id].costs.size():
 			editor.draft.purchase(id)
-	for index in 3:
-		editor.draft.assign([P.HUNGER, P.FORTITUDE, P.SPASM][index], index)
+	for index in 4:
+		editor.draft.assign([P.HUNGER, P.FORTITUDE, P.SPASM, P.DECAY][index], index)
 	editor._refresh()
 	editor.tree.begin(editor.draft.build, false, false)
 	await settle()
-	check(editor.learned.columns == 2 and editor.learned.get_child_count() == 3,
+	check(editor.learned.columns == 2 and editor.learned.get_child_count() == 4,
 		"Learned abilities use a two-column grid")
 	var first: Button = editor.learned.get_child(0)
 	var second: Button = editor.learned.get_child(1)
@@ -120,7 +140,7 @@ func run() -> void:
 		"Abilities fill rows left to right, two per row")
 	check(first.size.x < abilities.size.x * 0.55 and first.size.y >= 104,
 		"Ability cards use compact half-panel width and readable icons")
-	check(not abilities.get_v_scroll_bar().visible, "All three current abilities fit without a scrollbar")
+	check(not abilities.get_v_scroll_bar().visible, "All four current abilities fit without a scrollbar")
 	for card in editor.learned.get_children():
 		check(card.icon == P.NODES[card.ability].icon and editor.slots[editor.draft.build.slots.find(card.ability)].icon == card.icon,
 			"Learned card and hotbar share the definition's icon: " + card.ability)
@@ -166,7 +186,7 @@ func run() -> void:
 			check(node.get_global_rect().position.x > left.get_global_rect().end.x
 				and node.get_global_rect().end.x < right.get_global_rect().position.x,
 				"Perk is clear of side panels at %s: %s" % [dimensions, id])
-			if id in P.COMBAT_PASSIVES:
+			if id in P.COMBAT_PASSIVES or id == P.DECAY:
 				var rect := node.get_global_rect()
 				check(editor.nodes.keys().all(func(other): return other == id or not rect.intersects(editor.nodes[other].get_global_rect()))
 					and not rect.intersects(editor.tree._core_title.get_global_rect())

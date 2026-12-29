@@ -127,37 +127,40 @@ func run() -> void:
 	root.size = Vector2i(1280, 720)
 	check_combat_passives()
 	var profile := P.new(save_path)
-	check(P.NODES.size() == 13 and profile.state.revealed.is_empty(), "Thirteen purchasable nodes, no new sectors in a fresh profile")
+	check(P.NODES.size() == 14 and profile.state.revealed.is_empty(), "Fourteen purchasable nodes, no new sectors in a fresh profile")
 	profile.credit_conversion()
 	check(P.NODES.keys().filter(func(id): return P.is_revealed(profile.state, id)).size() == 3,
 		"The first Virus still reveals exactly three original nodes")
 	var draft := profile.begin_edit()
-	draft.build.virus = 2631
+	draft.build.virus = 3181
 	check(not draft.purchase_block(P.SALIVA).is_empty(), "A hidden continuation cannot be bought")
 	buy(draft, P.FLESH, 1)
 	check(P.is_revealed(draft.build, P.SALIVA) and not P.is_revealed(draft.build, P.FORTITUDE), "Flesh I reveals saliva, not Flesh III fortitude")
 	buy(draft, P.SALIVA, 2)
 	buy(draft, P.CARRIER, 1)
 	draft.refund(P.FLESH)
-	check(draft.build.virus == 2631 and P.level(draft.build, P.CARRIER) == 0 and P.level(draft.build, P.SALIVA) == 0,
+	check(draft.build.virus == 3181 and P.level(draft.build, P.CARRIER) == 0 and P.level(draft.build, P.SALIVA) == 0,
 		"Cascade refunds both new dependent nodes at full actual cost")
 	check(P.is_revealed(draft.build, P.CARRIER) and P.is_revealed(draft.build, P.SALIVA), "Cascade refunds preserve revealed sectors")
 	check(profile.apply(draft) == OK and P.new(save_path).state.revealed == draft.build.revealed, "Reveals survive save and reload")
 	draft = profile.begin_edit()
 	for id in P.NODES:
-		if id in P.COMBAT_PASSIVES:
+		if id in P.COMBAT_PASSIVES or id == P.DECAY:
 			continue
 		buy(draft, id, P.NODES[id].costs.size())
-	check(draft.build.virus == 1250, "The original ten nodes still cost 1381 Virus")
+	check(draft.build.virus == 1800, "The original ten nodes still cost 1381 Virus")
 	buy(draft, P.MUSCLES, 5)
 	buy(draft, P.TISSUES, 5)
-	check(draft.build.virus == 550, "The first twelve nodes still cost 2081 Virus")
+	check(draft.build.virus == 1100, "The first twelve nodes still cost 2081 Virus")
 	buy(draft, P.REGENERATION, 5)
-	check(draft.build.virus == 0, "Full expanded tree costs 2631 Virus")
+	check(draft.build.virus == 550, "The first thirteen nodes still cost 2631 Virus")
+	buy(draft, P.DECAY, 5)
+	check(draft.build.virus == 0, "Full expanded tree costs 3181 Virus")
 	draft.assign(P.HUNGER, 0)
 	draft.assign(P.FORTITUDE, 3)
 	draft.assign(P.SPASM, 7)
-	check(profile.apply(draft) == OK, "Expanded build with three active abilities saves")
+	draft.assign(P.DECAY, 9)
+	check(profile.apply(draft) == OK, "Expanded build with four active abilities saves")
 	var counts := {"": 0, P.BRUTE: 0, P.HOUND: 0, P.CARRIER: 0}
 	for index in 1000:
 		counts[P.choose_form(profile.state, (index + 0.5) / 1000.0)] += 1
@@ -219,8 +222,8 @@ func run() -> void:
 	check_migration(profile)
 	draft = profile.begin_edit()
 	draft.reset()
-	check(draft.build.revealed.size() == 10 and draft.build.slots == P.empty_slots() and draft.build.virus == 2631,
-		"Full tree refund clears all slots and purchases, retains all ten reveals, refunds 100%")
+	check(draft.build.revealed.size() == 11 and draft.build.slots == P.empty_slots() and draft.build.virus == 3181,
+		"Full tree refund clears all slots and purchases, retains all eleven reveals, refunds 100%")
 	check(profile.reset_progress() == OK and profile.state.revealed.is_empty(), "Full profile reset also removes sector reveals")
 	DirAccess.remove_absolute(save_path)
 	print("Zombie expansion: %d checks, %d failures" % [checks, failures])
@@ -238,7 +241,7 @@ func integration(profile: P) -> void:
 	app._open_development()
 	await process_frame
 	check(app.development.nodes.values().all(func(button): return button.visible and not button.tooltip_text.is_empty()), "All purchased or revealed nodes have visible, inspectable tree controls")
-	for id in [P.FORTITUDE, P.SPASM]:
+	for id in [P.FORTITUDE, P.SPASM, P.DECAY]:
 		check(app.development.nodes[id].icon == P.NODES[id].icon, "New active tree emblem uses its shared definition: " + id)
 	if "--capture-expansion" in OS.get_cmdline_user_args():
 		await RenderingServer.frame_post_draw
@@ -255,19 +258,20 @@ func integration(profile: P) -> void:
 	mission.add_child(unit)
 	unit.set_physics_process(false)
 	var hud = mission.mission_hud
-	check(runtime.abilities.size() == 3 and [0, 3, 7].all(func(index): return hud.ability_slots[index].icon == P.NODES[runtime.build.slots[index]].icon), "Mission HUD uses the shared icons of all three assigned abilities")
+	check(runtime.abilities.size() == 4 and [0, 3, 7, 9].all(func(index): return hud.ability_slots[index].icon == P.NODES[runtime.build.slots[index]].icon), "Mission HUD uses the shared icons of all four assigned abilities")
 	mission.toggle_tactical_pause()
-	for id in [P.HUNGER, P.FORTITUDE, P.SPASM]:
+	for id in [P.HUNGER, P.FORTITUDE, P.SPASM, P.DECAY]:
 		mission.toggle_racial_targeting(id)
 		runtime.confirm(unit.global_position, true, mission)
-	check(runtime.queued_abilities == [P.HUNGER, P.FORTITUDE, P.SPASM]
+	check(runtime.queued_abilities == [P.HUNGER, P.FORTITUDE, P.SPASM, P.DECAY]
 		and runtime.abilities.values().all(func(ability): return ability.uses == 4)
-		and unit.hunger_timer == null and unit.damage_reduction == 0.0, "Mixed paused queue reserves each independent stock without starting effects")
-	mission.toggle_racial_targeting(P.SPASM)
-	check(not runtime.targeting and runtime.queued_points.size() == 3, "Cancelling targeting preserves all confirmed abilities")
+		and unit.hunger_timer == null and unit.damage_reduction == 0.0 and unit.decay_remaining == 0.0, "Mixed paused queue reserves each independent stock without starting effects")
+	mission.toggle_racial_targeting(P.DECAY)
+	check(not runtime.targeting and runtime.queued_points.size() == 4, "Cancelling targeting preserves all confirmed abilities")
 	mission.toggle_tactical_pause()
 	check(runtime.queued_points.is_empty() and unit.hunger_timer != null
 		and is_equal_approx(unit.damage_reduction, 0.23) and is_equal_approx(unit.attack_frequency_bonus, 0.23)
+		and unit.decay_remaining == 9.0 and is_equal_approx(unit.effective_infection_chance(), 0.20)
 		and runtime.abilities.values().all(func(ability): return ability.uses == 4), "Resuming executes the mixed queue with no second charge deduction")
 	if "--capture-expansion" in OS.get_cmdline_user_args():
 		await RenderingServer.frame_post_draw

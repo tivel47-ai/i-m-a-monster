@@ -90,6 +90,8 @@ var entrance_damage_bonus := 0.0
 var damage_reduction := 0.0
 var ranged_damage_reduction := 0.0
 var attack_frequency_bonus := 0.0
+var decay_remaining := 0.0
+var _decay_infection_bonus := 0.0
 var racial_timers: Dictionary[String, Timer] = {}
 var speed_modifiers: Dictionary[String, float] = {}
 var combat_speed_factor := 1.0
@@ -266,6 +268,10 @@ func effective_attack_interval() -> float:
 	return maxf(attack_interval / (1.0 + attack_frequency_bonus), 0.01)
 
 
+func effective_infection_chance() -> float:
+	return clampf(infection_chance + _decay_infection_bonus, 0.0, 1.0)
+
+
 func entrance_damage() -> float:
 	return attack_damage * (1.0 + entrance_damage_bonus)
 
@@ -275,6 +281,11 @@ func apply_racial_effect(id: String, effect: Dictionary) -> void:
 		return
 	if id == PROGRESSION.HUNGER:
 		apply_hunger(effect.speed, effect.duration)
+		return
+	if id == PROGRESSION.DECAY:
+		_decay_infection_bonus = effect.infection
+		decay_remaining = effect.duration
+		queue_redraw()
 		return
 	if not racial_timers.has(id):
 		var timer := Timer.new()
@@ -294,6 +305,11 @@ func apply_racial_effect(id: String, effect: Dictionary) -> void:
 
 
 func _expire_racial_effect(id: String) -> void:
+	if id == PROGRESSION.DECAY:
+		_decay_infection_bonus = 0.0
+		decay_remaining = 0.0
+		queue_redraw()
+		return
 	if id == PROGRESSION.FORTITUDE:
 		damage_reduction = 0.0
 	elif id == PROGRESSION.SPASM:
@@ -338,6 +354,8 @@ func _draw() -> void:
 		draw_arc(Vector2.ZERO, 10.0, 0.0, TAU, 24, Color("b4c4a3"), 1.0)
 	if attack_frequency_bonus > 0.0:
 		draw_arc(Vector2.ZERO, 8.5, 0.0, PI, 12, Color("b96e54"), 1.5)
+	if decay_remaining > 0.0:
+		draw_arc(Vector2.ZERO, 11.0, 0.25, PI - 0.25, 16, Color("a6c85b"), 1.5)
 	var health_y := ORDINARY_VISUAL.HEALTH_BAR_Y if _ordinary_visual != null else -16.25
 	if _brute_visual != null:
 		health_y = BRUTE_VISUAL.HEALTH_BAR_Y
@@ -439,6 +457,8 @@ func _die() -> void:
 		return
 
 	is_dead = true
+	if decay_remaining > 0.0:
+		_expire_racial_effect(PROGRESSION.DECAY)
 	_melee_contacts.clear()
 	attack_move = null
 	_cancel_pounce()
@@ -664,7 +684,7 @@ func _on_encounter_attack_timer_timeout(opponent: Node = aggro_target) -> void:
 		_brute_hit(villager)
 	else:
 		present_melee_execution(villager.global_position)
-		villager.receive_zombie_attack(attack_damage, infection_chance, self)
+		villager.receive_zombie_attack(attack_damage, effective_infection_chance(), self)
 
 
 func present_melee_execution(world_point: Vector2) -> void:
@@ -688,9 +708,10 @@ func _brute_hit(primary: Node2D) -> void:
 			splash_targets.append(resident)
 	play_attack_visual(center)
 	primary.receive_knockback(global_position.direction_to(center) * width * stats.knockback)
-	primary.receive_zombie_attack(attack_damage, infection_chance, self)
+	var chance := effective_infection_chance()
+	primary.receive_zombie_attack(attack_damage, chance, self)
 	for resident in splash_targets:
-		resident.receive_zombie_attack(attack_damage * stats.splash, infection_chance, self, true)
+		resident.receive_zombie_attack(attack_damage * stats.splash, chance, self, true)
 
 
 func _on_aggro_area_body_entered(body: Node2D) -> void:
@@ -945,7 +966,7 @@ func _advance_pounce(delta: float) -> void:
 	):
 		attack_cycle.spend(effective_attack_interval(), 0.36)
 		_start_encounter_attack_timer()
-		target.receive_zombie_attack(attack_damage, infection_chance, self)
+		target.receive_zombie_attack(attack_damage, effective_infection_chance(), self)
 
 
 func _cancel_pounce() -> void:
@@ -1078,7 +1099,16 @@ func _update_regeneration(delta: float) -> void:
 	queue_redraw()
 
 
+func _exit_tree() -> void:
+	if decay_remaining > 0.0:
+		_expire_racial_effect(PROGRESSION.DECAY)
+
+
 func _physics_process(delta: float) -> void:
+	if decay_remaining > 0.0:
+		decay_remaining -= delta
+		if decay_remaining <= 0.000001:
+			_expire_racial_effect(PROGRESSION.DECAY)
 	barricade_attack_remaining = maxf(barricade_attack_remaining - delta, 0.0)
 	if regeneration_rate > 0.0 and not is_dead and current_health > 0.0 and current_health < max_health * REGENERATION.cap:
 		_update_regeneration(delta)

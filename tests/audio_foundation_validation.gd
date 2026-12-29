@@ -80,6 +80,9 @@ func check_registry() -> int:
 	for event in REGISTRY.EVENTS:
 		var definition: Dictionary = REGISTRY.EVENTS[event]
 		var file: String = definition.file
+		if event == REGISTRY.DECAY_CALL:
+			# The ability reuses the ordinary attack recordings, outside the Living Village pack.
+			continue
 		if file.begins_with(REGISTRY.CIVILIAN_DIR) or file.begins_with(REGISTRY.PRIEST_DIR):
 			continue
 		if file.begins_with(REGISTRY.WEATHER_DIR) or file.begins_with(REGISTRY.NATURE_DIR):

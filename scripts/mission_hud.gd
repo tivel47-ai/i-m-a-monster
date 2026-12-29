@@ -403,7 +403,7 @@ func refresh_metaprogression() -> void:
 		var uses: int = runtime.uses_for(ability)
 		ability_uses[index].text = str(uses)
 		slot.disabled = uses == 0
-		slot.tooltip_text = "%s · %s\n%s" % [definition.title, key,
+		slot.tooltip_text = "%s · ур. %d · %s\n%s" % [definition.title, runtime.abilities[ability].rank, key,
 			PROGRESSION.effect_text(ability, runtime.abilities[ability].rank)]
 		slot.set_pressed_no_signal(runtime.targeting and runtime.active_ability == ability)
 		if ability == PROGRESSION.HUNGER:
@@ -744,7 +744,7 @@ func _show_developer_abilities(race: String, popup_position: Vector2i) -> void:
 		return
 	var popup := developer_ability_popup
 	popup.clear()
-	for id: String in CATALOG.RACES[race].active_perks:
+	for id: String in mission.developer_abilities(race):
 		var definition: Dictionary = PROGRESSION.NODES[id]
 		popup.add_icon_item(definition.icon, definition.title)
 		var index := popup.item_count - 1
