@@ -124,8 +124,12 @@ func run() -> void:
 	for card in editor.learned.get_children():
 		check(card.icon == P.NODES[card.ability].icon and editor.slots[editor.draft.build.slots.find(card.ability)].icon == card.icon,
 			"Learned card and hotbar share the definition's icon: " + card.ability)
+	var emblems := {}
 	for id in editor.tree.node_ids:
 		check(editor.nodes[id].icon == P.NODES[id].icon, "Tree shares the definition's icon: " + id)
+		var pixels: PackedByteArray = editor.nodes[id].icon.get_image().get_data()
+		check(not emblems.has(pixels), "Duplicate perk emblem: %s and %s" % [id, emblems.get(pixels, "")])
+		emblems[pixels] = id
 	check(editor.tree._node_layer.get_index() > editor.tree._branch_layer.get_index()
 		and editor.tree._node_layer.z_index == 0,
 		"All medallions, including the original three, render above connections")

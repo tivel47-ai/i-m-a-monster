@@ -100,13 +100,13 @@ const NODES := {
 	MUSCLES: {
 		"tree_position": Vector2(0.184, 0.45),
 		"title": "Мёртвые мышцы", "costs": COMBAT_PASSIVE_COSTS, "requires": {FLESH: 2},
-		"damage_per_level": 0.02, "icon": preload("res://assets/ui/zombie_style/hungry_spasm.png"),
+		"damage_per_level": 0.02, "icon": preload("res://assets/ui/zombie_style/dead_muscles.png"),
 	},
 	TISSUES: {
 		"tree_position": Vector2(0.42, 0.82),
 		"tree_via": [Vector2(0.363, 0.365), Vector2(0.37, 0.59)],
 		"title": "Омертвевшие ткани", "costs": COMBAT_PASSIVE_COSTS, "requires": {FLESH: 3},
-		"ranged_reduction_per_level": 0.02, "icon": preload("res://assets/ui/zombie_style/dead_fortitude.png"),
+		"ranged_reduction_per_level": 0.02, "icon": preload("res://assets/ui/zombie_style/necrotic_tissues.png"),
 	},
 	REGENERATION: {
 		"tree_position": Vector2(0.45, 0.16),
@@ -114,7 +114,7 @@ const NODES := {
 		"tree_root_b": true,
 		"title": "Гниющая регенерация", "costs": [30, 60, 100, 150, 210], "requires": {FLESH: 5},
 		"rate_per_level": 0.001, "delay": 5.0, "cap": 0.5,
-		"icon": preload("res://assets/ui/zombie_style/tough_flesh.png"),
+		"icon": preload("res://assets/ui/zombie_style/rotting_regeneration.png"),
 	},
 }
 

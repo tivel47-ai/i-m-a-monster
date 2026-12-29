@@ -5,8 +5,8 @@ extends SceneTree
 const SOURCE := "res://assets/ui/zombie_development_grave_roots.png"
 const LEGACY_SYMBOLS := "res://assets/ui/zombie_perk_medallions.png"
 const OUTPUT := "res://assets/ui/zombie_style/"
-const SYMBOLS := ["grasping_tendons", "infectious_saliva", "bone_growths", "hound",
-	"carrier", "dead_fortitude", "hungry_spasm"]
+# Keep the original atlas indices. Six standalone perk emblems are maintained separately.
+const LEGACY_CELLS := {0: "grasping_tendons", 4: "carrier", 5: "dead_fortitude", 6: "hungry_spasm"}
 
 
 func _initialize() -> void:
@@ -87,11 +87,11 @@ func _initialize() -> void:
 	# Recover just the symbols from the previous attempt, discarding its foreign rims.
 	var legacy := read_image(LEGACY_SYMBOLS)
 	var cell := Vector2(legacy.get_width() / 4.0, legacy.get_height() / 2.0)
-	for index in SYMBOLS.size():
+	for index in LEGACY_CELLS:
 		var origin := Vector2(index % 4, index / 4) * cell
 		var region := Rect2i(Vector2i(origin + cell * 0.16), Vector2i(cell * 0.68))
-		emblem(legacy.get_region(region)).save_png(OUTPUT + SYMBOLS[index] + ".png")
-	print("Extracted original core, shared frame, three painted roots and ten independent symbols into ", OUTPUT)
+		emblem(legacy.get_region(region)).save_png(OUTPUT + LEGACY_CELLS[index] + ".png")
+	print("Extracted original core, shared frame, three painted roots and seven independent symbols into ", OUTPUT)
 	quit()
 
 
