@@ -62,7 +62,8 @@ const RACES := {
 		"weaknesses": "Зомби получают ответный урон в ближнем бою и могут погибнуть.",
 		"preview": preload("res://scripts/zombie_race_stage.gd"),
 		"active_perks": [ZOMBIE_PROGRESSION.HUNGER,
-			ZOMBIE_PROGRESSION.FORTITUDE, ZOMBIE_PROGRESSION.SPASM, ZOMBIE_PROGRESSION.DECAY],
+			ZOMBIE_PROGRESSION.FORTITUDE, ZOMBIE_PROGRESSION.SPASM, ZOMBIE_PROGRESSION.DECAY,
+			ZOMBIE_PROGRESSION.FURY],
 		"cursor": {
 			"idle": preload("res://assets/ui/cursors/zombie_idle.png"),
 			"pressed": preload("res://assets/ui/cursors/zombie_pressed.png"),

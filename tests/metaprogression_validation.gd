@@ -196,7 +196,7 @@ func _edit_build() -> void:
 	app.progression.state.virus = 100
 	app._open_development()
 	var editor = app.development
-	check(editor.nodes.size() == 14 and not editor.tree.upgrades_visible() and app.progression.state.reveal_seen,
+	check(editor.nodes.size() == 15 and not editor.tree.upgrades_visible() and app.progression.state.reveal_seen,
 		"First visit after Virus starts the one-time fog animation")
 	await create_timer(1.4).timeout
 	check(editor.tree.upgrades_visible() and editor.nodes.values().filter(func(node): return node.visible).size() == 2,

@@ -113,13 +113,18 @@ func _make_ability_runtime(build: Dictionary) -> ZOMBIE_MISSION_BUILD:
 	standard.free()
 	var runtime := ZOMBIE_MISSION_BUILD.new(build, width, use_mission_unit_balance)
 	# The queue runs before the simulation and its audio resume.
-	runtime.decay_cast.connect(_play_decay_cast, CONNECT_DEFERRED)
+	runtime.area_cast.connect(_play_area_cast, CONNECT_DEFERRED)
 	return runtime
 
 
-func _play_decay_cast(point: Vector2) -> void:
-	if mission_audio != null and _audio != null and is_gameplay_active():
-		_audio.play_at(AUDIO.REGISTRY.DECAY_CALL, point)
+func _play_area_cast(id: String, point: Vector2) -> void:
+	if mission_audio == null or _audio == null or not is_gameplay_active():
+		return
+	match id:
+		ZOMBIE_PROGRESSION.DECAY:
+			_audio.play_at(AUDIO.REGISTRY.DECAY_CALL, point)
+		ZOMBIE_PROGRESSION.FURY:
+			_audio.play_at(AUDIO.REGISTRY.FURY_CALL, point)
 
 
 func ability_runtime() -> ZOMBIE_MISSION_BUILD:
@@ -532,7 +537,7 @@ func developer_abilities(race: String) -> Array:
 	var perks: Array = CATALOG.RACES[race].active_perks
 	if use_mission_unit_balance:
 		return perks
-	return perks.filter(func(id): return id != ZOMBIE_PROGRESSION.DECAY)
+	return perks.filter(func(id): return id not in [ZOMBIE_PROGRESSION.DECAY, ZOMBIE_PROGRESSION.FURY])
 
 
 func developer_add_ability(race: String, id: String) -> bool:

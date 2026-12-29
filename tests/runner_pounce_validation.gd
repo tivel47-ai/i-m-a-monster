@@ -165,13 +165,21 @@ func _run() -> void:
 		"The Runner is airborne before the approaching target enters its path")
 	_resident.global_position = _runner.global_position + Vector2(9.0, 0.0)
 	var decay := "--decay" in OS.get_cmdline_user_args()
+	var fury := "--fury" in OS.get_cmdline_user_args()
+	var landing_damage: float = _runner.attack_damage
+	if fury:
+		_runner.apply_racial_effect(PROGRESSION.FURY, PROGRESSION.NODES[PROGRESSION.FURY].effects[4])
+		landing_damage = 15.0 * (1.28 if upgraded else 1.18)
 	if decay:
 		_runner.infection_chance = 0.94
 		_runner.apply_racial_effect(PROGRESSION.DECAY, PROGRESSION.NODES[PROGRESSION.DECAY].effects[4])
 	await _frames(2)
 	_check(_resident.is_encounter_owner(_runner) and visual._clip == VISUAL.Clip.SPECIAL
-		and is_equal_approx(_resident.current_health, health - _runner.attack_damage),
+		and is_equal_approx(_resident.current_health, health - landing_damage),
 		"Contact with the chosen opponent lands the pounce instead of canceling it")
+	if fury:
+		_check(is_equal_approx(_runner.attack_cycle.wait_time, _runner.attack_interval / 1.18)
+			and _runner.fury_remaining > 0.0, "Fury during flight applies once and sets the next attack interval")
 	if decay:
 		_check(_resident.infection_source == _resident.InfectionSource.ZOMBIE_COMBAT,
 			"Decay applied mid-flight raises the landing chance to 100 percent")

@@ -122,15 +122,34 @@ func run() -> void:
 	right_click.button_index = MOUSE_BUTTON_RIGHT
 	slot._gui_input(right_click)
 	check(slot.ability.is_empty() and P.level(editor.draft.build, P.DECAY) == 1, "Right click removes the assignment only")
+	editor._purchase(P.HUNGER)
+	editor._purchase(P.HUNGER)
+	for level in 5:
+		editor._purchase(P.SPASM)
+	var fury_tip: String = editor.nodes[P.FURY].tooltip_text
+	check("Уровень 0 из 5" in fury_tip and "30 Вируса" in fury_tip and "+10% урона" in fury_tip
+		and "+10% частоты атак" in fury_tip and "4 с" in fury_tip and "4W" in fury_tip and "1 прим." in fury_tip
+		and "−2% макс. HP в секунду" in fury_tip and "Возможна гибель" in fury_tip
+		and "Голодная судорога" in fury_tip and "ур. 5" in fury_tip, "Fury lists the lethal cost and prerequisite: " + fury_tip)
+	editor._purchase(P.FURY)
+	fury_tip = editor.nodes[P.FURY].tooltip_text
+	check("Уровень 1 из 5" in fury_tip and "+10% урона" in fury_tip and "+12% урона" in fury_tip
+		and "+12% частоты атак" in fury_tip and "60 Вируса" in fury_tip and "5 с" in fury_tip
+		and "4,5W" in fury_tip and "2 прим." in fury_tip, "Fury previews its next level")
+	var fury_card: Button = editor.learned.get_child(editor.learned.get_child_count() - 1)
+	slot._drop_data(Vector2.ZERO, {"editor": editor, "index": -1, "id": fury_card.ability})
+	check(slot.icon == P.NODES[P.FURY].icon and "Уровень 1" in fury_card.tooltip_text, "Fury I can be assigned to slot ten")
+	slot._gui_input(right_click)
+	check(slot.ability.is_empty() and P.level(editor.draft.build, P.FURY) == 1, "Right click unassigns Fury")
 	for id in P.NODES:
 		while P.level(editor.draft.build, id) < P.NODES[id].costs.size():
 			editor.draft.purchase(id)
-	for index in 4:
-		editor.draft.assign([P.HUNGER, P.FORTITUDE, P.SPASM, P.DECAY][index], index)
+	for index in 5:
+		editor.draft.assign([P.HUNGER, P.FORTITUDE, P.SPASM, P.DECAY, P.FURY][index], index)
 	editor._refresh()
 	editor.tree.begin(editor.draft.build, false, false)
 	await settle()
-	check(editor.learned.columns == 2 and editor.learned.get_child_count() == 4,
+	check(editor.learned.columns == 2 and editor.learned.get_child_count() == 5,
 		"Learned abilities use a two-column grid")
 	var first: Button = editor.learned.get_child(0)
 	var second: Button = editor.learned.get_child(1)
@@ -140,7 +159,7 @@ func run() -> void:
 		"Abilities fill rows left to right, two per row")
 	check(first.size.x < abilities.size.x * 0.55 and first.size.y >= 104,
 		"Ability cards use compact half-panel width and readable icons")
-	check(not abilities.get_v_scroll_bar().visible, "All four current abilities fit without a scrollbar")
+	check(not abilities.get_v_scroll_bar().visible, "All five current abilities fit without a scrollbar")
 	for card in editor.learned.get_children():
 		check(card.icon == P.NODES[card.ability].icon and editor.slots[editor.draft.build.slots.find(card.ability)].icon == card.icon,
 			"Learned card and hotbar share the definition's icon: " + card.ability)
@@ -186,7 +205,7 @@ func run() -> void:
 			check(node.get_global_rect().position.x > left.get_global_rect().end.x
 				and node.get_global_rect().end.x < right.get_global_rect().position.x,
 				"Perk is clear of side panels at %s: %s" % [dimensions, id])
-			if id in P.COMBAT_PASSIVES or id == P.DECAY:
+			if id in P.COMBAT_PASSIVES or id in [P.DECAY, P.FURY]:
 				var rect := node.get_global_rect()
 				check(editor.nodes.keys().all(func(other): return other == id or not rect.intersects(editor.nodes[other].get_global_rect()))
 					and not rect.intersects(editor.tree._core_title.get_global_rect())

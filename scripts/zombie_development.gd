@@ -418,6 +418,8 @@ func _node_tooltip(id: String, rank: int) -> String:
 	var combat_passive := id in PROGRESSION.COMBAT_PASSIVES
 	if id == PROGRESSION.DECAY:
 		lines.append("Усиливает заражение при ударах всех зомби в круге. Складывается с «Заразной слюной».")
+	elif id == PROGRESSION.FURY:
+		lines.append("Усиливает удары всех зомби в круге. Защита не снижает расход здоровья.")
 	if rank > 0 or combat_passive:
 		lines.append(PROGRESSION.effect_text(id, rank))
 	if rank < spec.costs.size():
@@ -429,7 +431,7 @@ func _node_tooltip(id: String, rank: int) -> String:
 		if PROGRESSION.level(draft.build, parent) < spec.requires[parent]:
 			unmet = true
 			lines.append("Требуется «%s», ур. %d" % [PROGRESSION.NODES[parent].title, spec.requires[parent]])
-		elif combat_passive or id == PROGRESSION.DECAY:
+		elif combat_passive or id in [PROGRESSION.DECAY, PROGRESSION.FURY]:
 			lines.append("Требование выполнено · «%s», ур. %d" % [PROGRESSION.NODES[parent].title, spec.requires[parent]])
 	if not block.is_empty() and not unmet:
 		lines.append(block)

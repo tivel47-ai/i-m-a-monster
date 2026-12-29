@@ -18,6 +18,7 @@ const MOVEMENT_STALL_TIMEOUT := 3.0
 const LOCAL_MELEE_ROUTE = preload("res://scripts/local_melee_route.gd")
 const PROGRESSION = preload("res://scripts/zombie_progression.gd")
 const REGENERATION = PROGRESSION.NODES[PROGRESSION.REGENERATION]
+const FURY = PROGRESSION.NODES[PROGRESSION.FURY]
 const ORDINARY_VISUAL = preload("res://scripts/ordinary_zombie_visual.gd")
 const BRUTE_VISUAL = preload("res://scripts/brute_visual.gd")
 const INFECTED_FORM_VISUAL = preload("res://scripts/infected_form_visual.gd")
@@ -90,6 +91,9 @@ var entrance_damage_bonus := 0.0
 var damage_reduction := 0.0
 var ranged_damage_reduction := 0.0
 var attack_frequency_bonus := 0.0
+var muscle_damage_bonus := 0.0
+var fury_remaining := 0.0
+var _fury_bonus := 0.0
 var decay_remaining := 0.0
 var _decay_infection_bonus := 0.0
 var racial_timers: Dictionary[String, Timer] = {}
@@ -265,7 +269,15 @@ func _expire_hunger() -> void:
 
 
 func effective_attack_interval() -> float:
-	return maxf(attack_interval / (1.0 + attack_frequency_bonus), 0.01)
+	return maxf(attack_interval / (1.0 + attack_frequency_bonus + _fury_bonus), 0.01)
+
+
+func effective_attack_damage() -> float:
+	if _fury_bonus == 0.0:
+		return attack_damage
+	# attack_damage уже включает «Мёртвые мышцы». Обе прибавки считаются от урона формы.
+	var base_damage := attack_damage / (1.0 + muscle_damage_bonus)
+	return base_damage * (1.0 + muscle_damage_bonus + _fury_bonus)
 
 
 func effective_infection_chance() -> float:
@@ -273,7 +285,7 @@ func effective_infection_chance() -> float:
 
 
 func entrance_damage() -> float:
-	return attack_damage * (1.0 + entrance_damage_bonus)
+	return effective_attack_damage() * (1.0 + entrance_damage_bonus)
 
 
 func apply_racial_effect(id: String, effect: Dictionary) -> void:
@@ -285,6 +297,12 @@ func apply_racial_effect(id: String, effect: Dictionary) -> void:
 	if id == PROGRESSION.DECAY:
 		_decay_infection_bonus = effect.infection
 		decay_remaining = effect.duration
+		queue_redraw()
+		return
+	if id == PROGRESSION.FURY:
+		_fury_bonus = effect.bonus
+		fury_remaining = effect.duration
+		_update_attack_frequency()
 		queue_redraw()
 		return
 	if not racial_timers.has(id):
@@ -308,6 +326,12 @@ func _expire_racial_effect(id: String) -> void:
 	if id == PROGRESSION.DECAY:
 		_decay_infection_bonus = 0.0
 		decay_remaining = 0.0
+		queue_redraw()
+		return
+	if id == PROGRESSION.FURY:
+		_fury_bonus = 0.0
+		fury_remaining = 0.0
+		_update_attack_frequency()
 		queue_redraw()
 		return
 	if id == PROGRESSION.FORTITUDE:
@@ -356,6 +380,8 @@ func _draw() -> void:
 		draw_arc(Vector2.ZERO, 8.5, 0.0, PI, 12, Color("b96e54"), 1.5)
 	if decay_remaining > 0.0:
 		draw_arc(Vector2.ZERO, 11.0, 0.25, PI - 0.25, 16, Color("a6c85b"), 1.5)
+	if fury_remaining > 0.0:
+		draw_arc(Vector2.ZERO, 11.0, PI + 0.25, TAU - 0.25, 16, Color("ed6245"), 1.8)
 	var health_y := ORDINARY_VISUAL.HEALTH_BAR_Y if _ordinary_visual != null else -16.25
 	if _brute_visual != null:
 		health_y = BRUTE_VISUAL.HEALTH_BAR_Y
@@ -457,8 +483,7 @@ func _die() -> void:
 		return
 
 	is_dead = true
-	if decay_remaining > 0.0:
-		_expire_racial_effect(PROGRESSION.DECAY)
+	_clear_area_effects()
 	_melee_contacts.clear()
 	attack_move = null
 	_cancel_pounce()
@@ -684,7 +709,7 @@ func _on_encounter_attack_timer_timeout(opponent: Node = aggro_target) -> void:
 		_brute_hit(villager)
 	else:
 		present_melee_execution(villager.global_position)
-		villager.receive_zombie_attack(attack_damage, effective_infection_chance(), self)
+		villager.receive_zombie_attack(effective_attack_damage(), effective_infection_chance(), self)
 
 
 func present_melee_execution(world_point: Vector2) -> void:
@@ -709,9 +734,10 @@ func _brute_hit(primary: Node2D) -> void:
 	play_attack_visual(center)
 	primary.receive_knockback(global_position.direction_to(center) * width * stats.knockback)
 	var chance := effective_infection_chance()
-	primary.receive_zombie_attack(attack_damage, chance, self)
+	var damage := effective_attack_damage()
+	primary.receive_zombie_attack(damage, chance, self)
 	for resident in splash_targets:
-		resident.receive_zombie_attack(attack_damage * stats.splash, chance, self, true)
+		resident.receive_zombie_attack(damage * stats.splash, chance, self, true)
 
 
 func _on_aggro_area_body_entered(body: Node2D) -> void:
@@ -966,7 +992,7 @@ func _advance_pounce(delta: float) -> void:
 	):
 		attack_cycle.spend(effective_attack_interval(), 0.36)
 		_start_encounter_attack_timer()
-		target.receive_zombie_attack(attack_damage, effective_infection_chance(), self)
+		target.receive_zombie_attack(effective_attack_damage(), effective_infection_chance(), self)
 
 
 func _cancel_pounce() -> void:
@@ -1100,8 +1126,29 @@ func _update_regeneration(delta: float) -> void:
 
 
 func _exit_tree() -> void:
+	_clear_area_effects()
+
+
+func _clear_area_effects() -> void:
 	if decay_remaining > 0.0:
 		_expire_racial_effect(PROGRESSION.DECAY)
+	if fury_remaining > 0.0:
+		_expire_racial_effect(PROGRESSION.FURY)
+
+
+func _advance_fury(delta: float) -> void:
+	var elapsed := minf(delta, fury_remaining)
+	var cost: float = max_health * FURY.health_per_second * elapsed
+	# Прямая потеря HP сбрасывает отдых через setter и не запускает реакцию на удар.
+	if current_health <= cost or is_equal_approx(current_health, cost):
+		_die()
+		return
+	current_health -= cost
+	fury_remaining -= elapsed
+	if fury_remaining <= 0.0000001:
+		_expire_racial_effect(PROGRESSION.FURY)
+	else:
+		queue_redraw()
 
 
 func _physics_process(delta: float) -> void:
@@ -1110,8 +1157,14 @@ func _physics_process(delta: float) -> void:
 		if decay_remaining <= 0.000001:
 			_expire_racial_effect(PROGRESSION.DECAY)
 	barricade_attack_remaining = maxf(barricade_attack_remaining - delta, 0.0)
+	var rest_delta := delta
+	if fury_remaining > 0.0:
+		if is_queued_for_deletion():
+			return
+		rest_delta = maxf(0.0, delta - fury_remaining)
+		_advance_fury(delta)
 	if regeneration_rate > 0.0 and not is_dead and current_health > 0.0 and current_health < max_health * REGENERATION.cap:
-		_update_regeneration(delta)
+		_update_regeneration(rest_delta)
 	if is_dead or is_instance_valid(building_task):
 		return
 	if _pounce_elapsed >= 0.0:

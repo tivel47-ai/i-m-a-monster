@@ -1,6 +1,6 @@
 extends RefCounted
 
-signal decay_cast(point: Vector2)
+signal area_cast(id: String, point: Vector2)
 
 const PROGRESSION = preload("res://scripts/zombie_progression.gd")
 const ZOMBIE = preload("res://scripts/zombie.gd")
@@ -105,6 +105,7 @@ func prepare_zombie(zombie: Node, converted: bool, selected_form: Variant = null
 
 
 static func apply_combat_passives(zombie: Node, bonuses: Dictionary) -> void:
+	zombie.muscle_damage_bonus = bonuses.damage
 	zombie.attack_damage *= 1.0 + bonuses.damage
 	zombie.ranged_damage_reduction = bonuses.ranged_reduction
 	zombie.regeneration_rate = bonuses.regeneration
@@ -170,12 +171,12 @@ func execute_queue(mission: Node2D) -> void:
 func _activate(point: Vector2, mission: Node2D, id: String = PROGRESSION.HUNGER) -> void:
 	var effect: Dictionary = abilities[id].effect
 	var radius_squared := radius_for(id) * radius_for(id)
-	if id == PROGRESSION.DECAY:
-		decay_cast.emit(point)
+	var precise_boundary := id == PROGRESSION.DECAY or id == PROGRESSION.FURY
+	area_cast.emit(id, point)
 	for zombie in mission.get_tree().get_nodes_in_group("player_units"):
 		if not zombie is ZOMBIE or not mission.is_ancestor_of(zombie) or not zombie.is_alive() or zombie.is_queued_for_deletion():
 			continue
 		var distance_squared: float = zombie.global_position.distance_squared_to(point)
 		# World coordinates are single precision, including positions exactly on the circle.
-		if distance_squared <= radius_squared or (id == PROGRESSION.DECAY and is_equal_approx(distance_squared, radius_squared)):
+		if distance_squared <= radius_squared or (precise_boundary and is_equal_approx(distance_squared, radius_squared)):
 			zombie.apply_racial_effect(id, effect)

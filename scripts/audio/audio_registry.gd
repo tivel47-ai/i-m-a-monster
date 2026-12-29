@@ -13,6 +13,7 @@ const CORRUPTION_DETECTED := &"ability.priest.corruption_detected"
 const MALEDICTUM_SUCCEEDED := &"ability.priest.maledictum_succeeded"
 const FLESH := &"combat.impact.flesh"
 const DECAY_CALL := &"ability.zombie.call_of_decay"
+const FURY_CALL := &"ability.zombie.corpse_fury"
 const CIVILIAN_WEAPONS := {
 	&"pitchfork": {"swing": &"combat.civilian.pitchfork.swing", "impact": &"combat.civilian.pitchfork.impact"},
 	&"axe": {"swing": &"combat.civilian.axe.swing", "impact": &"combat.civilian.axe.impact"},
@@ -109,6 +110,9 @@ const EVENTS := {
 	DECAY_CALL: {"bus": &"Abilities",
 		"file": "units/zombies/ordinary/zombie_ordinary_attack", "count": 5,
 		"db": -6, "distance": 550, "priority": 60, "limit": 2, "detail": -3, "pitch": Vector2(0.82, 0.88)},
+	FURY_CALL: {"bus": &"Abilities",
+		"file": "units/zombies/ordinary/zombie_ordinary_attack", "count": 5,
+		"db": -5, "distance": 550, "priority": 60, "limit": 2, "detail": -3, "pitch": Vector2(1.12, 1.18)},
 	FLESH: {"bus": &"Combat",
 		"file": "combat/impacts/combat_flesh_impact", "count": 6,
 		"db": -6, "distance": 640, "priority": 82, "limit": 10, "detail": -2, "offsets": [0.008, 0.097, 0.007, 0.090, 0.060, 0.082]},
