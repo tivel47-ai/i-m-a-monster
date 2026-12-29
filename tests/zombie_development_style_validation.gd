@@ -54,8 +54,9 @@ func run() -> void:
 	var abilities: ScrollContainer = editor.learned.get_parent()
 	check(not improvements.get_v_scroll_bar().visible and not abilities.get_v_scroll_bar().visible,
 		"Empty panels have no scrollbar")
-	check(not editor.nodes[P.BRUTE].visible and editor.nodes[P.BRUTE].tooltip_text.is_empty()
-		and not editor.nodes[P.HOUND].visible and editor.nodes[P.HOUND].tooltip_text.is_empty(),
+	await check_perk_tooltips(editor)
+	check(not editor.nodes[P.BRUTE].visible and editor.nodes[P.BRUTE].hint.is_empty()
+		and not editor.nodes[P.HOUND].visible and editor.nodes[P.HOUND].hint.is_empty(),
 		"Both branches hide second-tier tooltips before their first perk is learned")
 	check(editor.tree._branch_meshes.is_empty(),
 		"No roots are drawn before learning any perk")
@@ -67,9 +68,9 @@ func run() -> void:
 		"One upgrade and one learned ability have no scrollbar")
 	check(editor.tree.node_state(P.TENDONS) == editor.tree.PerkView.AVAILABLE
 		and editor.tree.node_state(P.SPASM) == editor.tree.PerkView.BLOCKED
-		and editor.nodes[P.SPASM].visible and "ур. 3" in editor.nodes[P.SPASM].tooltip_text,
+		and editor.nodes[P.SPASM].visible and editor.nodes[P.SPASM].hint.progress.requirements[0].required == 3,
 		"Hunger I exposes dark Tendons and gray Spasm with its exact missing rank")
-	check(not editor.nodes[P.HOUND].visible and editor.nodes[P.HOUND].tooltip_text.is_empty()
+	check(not editor.nodes[P.HOUND].visible and editor.nodes[P.HOUND].hint.is_empty()
 		and editor.tree._frames[P.HOUND].visible,
 		"The distant Hound retains only a faint silhouette without a tooltip")
 	editor.tree._process(1.5)
@@ -78,67 +79,78 @@ func run() -> void:
 		"Only the root to Hunger is drawn after the first purchase")
 	await capture("single_1280")
 	editor._purchase(P.FLESH)
-	var regen_tip: String = editor.nodes[P.REGENERATION].tooltip_text
+	var regen_tip: Dictionary = editor.nodes[P.REGENERATION].hint
 	check(editor.tree.node_state(P.REGENERATION) == editor.tree.PerkView.BLOCKED
-		and "Уровень 0 из 5" in regen_tip and "0,0%" in regen_tip and "0,1%" in regen_tip
-		and "30 Вируса" in regen_tip and "ур. 5" in regen_tip and "5 с" in regen_tip and "50%" in regen_tip,
+		and regen_tip.progress.level == 0 and regen_tip.progress.maximum == 5
+		and regen_tip.stats[0].value == "0%" and regen_tip.stats[0].next == "0,1%"
+		and regen_tip.progress.cost == 30 and regen_tip.progress.requirements[0].required == 5
+		and regen_tip.stats[1].value == "5 с" and "50%" in regen_tip.warnings[0],
 		"Regeneration shows current and next rate, delay, cap, price and Flesh V")
 	for id in [P.MUSCLES, P.TISSUES]:
-		var tooltip: String = editor.nodes[id].tooltip_text
-		check(editor.tree.node_state(id) == editor.tree.PerkView.BLOCKED and "Уровень 0 из 5" in tooltip
-			and "0%" in tooltip and "2%" in tooltip and "20 Вируса" in tooltip
-			and "Крепкая плоть" in tooltip and "ур. %d" % P.NODES[id].requires[P.FLESH] in tooltip,
+		var hint: Dictionary = editor.nodes[id].hint
+		check(editor.tree.node_state(id) == editor.tree.PerkView.BLOCKED and hint.progress.level == 0
+			and hint.stats[0].value == "0%" and "2%" in hint.stats[0].next and hint.progress.cost == 20
+			and hint.progress.requirements[0].title == "Крепкая плоть"
+			and hint.progress.requirements[0].required == P.NODES[id].requires[P.FLESH],
 			"Blocked passive shows both effects, cost and required rank: " + id)
 	editor._purchase(P.FLESH)
 	editor._purchase(P.MUSCLES)
-	var muscles_tip: String = editor.nodes[P.MUSCLES].tooltip_text
-	check("Уровень 1 из 5" in muscles_tip and "+2%" in muscles_tip and "+4%" in muscles_tip
-		and "40 Вируса" in muscles_tip and "Крепкая плоть" in muscles_tip
+	var muscles_tip: Dictionary = editor.nodes[P.MUSCLES].hint
+	check(muscles_tip.progress.level == 1 and muscles_tip.stats[0].value == "+2%" and muscles_tip.stats[0].next == "+4%"
+		and muscles_tip.progress.cost == 40 and muscles_tip.progress.requirements[0].level == 2
 		and editor.tree.node_state(P.TISSUES) == editor.tree.PerkView.BLOCKED,
 		"Flesh II opens only Muscles and its next rank is inspectable")
 	for level in 3:
 		editor._purchase(P.FLESH)
 	editor._purchase(P.REGENERATION)
-	regen_tip = editor.nodes[P.REGENERATION].tooltip_text
-	check("Уровень 1 из 5" in regen_tip and "0,1%" in regen_tip and "0,2%" in regen_tip
-		and "60 Вируса" in regen_tip and "Крепкая плоть" in regen_tip, "Regeneration I previews rank II")
+	regen_tip = editor.nodes[P.REGENERATION].hint
+	check(regen_tip.progress.level == 1 and regen_tip.stats[0].value == "0,1%" and regen_tip.stats[0].next == "0,2%"
+		and regen_tip.progress.cost == 60 and regen_tip.progress.requirements[0].level == 5, "Regeneration I previews rank II")
 	for level in 5:
 		editor._purchase(P.SALIVA)
-	var decay_tip: String = editor.nodes[P.DECAY].tooltip_text
-	check("Уровень 0 из 5" in decay_tip and "30 Вируса" in decay_tip and "+3 п.п." in decay_tip
-		and "5 с" in decay_tip and "4W" in decay_tip and "1 прим." in decay_tip and "ур. 5" in decay_tip,
-		"Decay shows its first rank and Saliva V requirement: " + decay_tip)
+	var decay_tip: Dictionary = editor.nodes[P.DECAY].hint
+	check(decay_tip.progress.level == 0 and decay_tip.progress.cost == 30 and decay_tip.stats[0].next == "+3 п. п."
+		and decay_tip.stats[1].next == "5 с" and decay_tip.stats[2].next == "4 W"
+		and decay_tip.stats[3].next == "1" and decay_tip.progress.requirements[0].required == 5,
+		"Decay shows its first rank and Saliva V requirement")
 	editor._purchase(P.DECAY)
-	decay_tip = editor.nodes[P.DECAY].tooltip_text
-	check("Уровень 1 из 5" in decay_tip and "+3 п.п." in decay_tip and "+4 п.п." in decay_tip
-		and "60 Вируса" in decay_tip and "6 с" in decay_tip and "4,5W" in decay_tip and "2 прим." in decay_tip,
+	decay_tip = editor.nodes[P.DECAY].hint
+	check(decay_tip.progress.level == 1 and decay_tip.stats[0].value == "+3 п. п." and decay_tip.stats[0].next == "+4 п. п."
+		and decay_tip.progress.cost == 60 and decay_tip.stats[1].next == "6 с"
+		and decay_tip.stats[2].next == "4,5 W" and decay_tip.stats[3].next == "2",
 		"Decay previews the next rank and retains current stats")
-	var decay_card: Button = editor.learned.get_child(editor.learned.get_child_count() - 1)
-	var slot: Button = editor.slots[9]
+	var decay_card = editor.learned.get_child(editor.learned.get_child_count() - 1)
+	var slot = editor.slots[9]
 	slot._drop_data(Vector2.ZERO, {"editor": editor, "index": -1, "id": decay_card.ability})
-	check(slot.icon == P.NODES[P.DECAY].icon and "Уровень 1" in decay_card.tooltip_text, "Decay I can be dragged to the last slot")
+	check(slot.icon == P.NODES[P.DECAY].icon and slot.hint.level == 1
+		and slot.hint.stats[0].value == "+3 п. п." and slot.hint.stats[0].next.is_empty(),
+		"Decay I can be dragged to the last slot and shows only current stats")
 	var right_click := InputEventMouseButton.new()
 	right_click.pressed = true
 	right_click.button_index = MOUSE_BUTTON_RIGHT
 	slot._gui_input(right_click)
-	check(slot.ability.is_empty() and P.level(editor.draft.build, P.DECAY) == 1, "Right click removes the assignment only")
+	check(slot.ability.is_empty() and slot.hint.is_empty() and P.level(editor.draft.build, P.DECAY) == 1,
+		"Right click removes the assignment and tooltip only")
 	editor._purchase(P.HUNGER)
 	editor._purchase(P.HUNGER)
 	for level in 5:
 		editor._purchase(P.SPASM)
-	var fury_tip: String = editor.nodes[P.FURY].tooltip_text
-	check("Уровень 0 из 5" in fury_tip and "30 Вируса" in fury_tip and "+10% урона" in fury_tip
-		and "+10% частоты атак" in fury_tip and "4 с" in fury_tip and "4W" in fury_tip and "1 прим." in fury_tip
-		and "−2% макс. HP в секунду" in fury_tip and "Возможна гибель" in fury_tip
-		and "Голодная судорога" in fury_tip and "ур. 5" in fury_tip, "Fury lists the lethal cost and prerequisite: " + fury_tip)
+	var fury_tip: Dictionary = editor.nodes[P.FURY].hint
+	check(fury_tip.progress.level == 0 and fury_tip.progress.cost == 30 and fury_tip.stats[0].next == "+10%"
+		and fury_tip.stats[1].next == "+10%" and fury_tip.stats[2].next == "4 с"
+		and fury_tip.stats[3].next == "4 W" and fury_tip.stats[4].next == "1"
+		and "2%" in fury_tip.warnings[0] and "Возможна гибель" in fury_tip.warnings[0]
+		and fury_tip.progress.requirements[0].title == "Голодная судорога"
+		and fury_tip.progress.requirements[0].required == 5, "Fury lists the lethal cost and prerequisite")
 	editor._purchase(P.FURY)
-	fury_tip = editor.nodes[P.FURY].tooltip_text
-	check("Уровень 1 из 5" in fury_tip and "+10% урона" in fury_tip and "+12% урона" in fury_tip
-		and "+12% частоты атак" in fury_tip and "60 Вируса" in fury_tip and "5 с" in fury_tip
-		and "4,5W" in fury_tip and "2 прим." in fury_tip, "Fury previews its next level")
+	fury_tip = editor.nodes[P.FURY].hint
+	check(fury_tip.progress.level == 1 and fury_tip.stats[0].value == "+10%" and fury_tip.stats[0].next == "+12%"
+		and fury_tip.stats[1].next == "+12%" and fury_tip.progress.cost == 60 and fury_tip.stats[2].next == "5 с"
+		and fury_tip.stats[3].next == "4,5 W" and fury_tip.stats[4].next == "2", "Fury previews its next level")
 	var fury_card: Button = editor.learned.get_child(editor.learned.get_child_count() - 1)
 	slot._drop_data(Vector2.ZERO, {"editor": editor, "index": -1, "id": fury_card.ability})
-	check(slot.icon == P.NODES[P.FURY].icon and "Уровень 1" in fury_card.tooltip_text, "Fury I can be assigned to slot ten")
+	check(slot.icon == P.NODES[P.FURY].icon and slot.hint.level == 1 and not slot.hint.has("progress"),
+		"Fury I can be assigned to slot ten")
 	slot._gui_input(right_click)
 	check(slot.ability.is_empty() and P.level(editor.draft.build, P.FURY) == 1, "Right click unassigns Fury")
 	for id in P.NODES:
@@ -163,6 +175,20 @@ func run() -> void:
 	for card in editor.learned.get_children():
 		check(card.icon == P.NODES[card.ability].icon and editor.slots[editor.draft.build.slots.find(card.ability)].icon == card.icon,
 			"Learned card and hotbar share the definition's icon: " + card.ability)
+		var assigned = editor.slots[editor.draft.build.slots.find(card.ability)]
+		for target in [card, assigned]:
+			await hover(target)
+			var data: Dictionary = editor.perk_tooltip._hint
+			check(editor.perk_tooltip.visible and data == card.hint and data.level == 5
+				and (target == card or editor.perk_tooltip.get_global_rect().end.y < target.get_global_rect().position.y)
+				and not data.has("progress") and data.stats.all(func(row): return row.next.is_empty())
+				and target.tooltip_text.is_empty(), "Current ability tooltip on " + card.ability)
+			if card.ability == P.SPASM and target == card:
+				await capture("hint_learned")
+			if card.ability == P.DECAY and target == assigned:
+				await capture("hint_hotbar")
+	await hover(editor.slots[9])
+	check(not editor.perk_tooltip.visible, "Empty slots hide the structured tooltip")
 	var emblems := {}
 	for id in editor.tree.node_ids:
 		check(editor.nodes[id].icon == P.NODES[id].icon, "Tree shares the definition's icon: " + id)
@@ -247,6 +273,111 @@ func run() -> void:
 	await process_frame
 	print("Zombie development style: %d checks, %d failures" % [checks, failures])
 	quit(0 if failures == 0 else 1)
+
+
+func hover(target: Control) -> void:
+	var motion := InputEventMouseMotion.new()
+	motion.position = target.get_global_rect().get_center()
+	motion.global_position = motion.position
+	root.push_input(motion, true)
+	await settle()
+
+
+func check_perk_tooltips(editor) -> void:
+	var panel: Control = editor.perk_tooltip
+	var flesh = editor.nodes[P.FLESH]
+	var brute = editor.nodes[P.BRUTE]
+	await hover(editor.tree._core_hover)
+	var core: Dictionary = editor.core_hint
+	check(panel.visible and core.icon == editor.tree._core_sprite.texture
+		and not core.has("progress") and core.stats[0].value == "10 с"
+		and core.stats[1].value == "3" and core.stats[3].value == "5", "Infection has charges and no upgrade")
+	await capture("hint_core")
+	await hover(flesh)
+	check(panel.visible and panel.mouse_filter == Control.MOUSE_FILTER_IGNORE
+		and root.gui_get_hovered_control() == flesh, "The tooltip leaves input on the perk")
+	check("ЛКМ — изучить" in panel._content.get_child(-1).text, "An available perk offers only learning")
+	editor.draft.build.virus = 8
+	editor._refresh()
+	editor._purchase(P.FLESH)
+	check(panel._hint.progress.level == 1 and panel._hint.progress.balance == 0
+		and panel._hint.progress.block == "Недостаточно Вируса", "Purchase refreshes the open tooltip immediately")
+	check(panel._content.get_child(-1).text == "ПКМ — вернуть последний уровень", "Insufficient currency leaves only refund")
+	await hover(brute)
+	check(panel._hint.progress.requirements[0].level == 1 and panel._hint.progress.requirements[0].required == 2
+		and panel._hint.progress.balance == 0, "Both missing prerequisite and insufficient currency are visible")
+	await capture("hint_brute")
+	editor.draft.build.virus = 5000
+	editor._refresh()
+	editor._purchase(P.FLESH)
+	editor._purchase(P.BRUTE)
+	check(panel._hint.progress.level == 1 and not panel._hint.progress.has("cost"), "A learned form has no next cost")
+	check(panel._content.get_child(-2).text == "Максимальный уровень"
+		and panel._content.get_child(-1).text == "ПКМ — вернуть последний уровень", "Max level only offers refund")
+	editor.draft.refund(P.FLESH)
+	editor._refresh()
+	check(panel._hint.progress.level == 0 and panel._hint.stats[0].value == "0%", "Cascading refund resets the form")
+	editor.draft.refund(P.FLESH)
+	editor._refresh()
+	check(not panel.visible and brute.hint.is_empty(), "A distant node loses its open tooltip immediately")
+	editor.draft.build.virus = 5000
+	editor._refresh()
+	var form_stats := {
+		P.BRUTE: ["10%", "360", "42", "3,07 с", "34,2 ед./с", "2%", "40%", "1,5 W", "≈ 0,5 W"],
+		P.HOUND: ["8%", "115", "15", "1,15 с", "97,2 ед./с", "6%", "свыше 20,8 до 62,4", "от 41,6"],
+		P.CARRIER: ["6%", "230", "13", "1,92 с", "43,2 ед./с", "16%"],
+	}
+	for id in P.NODES:
+		var spec: Dictionary = P.NODES[id]
+		var node = editor.nodes[id]
+		var previous := []
+		for rank in spec.costs.size() + 1:
+			var data: Dictionary = node.hint
+			var progress: Dictionary = data.progress
+			var valid: bool = data.icon == spec.icon and data.title == spec.title and not data.usage.is_empty()
+			valid = valid and progress.level == rank and progress.maximum == spec.costs.size()
+			valid = valid and progress.balance == editor.draft.build.virus
+			if rank < spec.costs.size():
+				valid = valid and progress.cost == spec.costs[rank] and progress.block.is_empty()
+				for requirement in progress.requirements:
+					valid = valid and requirement.level >= requirement.required
+			else:
+				valid = valid and not progress.has("cost") and data.stats.all(func(row): return row.next.is_empty())
+			for index in previous.size():
+				if not previous[index].next.is_empty():
+					valid = valid and previous[index].next == data.stats[index].value
+			check(valid, "Perk data and value transition: %s %d" % [id, rank])
+			previous = data.stats
+			if rank < spec.costs.size():
+				editor._purchase(id)
+		if id in P.FORMS:
+			check(previous.map(func(row): return row.value) == form_stats[id], "Base form stats: " + id)
+		if id == P.SPASM:
+			check("−15%" in node.hint.warnings[0], "Spasm displays the movement penalty")
+		if id == P.SALIVA:
+			check("Громилу" in node.hint.warnings[0] and previous[0].value == "+5 п. п.", "Saliva excludes Brute")
+		if id == P.FURY or id == P.REGENERATION:
+			editor.draft.refund(id)
+			editor._refresh()
+			editor.tree._process(1.5)
+			await hover(node)
+			await capture("hint_" + id)
+			editor._purchase(id)
+	for dimensions in [Vector2i(960, 720), Vector2i(1280, 720), Vector2i(1920, 1080)]:
+		root.size = dimensions
+		await settle()
+		for id in P.NODES:
+			await hover(editor.nodes[id])
+			var rect := Rect2(panel.global_position, panel.size * panel.scale)
+			check(panel.visible and panel._hint.title == P.NODES[id].title and root.get_visible_rect().encloses(rect)
+				and not rect.has_point(editor.nodes[id].get_global_rect().get_center()) and panel.scale.x >= 0.9,
+				"Readable panel inside %s for %s" % [dimensions, id])
+	root.size = Vector2i(1280, 720)
+	editor._reset()
+	editor.draft.build.virus = 5000
+	editor._refresh()
+	editor.tree.begin(editor.draft.build, false, false)
+	await hover(editor.tree._core_hover)
 
 
 func perk_hover(editor) -> void:

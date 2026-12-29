@@ -5,6 +5,8 @@ signal exit_requested
 const PROGRESSION = preload("res://scripts/zombie_progression.gd")
 const DARK_THEME = preload("res://scripts/dark_fantasy_theme.gd")
 const TREE = preload("res://scripts/zombie_development_tree.gd")
+const HINTS = preload("res://scripts/zombie_perk_hints.gd")
+const PERK_TOOLTIP = preload("res://scripts/perk_tooltip.gd")
 const RESET_HOLD_SECONDS := 2.0
 const OVERLAY_MARGIN := 16
 const PANEL_IDLE := Color("130f1380")
@@ -17,7 +19,9 @@ var developer_preview := false
 var draft: PROGRESSION.Draft
 var keys: Dictionary
 var tree: TREE
-var nodes: Dictionary[String, Button] = {}
+var nodes: Dictionary[String, PerkButton] = {}
+var perk_tooltip := PERK_TOOLTIP.new()
+var core_hint := HINTS.core()
 var balance: Label
 var developer_controls: HBoxContainer
 var subtract_virus_button: Button
@@ -85,10 +89,12 @@ func _ready() -> void:
 		if leave_dialog.visible:
 			leave_dialog.get_cancel_button().grab_focus())
 	add_child(leave_dialog)
+	add_child(perk_tooltip)
 	visibility_changed.connect(_cancel_reset_hold)
 
 
 func _process(delta: float) -> void:
+	_update_perk_tooltip()
 	if reset_elapsed < 0.0:
 		return
 	reset_elapsed += delta
@@ -344,11 +350,22 @@ func _refresh() -> void:
 
 func _refresh_nodes() -> void:
 	for id in nodes:
-		var rank := PROGRESSION.level(draft.build, id)
 		var unlocked: bool = tree.node_visible(id)
 		var button := nodes[id]
 		button.visible = unlocked
-		button.tooltip_text = _node_tooltip(id, rank) if unlocked else ""
+		button.hint = HINTS.perk(id, draft) if unlocked else {}
+	_update_perk_tooltip()
+
+
+func _update_perk_tooltip() -> void:
+	var hovered := get_viewport().gui_get_hovered_control()
+	var hint := {}
+	if tree.navigation_enabled and not get_viewport().gui_is_dragging():
+		if hovered == tree._core_hover:
+			hint = core_hint
+		elif hovered is PerkButton or hovered is AbilityButton:
+			hint = hovered.hint
+	perk_tooltip.present(hovered, hint, hovered is AbilityButton and hovered.index >= 0)
 
 
 func _refresh_upgrades() -> void:
@@ -390,7 +407,7 @@ func _refresh_abilities() -> void:
 			button.text += " · " + _key(assigned)
 			button.modulate.a = 0.65
 		var rank := PROGRESSION.level(draft.build, id)
-		button.tooltip_text = "Уровень %d\n%s\nПеретащите в слот хотбара" % [rank, PROGRESSION.effect_text(id, rank)]
+		button.hint = HINTS.ability(id, rank)
 		learned.add_child(button)
 	if learned.get_child_count() == 0:
 		_label(learned, "Изучите способность в древе", DARK_THEME.HINT_SIZE, DARK_THEME.MUTED).custom_minimum_size.x = 196
@@ -398,45 +415,19 @@ func _refresh_abilities() -> void:
 		slot.ability = draft.build.slots[slot.index]
 		slot.icon = null
 		slot.text = _key(slot.index)
-		slot.tooltip_text = "Пустой слот · %s" % slot.text
+		slot.hint = {}
+		slot.tooltip_text = "Пустой слот · %s" % slot.text if slot.ability.is_empty() else ""
 		if not slot.ability.is_empty():
 			slot.icon = PROGRESSION.NODES[slot.ability].get("icon")
-			slot.tooltip_text = "%s\n%s\nПКМ: снять назначение" % [PROGRESSION.NODES[slot.ability].title,
-				PROGRESSION.effect_text(slot.ability, PROGRESSION.level(draft.build, slot.ability))]
+			slot.hint = HINTS.ability(slot.ability, PROGRESSION.level(draft.build, slot.ability))
 		slot.modulate = Color("f4c889") if slot.ability != draft.original.slots[slot.index] else Color.WHITE
+	_update_perk_tooltip()
 
 
 func _clear(list: Control) -> void:
 	for child in list.get_children():
 		list.remove_child(child)
 		child.queue_free()
-
-
-func _node_tooltip(id: String, rank: int) -> String:
-	var spec: Dictionary = PROGRESSION.NODES[id]
-	var lines := PackedStringArray([spec.title, "Уровень %d из %d" % [rank, spec.costs.size()]])
-	var combat_passive := id in PROGRESSION.COMBAT_PASSIVES
-	if id == PROGRESSION.DECAY:
-		lines.append("Усиливает заражение при ударах всех зомби в круге. Складывается с «Заразной слюной».")
-	elif id == PROGRESSION.FURY:
-		lines.append("Усиливает удары всех зомби в круге. Защита не снижает расход здоровья.")
-	if rank > 0 or combat_passive:
-		lines.append(PROGRESSION.effect_text(id, rank))
-	if rank < spec.costs.size():
-		lines.append("Следующий уровень · %d Вируса" % spec.costs[rank])
-		lines.append(PROGRESSION.effect_text(id, rank + 1))
-	var block := draft.purchase_block(id)
-	var unmet := false
-	for parent: String in spec.requires:
-		if PROGRESSION.level(draft.build, parent) < spec.requires[parent]:
-			unmet = true
-			lines.append("Требуется «%s», ур. %d" % [PROGRESSION.NODES[parent].title, spec.requires[parent]])
-		elif combat_passive or id in [PROGRESSION.DECAY, PROGRESSION.FURY]:
-			lines.append("Требование выполнено · «%s», ур. %d" % [PROGRESSION.NODES[parent].title, spec.requires[parent]])
-	if not block.is_empty() and not unmet:
-		lines.append(block)
-	lines.append("ЛКМ: купить · ПКМ: вернуть уровень")
-	return "\n".join(lines)
 
 
 func _key(index: int) -> String:
@@ -454,29 +445,7 @@ func _drop_data(_position: Vector2, data: Variant) -> void:
 
 
 class PerkButton extends Button:
-	func _make_custom_tooltip(value: String) -> Object:
-		var lines := value.split("\n")
-		if lines.size() < 3:
-			return null
-		var box := VBoxContainer.new()
-		box.add_theme_constant_override("separation", 4)
-		for index in lines.size():
-			var label := Label.new()
-			label.text = lines[index]
-			label.custom_minimum_size.x = 280
-			label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-			var color := DARK_THEME.TEXT
-			var font_size := DARK_THEME.COMPACT_SIZE
-			if index == 0:
-				color = DARK_THEME.HEADING
-				font_size = DARK_THEME.BODY_SIZE
-			elif index == lines.size() - 1:
-				color = DARK_THEME.MUTED
-				font_size = DARK_THEME.HINT_SIZE
-			label.add_theme_color_override("font_color", color)
-			label.add_theme_font_size_override("font_size", font_size)
-			box.add_child(label)
-		return box
+	var hint: Dictionary = {}
 
 
 class OverlayPanel extends PanelContainer:
@@ -500,6 +469,7 @@ class OverlayPanel extends PanelContainer:
 
 
 class AbilityButton extends Button:
+	var hint: Dictionary = {}
 	var editor
 	var index := -1
 	var ability := ""

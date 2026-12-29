@@ -243,7 +243,7 @@ func integration(profile: P) -> void:
 	app._update_preview()
 	app._open_development()
 	await process_frame
-	check(app.development.nodes.values().all(func(button): return button.visible and not button.tooltip_text.is_empty()), "All purchased or revealed nodes have visible, inspectable tree controls")
+	check(app.development.nodes.values().all(func(button): return button.visible and not button.hint.is_empty()), "All purchased or revealed nodes have visible, inspectable tree controls")
 	for id in [P.FORTITUDE, P.SPASM, P.DECAY, P.FURY]:
 		check(app.development.nodes[id].icon == P.NODES[id].icon, "New active tree emblem uses its shared definition: " + id)
 	if "--capture-expansion" in OS.get_cmdline_user_args():
@@ -262,6 +262,33 @@ func integration(profile: P) -> void:
 	unit.set_physics_process(false)
 	var hud = mission.mission_hud
 	check(runtime.abilities.size() == 5 and [0, 3, 7, 8, 9].all(func(index): return hud.ability_slots[index].icon == P.NODES[runtime.build.slots[index]].icon), "Mission HUD uses the shared icons of all five assigned abilities")
+	for frame in 5:
+		await process_frame
+	for index in [0, 3, 7, 8, 9]:
+		var slot: Button = hud.ability_slots[index]
+		var motion := InputEventMouseMotion.new()
+		motion.position = slot.get_global_rect().get_center()
+		motion.global_position = motion.position
+		root.push_input(motion, true)
+		for frame in 4:
+			await process_frame
+		var hint: Dictionary = hud.perk_tooltip._hint
+		check(hud.perk_tooltip.visible and hint.icon == slot.icon and hint.level == runtime.abilities[runtime.build.slots[index]].rank
+			and hud.perk_tooltip.get_global_rect().end.y < slot.get_global_rect().position.y
+			and not hint.has("progress") and hint.stats.all(func(row): return row.next.is_empty())
+			and "Перетащите" not in hint.usage and slot.tooltip_text.is_empty(),
+			"Mission tooltip for slot %d (%s, %s)" % [index, hint.get("title", ""), hud.perk_tooltip.get_global_rect()])
+		if index == 8 and "--capture-expansion" in OS.get_cmdline_user_args():
+			await process_frame
+			await RenderingServer.frame_post_draw
+			root.get_texture().get_image().save_png("res://.godot/zombie_expansion_hint.png")
+	check(hud._ability_hints[hud.infection_button].icon == app.development.tree.CORE_ART
+		and not hud._ability_hints[hud.infection_button].has("progress"), "Mission Infection uses the tree icon")
+	var leave := InputEventMouseMotion.new()
+	leave.position = Vector2(640, 360)
+	leave.global_position = leave.position
+	root.push_input(leave, true)
+	await process_frame
 	mission.toggle_tactical_pause()
 	for id in [P.HUNGER, P.FORTITUDE, P.SPASM, P.DECAY, P.FURY]:
 		mission.toggle_racial_targeting(id)

@@ -310,7 +310,7 @@ func check_editor_modes_and_refunds() -> void:
 		"First developer credit starts the initial discovery wave")
 	await settle_editor(editor, 1.5)
 	check(editor.nodes[P.FLESH].visible and editor.nodes[P.HUNGER].visible
-		and not editor.nodes[P.BRUTE].visible and editor.nodes[P.BRUTE].tooltip_text.is_empty()
+		and not editor.nodes[P.BRUTE].visible and editor.nodes[P.BRUTE].hint.is_empty()
 		and not editor.nodes[P.TENDONS].visible,
 		"First credit reveals only the two entry perks in developer mode")
 	editor.draft.build.virus = 0
@@ -320,7 +320,7 @@ func check_editor_modes_and_refunds() -> void:
 		and editor.tree.node_state(P.HUNGER) == editor.tree.PerkView.BLOCKED
 		and editor.tree.node_state(P.BRUTE) == editor.tree.PerkView.DISTANT
 		and editor.tree.node_state(P.TENDONS) == editor.tree.PerkView.DISTANT
-		and editor.nodes[P.BRUTE].tooltip_text.is_empty(),
+		and editor.nodes[P.BRUTE].hint.is_empty(),
 		"At zero Virus both entry nodes are gray and both second-tier nodes are faint without tooltips")
 	await capture("editor_zero_budget")
 	editor.draft.build.virus = 8
@@ -338,7 +338,7 @@ func check_editor_modes_and_refunds() -> void:
 	await settle_editor(editor, 1.5)
 	check(P.level(editor.draft.build, P.FLESH) == 1
 		and editor.nodes[P.SALIVA].visible and editor.nodes[P.FORTITUDE].visible
-		and editor.nodes[P.BRUTE].visible and "ур. 2" in editor.nodes[P.BRUTE].tooltip_text
+		and editor.nodes[P.BRUTE].visible and editor.nodes[P.BRUTE].hint.progress.requirements[0].required == 2
 		and not editor.nodes[P.GROWTHS].visible,
 		"Developer purchases use real prices and expose only adjacent perks")
 	await capture("editor_developer")
@@ -363,14 +363,14 @@ func check_editor_modes_and_refunds() -> void:
 	editor._purchase(P.SALIVA)
 	editor.tree._process(0.3)
 	editor._refund_input(_right_click(), P.BRUTE)
-	check(not editor.nodes[P.GROWTHS].visible and editor.nodes[P.GROWTHS].tooltip_text.is_empty(),
+	check(not editor.nodes[P.GROWTHS].visible and editor.nodes[P.GROWTHS].hint.is_empty(),
 		"Refund removes the distant target's real Button and tooltip immediately")
 	editor._refund_input(_right_click(), P.FLESH)
 	editor._refund_input(_right_click(), P.FLESH)
 	var old_front: float = editor.tree._fog_front[editor.tree.node_ids.find(P.CARRIER)]
 	editor.tree._process(0.1)
 	check(old_front > 0.0 and editor.tree._fog_front[editor.tree.node_ids.find(P.CARRIER)] < old_front
-		and not editor.nodes[P.CARRIER].visible and editor.nodes[P.CARRIER].tooltip_text.is_empty(),
+		and not editor.nodes[P.CARRIER].visible and editor.nodes[P.CARRIER].hint.is_empty(),
 		"Cancelling a parent reverses an in-flight reveal instead of continuing it")
 	await settle_editor(editor, 3.0)
 	check(editor.tree.active_branch_count() == 0 and editor.tree._fog_front[editor.tree.node_ids.find(P.GROWTHS)] == 0.0
@@ -385,7 +385,7 @@ func check_editor_modes_and_refunds() -> void:
 	editor.tree.set_process(false)
 	var normal_states: Dictionary = editor.tree._view_states.duplicate()
 	check(not editor.developer_controls.visible and not editor.nodes[P.GROWTHS].visible
-		and editor.nodes[P.GROWTHS].tooltip_text.is_empty(),
+		and editor.nodes[P.GROWTHS].hint.is_empty(),
 		"Reopening ordinary mode ignores historical discovery of a now distant perk")
 	app.developer_mode = true
 	app._show(app.Screen.RACES)

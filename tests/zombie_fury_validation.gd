@@ -160,7 +160,7 @@ func check_fury_mission(profile: P) -> void:
 	hotkey.pressed = true
 	mission._handle_hunger_input(hotkey)
 	check(runtime.targeting and runtime.active_ability == FURY and is_equal_approx(runtime.radius_for(FURY), 46.8)
-		and "Возможна гибель" in hud.ability_slots[9].tooltip_text, "Hotkey, radius and lethal warning")
+		and "Возможна гибель" in hud._ability_hints[hud.ability_slots[9]].warnings[0], "Hotkey, radius and lethal warning")
 	var mouse := InputEventMouseButton.new()
 	mouse.pressed = true
 	mouse.button_index = MOUSE_BUTTON_LEFT

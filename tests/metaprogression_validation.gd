@@ -87,14 +87,14 @@ func run() -> void:
 	app._open_development()
 	app.development.open(app.progression, app.settings.keys, false, app.settings.camera_speed)
 	check(app.screen == app.Screen.RACES and not app.development.tree.upgrades_visible()
-		and app.development.nodes.values().all(func(node): return not node.visible and node.tooltip_text.is_empty())
+		and app.development.nodes.values().all(func(node): return not node.visible and node.hint.is_empty())
 		and not app.progression.state.reveal_seen, "Before Virus, fog hides every purchasable node and its input")
 	app.development.request_exit()
 	app.developer_mode = true
 	app._update_preview()
 	app._open_development()
 	check(app.screen == app.Screen.DEVELOPMENT and not app.development.tree.upgrades_visible()
-		and app.development.nodes.values().all(func(node): return not node.visible and node.tooltip_text.is_empty())
+		and app.development.nodes.values().all(func(node): return not node.visible and node.hint.is_empty())
 		and not app.progression.state.initial_unlocked and not app.progression.state.reveal_seen,
 		"Developer mode opens the editor with ordinary discovery rules and no persistent unlock changes")
 	var editor = app.development
@@ -303,8 +303,8 @@ func _tree_camera_and_growth() -> void:
 	var center_before: Vector2 = tree._view_center
 	var sidebar_before: Rect2 = editor.upgrades.get_global_rect()
 	var hotspot := flesh.get_global_rect().get_center()
-	check(editor.nodes.values().filter(func(node): return node.visible).all(func(node): return node.text.is_empty() and not node.tooltip_text.is_empty())
-		and "8 Вируса" in flesh.tooltip_text and editor.nodes[BRUTE].tooltip_text.is_empty(),
+	check(editor.nodes.values().filter(func(node): return node.visible).all(func(node): return node.text.is_empty() and not node.hint.is_empty())
+		and editor.nodes[FLESH].hint.progress.cost == 8 and editor.nodes[BRUTE].hint.is_empty(),
 		"Entry nodes have descriptive tooltips; distant Brute has no tooltip")
 	var tooltip_style := editor.theme.get_stylebox("panel", "TooltipPanel") as StyleBoxFlat
 	var tooltip_offset: Vector2 = ProjectSettings.get_setting("display/mouse_cursor/tooltip_position_offset")
@@ -375,7 +375,8 @@ func _exercise_mission_build() -> void:
 	var hunger_button: Button = hud.ability_slots[2]
 	check(hunger_button.icon != null and hunger_button.icon == app.development.slots[2].icon
 		and hunger_button.text.is_empty() and hud.hunger_slot_key.text == "3" and hud.hunger_slot_uses.text == "3"
-		and "Зов голода" in hunger_button.tooltip_text and hud.ability_slots[0].icon == null,
+		and hud._ability_hints[hunger_button].title == "Зов голода"
+		and hud._ability_hints[hunger_button].level == 3 and hud.ability_slots[0].icon == null,
 		"The assigned HUD slot reuses the development icon and shows only the binding and remaining uses")
 	var ordinary := _spawn_zombie(Vector2(230, 900))
 	var form_seed := 0

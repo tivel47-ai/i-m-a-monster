@@ -3,13 +3,12 @@ extends Control
 signal initial_reveal_finished
 
 const PROGRESSION = preload("res://scripts/zombie_progression.gd")
-const INFECTION = preload("res://scripts/zombie_infection.gd")
 const FOG = preload("res://scripts/zombie_development_fog.gdshader")
 const FRAME = preload("res://assets/ui/zombie_style/perk_frame.png")
 const PERK_HOVER_SHADER = preload("res://scripts/zombie_perk_hover.gdshader")
 const RANK_RING_ART = preload("res://assets/ui/zombie_style/perk_rank_living_root.png")
 const RANK_RING_SHADER = preload("res://scripts/zombie_development_rank_ring.gdshader")
-const CORE_ART = preload("res://assets/ui/zombie_style/infection_core.png")
+const CORE_ART = preload("res://scripts/zombie_perk_hints.gd").CORE_ICON
 const BRANCH_ART = preload("res://assets/ui/zombie_style/painted_root.png")
 const BRANCH_ART_B = preload("res://assets/ui/zombie_style/painted_root_b.png")
 const BRANCH_ART_LONG = preload("res://assets/ui/zombie_style/painted_root_long.png")
@@ -125,15 +124,6 @@ func _ready() -> void:
 	_core_sprite = _sprite(_node_layer, CORE_ART)
 	_core_hover = Control.new()
 	_core_hover.mouse_filter = Control.MOUSE_FILTER_PASS
-	_core_hover.tooltip_text = "\n".join([
-		"Инфицирование · Основная способность зомби",
-		"Скрытно заражает крестьянина или ремесленника.",
-		"В здании заражает одного подходящего жителя.",
-		"Обращает цель в зомби через %d сек." % INFECTION.DURATION,
-		"При смертельном уроне обращает сразу.",
-		"На старте %d заряда. Применение тратит 1 заряд." % INFECTION.INITIAL_CHARGES,
-		"+1 заряд за %d жителей, убитых вашими зомби" % INFECTION.KILLS_PER_CHARGE,
-		"без обращения."])
 	_node_layer.add_child(_core_hover)
 	_core_title = Label.new()
 	_core_title.text = "Инфицирование"

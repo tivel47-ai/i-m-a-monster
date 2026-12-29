@@ -11,6 +11,8 @@ const CATALOG = preload("res://scripts/mission_catalog.gd")
 const AUDIO_DEBUG = preload("res://scripts/audio/audio_debug_panel.gd")
 const SETTINGS = preload("res://scripts/game_settings.gd")
 const PROGRESSION = preload("res://scripts/zombie_progression.gd")
+const HINTS = preload("res://scripts/zombie_perk_hints.gd")
+const PERK_TOOLTIP = preload("res://scripts/perk_tooltip.gd")
 const ZOMBIE = preload("res://scripts/zombie.gd")
 const INFECTION_ORB_SIZE := 92.0
 const ZOMBIE_HUD_BOTTOM_MARGIN := 14.0
@@ -42,6 +44,8 @@ var virus_label: Label
 var hotbar: PanelContainer
 var abilities_placeholder: PanelContainer
 var ability_slots: Array[Button] = []
+var perk_tooltip: PERK_TOOLTIP
+var _ability_hints: Dictionary[Button, Dictionary] = {}
 var hunger_slot_key: Label
 var hunger_slot_uses: Label
 var ability_keys: Dictionary[int, Label] = {}
@@ -73,6 +77,10 @@ func _ready() -> void:
 	_build()
 	refresh_command_hotkeys()
 	_build_developer_tools()
+	if mission.mission_build != null:
+		perk_tooltip = PERK_TOOLTIP.new()
+		perk_tooltip.z_index = 2
+		add_child(perk_tooltip)
 	mission.get_node("VillageAlert").level_changed.connect(func(_previous: int, _current: int): _refresh_alert())
 	refresh_metaprogression()
 	_refresh()
@@ -366,12 +374,17 @@ func _build_hotbar() -> void:
 
 
 func refresh_metaprogression() -> void:
+	var infection_key := _binding_label("race_ability", "F")
+	if perk_tooltip and infection_button:
+		if _ability_hints.get(infection_button, {}).get("key") != infection_key:
+			_ability_hints[infection_button] = HINTS.core(infection_key)
+		infection_button.tooltip_text = ""
 	if _infection_key != null:
-		var key := _binding_label("race_ability", "F")
-		_infection_key.text = key
+		_infection_key.text = infection_key
 		var keycap := _infection_key.get_parent() as PanelContainer
-		keycap.custom_minimum_size.x = clampf(18.0 + 6.0 * key.length(), 24.0, 44.0)
-		infection_button.tooltip_text = "Инфицирование · %s\nЛКМ по жителю или зданию · ПКМ отменяет наведение" % key
+		keycap.custom_minimum_size.x = clampf(18.0 + 6.0 * infection_key.length(), 24.0, 44.0)
+		if not perk_tooltip:
+			infection_button.tooltip_text = "Инфицирование · %s\nЛКМ по жителю или зданию · ПКМ отменяет наведение" % infection_key
 	if virus_label != null:
 		virus_label.text = "Вирус: %d" % mission.progression.state.virus
 		virus_label.tooltip_text = "Ошибка сохранения профиля" if mission.progression.save_error != OK else ""
@@ -388,6 +401,7 @@ func refresh_metaprogression() -> void:
 		var key := _binding_label("ability_slot_%d" % (index + 1), str((index + 1) % 10))
 		var ability: String = runtime.build.slots[index]
 		if ability.is_empty():
+			_ability_hints.erase(slot)
 			slot.text = "" if _zombie_skin else key
 			slot.icon = null
 			slot.disabled = true
@@ -403,8 +417,13 @@ func refresh_metaprogression() -> void:
 		var uses: int = runtime.uses_for(ability)
 		ability_uses[index].text = str(uses)
 		slot.disabled = uses == 0
-		slot.tooltip_text = "%s · ур. %d · %s\n%s" % [definition.title, runtime.abilities[ability].rank, key,
-			PROGRESSION.effect_text(ability, runtime.abilities[ability].rank)]
+		var rank: int = runtime.abilities[ability].rank
+		if perk_tooltip:
+			var cached: Dictionary = _ability_hints.get(slot, {})
+			if cached.get("icon") != definition.icon or cached.get("level") != rank or cached.get("key") != key:
+				_ability_hints[slot] = HINTS.ability(ability, rank, key)
+		else:
+			slot.tooltip_text = "%s · ур. %d · %s\n%s" % [definition.title, rank, key, PROGRESSION.effect_text(ability, rank)]
 		slot.set_pressed_no_signal(runtime.targeting and runtime.active_ability == ability)
 		if ability == PROGRESSION.HUNGER:
 			hunger_slot_key = ability_keys[index]
@@ -805,6 +824,9 @@ func refresh_developer_tool(placement_failed := false) -> void:
 
 
 func _process(delta: float) -> void:
+	if perk_tooltip:
+		var hovered := get_viewport().gui_get_hovered_control() as Button
+		perk_tooltip.present(hovered, _ability_hints.get(hovered, {}), true)
 	if infection_orb_material != null:
 		_animate_infection_fill(delta)
 	_refresh_elapsed += delta
