@@ -102,7 +102,7 @@ func refresh(invested: int, maximum: int, virus: int) -> void:
 	if not _available:
 		cancel_hold()
 	core.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if _available else Control.CURSOR_ARROW
-	var message := "Нажмите или удерживайте ЛКМ"
+	var message := "ЛКМ — 1 Вирус · Удерживайте для ускорения"
 	if invested >= maximum:
 		message = "Максимальное развитие"
 	elif virus == 0:

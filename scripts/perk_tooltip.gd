@@ -20,7 +20,7 @@ func _ready() -> void:
 	hide()
 
 
-func present(anchor: Control, hint: Dictionary, above := false) -> void:
+func present(anchor: Control, hint: Dictionary, above := false, prefer_left := false) -> void:
 	if not is_instance_valid(anchor) or not anchor.is_visible_in_tree() or hint.is_empty():
 		_anchor = null
 		_hint = {}
@@ -42,8 +42,9 @@ func present(anchor: Control, hint: Dictionary, above := false) -> void:
 	var center := rect.get_center()
 	var right := rect.end.x + MARGIN
 	var left := rect.position.x - displayed.x - MARGIN
-	var x := right if right + displayed.x <= bounds.x - MARGIN or left < MARGIN else left
-	if left < MARGIN and right + displayed.x > bounds.x - MARGIN:
+	var right_fits := right + displayed.x <= bounds.x - MARGIN
+	var x := right if (right_fits and not prefer_left) or left < MARGIN else left
+	if left < MARGIN and not right_fits:
 		x = center.x + 24 if center.x < bounds.x * 0.5 else center.x - displayed.x - 24
 	var y := center.y - displayed.y * 0.32
 	if above:

@@ -105,7 +105,7 @@ func _ready() -> void:
 	leave_dialog.visibility_changed.connect(func():
 		categories.input_enabled = is_visible_in_tree() and not leave_dialog.visible
 		if leave_dialog.visible:
-			_clear_interaction()
+			cancel_interaction()
 			leave_dialog.get_cancel_button().grab_focus())
 	add_child(leave_dialog)
 	add_child(perk_tooltip)
@@ -281,7 +281,7 @@ func open(saved: PROGRESSION, bindings: Dictionary, developer_mode: bool, camera
 
 
 func _category_changed(id: String) -> void:
-	_clear_interaction()
+	cancel_interaction()
 	if draft != null:
 		_refresh_reset()
 		if id == PROGRESSION.RACIAL_ABILITIES:
@@ -293,17 +293,13 @@ func _category_changed(id: String) -> void:
 func _visibility_changed() -> void:
 	set_process(is_visible_in_tree())
 	categories.input_enabled = is_visible_in_tree() and not leave_dialog.visible
-	_clear_interaction()
-
-
-func _clear_interaction() -> void:
 	cancel_interaction()
-	perk_tooltip.present(null, {})
 
 
 func cancel_interaction() -> void:
 	_cancel_reset_hold()
 	infection_space.cancel_hold()
+	perk_tooltip.present(null, {})
 
 
 func request_exit() -> void:
@@ -483,7 +479,8 @@ func _refresh_nodes() -> void:
 func _update_perk_tooltip() -> void:
 	var hovered := get_viewport().gui_get_hovered_control()
 	var hint := {}
-	if (categories.input_enabled and is_instance_valid(hovered) and hovered.is_visible_in_tree()
+	if (categories.input_enabled and (not race_active.is_valid() or race_active.call())
+			and is_instance_valid(hovered) and hovered.is_visible_in_tree()
 			and not get_viewport().gui_is_dragging()):
 		if hovered == tree._core_hover or (hovered == infection_space.core and not infection_space.is_holding()):
 			hint = core_hint
@@ -491,7 +488,9 @@ func _update_perk_tooltip() -> void:
 			hint = hovered.hint
 		elif hovered is INFECTION_SPACE.MutationArea and not infection_space.is_holding():
 			hint = hovered.hint
-	perk_tooltip.present(hovered, hint, hovered is AbilityButton and hovered.index >= 0)
+	var above: bool = hovered is AbilityButton and hovered.index >= 0
+	var prefer_left: bool = hovered is INFECTION_SPACE.MutationArea and hovered.position.x < infection_space.core.position.x
+	perk_tooltip.present(hovered, hint, above, prefer_left)
 
 
 func _refresh_upgrades() -> void:

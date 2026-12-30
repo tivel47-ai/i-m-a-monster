@@ -122,18 +122,35 @@ func sample_frames(label: String) -> void:
 		" ms/frame, ", root.size, ", rate ", space.absorption_rate)
 
 
-func hover_mutation(target: Control) -> void:
+func move_pointer(target: Control) -> void:
 	var motion := InputEventMouseMotion.new()
 	motion.position = target.get_global_rect().get_center()
 	motion.global_position = motion.position
 	root.push_input(motion, true)
+	editor._process(0.0)
+
+
+func hover_mutation(target: Control) -> void:
+	move_pointer(target)
 	await settle()
 
 
 func check_mutation_cards() -> void:
 	var panel: Control = editor.perk_tooltip
 	check(space.mutation_areas.is_empty(), "Hidden mutations have no hover targets")
-	editor._invest_infection(36)
+	await hover_mutation(space.core)
+	check(panel.visible and not panel._hint.has("progress") and panel._hint.stats[0].value == "10 с"
+		and panel._hint.stats[1].value == "3" and not "мутаци" in str(panel._hint),
+		"The initial core card reveals no hidden mutation information")
+	editor._invest_infection(15)
+	await hover_mutation(space.visual.cells[INCUBATION])
+	check(panel.visible and panel._hint.title == "Ускоренная инкубация" and panel._hint.stats[0].value == "9 с"
+		and not space.mutation_areas.has(FOCUS), "First discovery exposes only incubation")
+	editor._invest_infection(20)
+	await hover_mutation(space.visual.cells[FOCUS])
+	check(panel.visible and panel._hint.stats[0].value == "4" and editor.draft.build.virus == 665,
+		"Second discovery shows four charges at exactly 35 invested")
+	editor._invest_infection(1)
 	space._process(1.0)
 	for definition in P.INFECTION_MUTATIONS:
 		var id: String = definition.id
@@ -148,27 +165,109 @@ func check_mutation_cards() -> void:
 		await hover_mutation(space.mutations[id])
 		check(panel.visible and is_same(panel._hint, hint) and root.get_visible_rect().encloses(panel.get_global_rect()),
 			"Label and cell share the same card for " + id)
+		check(not panel.get_global_rect().intersects(space.core.get_global_rect()),
+			"Mutation information leaves the nucleus visible for " + id)
 		if "--capture-core" in OS.get_cmdline_user_args():
 			await RenderingServer.frame_post_draw
 			root.get_texture().get_image().save_png("res://.godot/mutation_card_%s.png" % id)
 		mouse(space.mutations[id])
 		mouse(space.mutations[id], MOUSE_BUTTON_RIGHT)
 		check(invested() == 36 and editor.draft.build.virus == 664, "Mutation clicks do not spend or refund Virus")
+	app.selected_race = ""
+	editor._process(0.0)
+	check(not panel.visible and panel._hint.is_empty(), "A race change clears mutation information")
+	app.selected_race = "zombie"
+	await settle()
+	move_pointer(space.mutations[INCUBATION])
 	editor._invest_infection(69)
-	check(panel.visible and panel._hint.progress.level == 2 and panel._hint.stats[0].value == "8 с",
+	check(panel.visible and panel._hint.has("progress") and panel._hint.progress.level == 2 and panel._hint.stats[0].value == "8 с",
 		"An open card updates when the mutation gains a level")
 	editor._invest_infection(445)
-	check(panel.visible and panel._hint.progress.level == 5 and panel._hint.progress.upcoming.is_empty()
+	await settle()
+	move_pointer(space.mutations[INCUBATION])
+	check(panel.visible and panel._hint.has("progress") and panel._hint.progress.level == 5 and panel._hint.progress.upcoming.is_empty()
 		and panel._hint.stats[0].next.is_empty(), "Maximum rank has no next value or threshold")
 	editor.categories.select(P.MAIN_CATEGORY)
 	check(not panel.visible, "Changing categories hides the mutation card")
 	editor.categories.select(CATEGORY)
-	await hover_mutation(space.visual.cells[FOCUS])
+	move_pointer(space.visual.cells[FOCUS])
 	editor._reset()
-	check(not panel.visible and space.mutation_areas.values().all(func(area): return not area.visible and area.hint.is_empty()),
+	check((not panel.visible or panel._anchor == space.core) and not panel._hint.has("progress")
+		and space.mutation_areas.values().all(func(area): return not area.visible and area.hint.is_empty()),
 		"Reset clears the card and both hover targets before the remnants fade")
 	space._process(2.0)
 	events.clear()
+
+
+func check_shared_wallet() -> void:
+	var original := FileAccess.get_file_as_bytes(path)
+	editor.categories.select(P.MAIN_CATEGORY)
+	editor._purchase(P.FLESH)
+	editor.categories.select(CATEGORY)
+	editor._invest_infection(215)
+	check(invested() == 215 and editor.draft.build.virus == 477 and editor.balance.text == "Вирус: 477"
+		and FileAccess.get_file_as_bytes(path) == original, "A purchase and investment share the draft wallet")
+	editor._reset()
+	editor._reset()
+	check(invested() == 0 and editor.draft.build.virus == 692 and P.level(editor.draft.build, P.FLESH) == 1
+		and editor.draft.build.slots[2] == P.HUNGER, "A repeated reset refunds exactly 215 and keeps purchases and slots")
+	editor.categories.select(P.MAIN_CATEGORY)
+	editor.draft.refund(P.FLESH)
+	editor._refresh()
+	editor.categories.select(CATEGORY)
+	editor._invest_infection(699)
+	check(invested() == 550 and editor.draft.build.virus == 150, "A large request is clipped to the remaining capacity")
+	editor._reset()
+	editor.draft.build.virus = 1
+	editor._refresh()
+	press(true)
+	space._process(10.0)
+	press(false)
+	check(invested() == 1 and editor.draft.build.virus == 0 and not space.is_holding(),
+		"The last Virus is accepted once and cancels holding")
+	editor._reset()
+	editor.draft.build.virus = 700
+	editor._refresh()
+	space._process(2.0)
+	events.clear()
+	rates.clear()
+
+
+func check_session() -> void:
+	var before := FileAccess.get_file_as_bytes(path)
+	var connections: int = space.progression_changed.get_connections().size()
+	var node_count: int = space.get_child_count()
+	var start := Time.get_ticks_usec()
+	for iteration in 12:
+		editor.categories.select(P.MAIN_CATEGORY)
+		editor.categories.select(CATEGORY)
+		editor._invest_infection(35)
+		space._process(0.4)
+		mouse(space.mutations[FOCUS], MOUSE_BUTTON_WHEEL_UP)
+		Input.action_press("camera_right")
+		space._process(0.04)
+		Input.action_release("camera_right")
+		await settle()
+		await hover_mutation(space.mutations[FOCUS])
+		check(editor.perk_tooltip.visible and editor.perk_tooltip._hint.title == "Первичный очаг",
+			"Hover remains aligned after zoom and pan on visit %d" % iteration)
+		editor._reset()
+		editor.request_exit()
+		if editor.leave_dialog.visible:
+			editor.leave_dialog.get_ok_button().pressed.emit()
+		await settle()
+		check(not editor.perk_tooltip.visible and not space.is_processing() and space.visual.remnants.is_empty(),
+			"Leaving clears the card and the reset transition")
+		app._open_development()
+		editor.categories.select(CATEGORY)
+		await settle()
+	check(space.get_child_count() == node_count and space.visual.get_child_count() == 1
+		and space.progression_changed.get_connections().size() == connections
+		and FileAccess.get_file_as_bytes(path) == before and editor.draft.build.virus == 700,
+		"Repeated visits keep one field, stable connections and the saved balance")
+	print("12 interface visits: ", (Time.get_ticks_usec() - start) / 12000.0, " ms/visit")
+	events.clear()
+	rates.clear()
 
 
 func check_visuals() -> void:
@@ -209,11 +308,23 @@ func check_visuals() -> void:
 		for definition in P.INFECTION_MUTATIONS:
 			var cell = visual.cells[definition.id]
 			var level := P.Infection.mutation_level(definition, invested())
+			var hint: Dictionary = space.mutation_areas[definition.id].hint
+			var suffix := " с" if definition.id == INCUBATION else ""
+			var expected: String = str(definition.values[level]) + suffix
+			var future: Array = hint.progress.upcoming
+			var valid: bool = hint.progress.level == level and hint.stats[0].value == expected
+			valid = valid and future.size() == definition.thresholds.size() - level
+			for index in future.size():
+				valid = valid and future[index].threshold == definition.thresholds[level + index]
+				valid = valid and future[index].value == str(definition.values[level + index + 1]) + suffix
+			check(valid and hint.stats[0].next == (future[0].value if not future.is_empty() else ""),
+				"Current and future effects match the configuration at %d, %s" % [threshold, definition.id])
 			check(cell.rank == level and cell.maturity == cell.target and cell.remaining == 0.0
 				and cell.size.x >= sizes.get(definition.id, 0.0) and cell.size.x > 0.0,
 				"Settled organic form at %d, %s" % [threshold, definition.id])
 			sizes[definition.id] = cell.size.x
 		if threshold == 215:
+			await sample_frames("intermediate")
 			await screenshot("intermediate")
 	check(visual.growth == 1.0 and visual.cells.size() == 2 and space.core.position == origin
 		and space._view_center == center and editor.draft.build.virus == 150,
@@ -238,6 +349,7 @@ func check_visuals() -> void:
 	space._process(0.6)
 	await screenshot("wither")
 	check(visual.growth > 0.0 and visual.growth < 1.0 and invested() == 0, "The mass contracts after reset")
+	await sample_frames("reset")
 	space._process(1.0)
 	check(visual.remnants.is_empty() and visual._radius == initial, "Reset returns to the living nucleus")
 	editor._invest_infection(35)
@@ -289,6 +401,8 @@ func open_editor() -> void:
 	await settle()
 	editor = app.development
 	space = editor.infection_space
+	if editor.draft.build.categories.racial_abilities.infection_invested == 0 and editor.draft.build.virus == 700:
+		await sample_frames("main")
 	space.progression_changed.connect(func(change): events.append(change))
 	space.absorption_changed.connect(func(active, rate): rates.append([active, rate]))
 	editor.categories.select(CATEGORY)
@@ -411,8 +525,13 @@ func check_exhaustion() -> void:
 
 func check_mission(initial_charges: int, incubation: float) -> void:
 	editor.request_exit()
-	app.selected_mission = "mission_1"
-	app._start_mission()
+	check(app.screen == app.Screen.RACES and not app.race_start_button.disabled,
+		"Back returns to the selected race after applying the build")
+	app.race_start_button.pressed.emit()
+	app._select_mission("mission_1")
+	check(app.screen == app.Screen.MISSIONS and not app.mission_start_button.disabled,
+		"Start offers Mission 1 with the selected race")
+	app.mission_start_button.pressed.emit()
 	await settle()
 	var mission = app.mission
 	var ability = mission.zombie_infection
@@ -444,8 +563,13 @@ func run() -> void:
 	check(invested() == 0 and space.mutations.is_empty() and editor.reset_button.disabled
 		and editor.balance.text == "Вирус: 700" and events.back().kind == "restore",
 		"Fresh category has no visible nodes or costs")
+	check("1 Вирус" in space.counter.text and "Удерживайте" in space.counter.text,
+		"The nucleus explains single investment and acceleration")
 	await screenshot("zero")
+	await sample_frames("zero")
 	await check_mutation_cards()
+	check_shared_wallet()
+	await check_session()
 	await check_visuals()
 	check_hold()
 	check_cancellation()

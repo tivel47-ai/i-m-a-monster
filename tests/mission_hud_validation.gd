@@ -96,6 +96,7 @@ func check_race_preview() -> void:
 func run() -> void:
 	root.size = Vector2i(1280, 720)
 	app = load("res://scenes/main.tscn").instantiate()
+	app.set_meta("progression_path", "res://.godot/mission_hud_%d.cfg" % OS.get_process_id())
 	root.add_child(app)
 	await frames()
 	check_race_preview()
@@ -318,8 +319,10 @@ func check_ordinary_visuals() -> void:
 		check(unit.zombie_form.is_empty() and stats == ordinary_stats and unit.ordinary_appearance == index
 			and visual.appearance == index and visual.texture == ART.TURN[index],
 			"Placement rolls an appearance while retaining all ordinary combat stats")
-		unit.global_position += Vector2.ONE.normalized()
-		visual._physics_process(1.0 / 60.0)
+		# A fixed one-unit step at 60 Hz exceeds the v0.4 walking speed.
+		var step := 1.0 / 60.0
+		unit.global_position += Vector2.ONE.normalized() * unit.movement_speed() * step
+		visual._physics_process(step)
 		check(visual.region_rect.position.y == ART.Clip.WALK * ART.CELL.y,
 			"Ordinary displacement uses the shamble row")
 		unit.global_position += Vector2.ONE.normalized() * 2.0

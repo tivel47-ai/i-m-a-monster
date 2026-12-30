@@ -81,6 +81,15 @@ func check_combat_passives() -> void:
 				draft.purchase(id)
 				check(draft.build.virus == before - cost and P.level(draft.build, id) == rank, "Exact cost for %s rank %d" % [id, rank])
 				draft.assign(id, 0)
+		var runtime := BUILD.new(draft.build, 7.8, true)
+		for form in ["", P.BRUTE, P.HOUND, P.CARRIER]:
+			var fresh := ZOMBIE.instantiate()
+			runtime.prepare_zombie(fresh, false, form)
+			var base: Dictionary = BUILD.BALANCE.ZOMBIES[form]
+			check(is_equal_approx(fresh.attack_damage, base.damage * (1.0 + rank * 0.02))
+				and is_equal_approx(fresh.ranged_damage_reduction, rank * 0.02),
+				"Form %s receives both passives once at rank %d" % [form if form else "ordinary", rank])
+			fresh.free()
 		unit.attack_damage = 100.0
 		unit.current_health = 180.0
 		BUILD.apply_combat_passives(unit, BUILD.passive_bonuses(draft.build, ""))

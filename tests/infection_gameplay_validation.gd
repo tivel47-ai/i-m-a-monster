@@ -139,11 +139,15 @@ func check_exhaustion(charges: int) -> void:
 
 
 func capture_hud() -> void:
+	var hud = mission.mission_hud
+	await frame()
 	var motion := InputEventMouseMotion.new()
-	motion.position = mission.mission_hud.infection_button.get_global_rect().get_center()
+	motion.position = hud.infection_button.get_global_rect().get_center()
 	motion.global_position = motion.position
 	root.push_input(motion, true)
-	await frame()
+	hud._process(0.0)
+	check(hud.perk_tooltip.visible and hud.perk_tooltip._hint.stats[0].value == "5 с"
+		and hud.perk_tooltip._hint.stats[1].value == "8", "The actual HUD card shows the maximum build")
 	await RenderingServer.frame_post_draw
 	root.get_texture().get_image().save_png("res://.godot/infection_hud_%d.png" % ability.charges)
 
@@ -156,6 +160,63 @@ func check_indoor(duration: int) -> void:
 	house.residents.append(actor)
 	check(ability.infect_occupant(house) and actor.has_player_infection()
 		and actor.player_infection_timer.wait_time == duration, "Building applies %d seconds" % duration)
+
+
+func check_combined_build() -> void:
+	var draft = app.progression.begin_edit()
+	draft.build.initial_unlocked = true
+	draft.build.reveal_seen = true
+	draft.build.virus = 5000
+	for id in PROGRESSION.NODES:
+		for level in PROGRESSION.NODES[id].costs.size():
+			draft.purchase(id)
+	var loadout := [PROGRESSION.HUNGER, PROGRESSION.FORTITUDE, PROGRESSION.SPASM,
+		PROGRESSION.DECAY, PROGRESSION.FURY]
+	for index in loadout.size():
+		draft.assign(loadout[index], index)
+	draft.invest_infection(PROGRESSION.Infection.maximum())
+	check(draft.build.virus == 719 and draft.build.categories.racial_abilities.infection_invested == 550,
+		"All fifteen perks and the fully developed nucleus cost exactly 4281 Virus")
+	check(app.progression.apply(draft) == OK and PROGRESSION.new(path).state == draft.build,
+		"The combined build preserves the shared wallet, purchases, loadout and investment")
+	app.progression = PROGRESSION.new(path)
+	await launch()
+	for attempt in 2:
+		var runtime = mission.mission_build
+		check(ability.charges == 8 and ability.incubation_seconds == 5.0 and runtime.abilities.size() == 5
+			and loadout.all(func(id): return runtime.uses_for(id) == 5)
+			and runtime.build.slots == draft.build.slots, "Fresh combined mission %d" % (attempt + 1))
+		var unit := ZOMBIE.instantiate() as CharacterBody2D
+		runtime.prepare_zombie(unit, false, "")
+		unit.position = Vector2(350, 940)
+		mission.add_child(unit)
+		unit.set_physics_process(false)
+		var base: Dictionary = BUILD.BALANCE.ZOMBIES[""]
+		check(is_equal_approx(unit.attack_damage, base.damage * 1.1)
+			and is_equal_approx(unit.ranged_damage_reduction, 0.1)
+			and is_equal_approx(unit.regeneration_rate, 0.005)
+			and unit.fury_remaining == 0.0 and unit.decay_remaining == 0.0,
+			"Passives apply once and temporary effects start empty")
+		unit.current_health = unit.max_health * 0.4
+		unit._physics_process(6.0)
+		check(is_equal_approx(unit.current_health, unit.max_health * 0.405), "Regeneration uses modified maximum HP")
+		for id in loadout:
+			mission.toggle_racial_targeting(id)
+			runtime.confirm(unit.global_position, false, mission)
+		check(loadout.all(func(id): return runtime.uses_for(id) == 4)
+			and is_equal_approx(unit.effective_attack_damage(), base.damage * 1.28)
+			and is_equal_approx(unit.entrance_damage(), base.damage * 1.28 * 1.25)
+			and is_equal_approx(unit.effective_attack_interval(), base.interval / 1.41)
+			and is_equal_approx(unit.effective_infection_chance(), base.infection + 0.12)
+			and is_equal_approx(unit.damage_reduction, 0.23) and ability.charges == 8,
+			"All five slot effects combine without spending a mandatory charge")
+		unit._physics_process(1.0)
+		check(is_equal_approx(unit.current_health, unit.max_health * 0.385) and unit._regeneration_time == 0.0,
+			"Fury bypasses defenses and interrupts regeneration")
+		if attempt == 0:
+			await restart()
+	app._dispose_mission()
+	await frame()
 
 
 func run() -> void:
@@ -230,6 +291,9 @@ func run() -> void:
 	await launch()
 	check(ability.charges == 3 and ability.incubation_seconds == 10.0 and mission.mission_build.abilities.is_empty(),
 		"Global reset restores the baseline")
+	app._dispose_mission()
+	await frame()
+	await check_combined_build()
 	await finish()
 
 
