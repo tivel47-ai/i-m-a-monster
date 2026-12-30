@@ -7,6 +7,10 @@ const ZOMBIE = preload("res://scripts/zombie.gd")
 const CORE_ICON = preload("res://assets/ui/zombie_style/infection_core.png")
 const WIDTH_NOTE := "W — ширина тела обычного персонажа."
 const TEXT := {
+	P.ACCELERATED_INCUBATION: ["Скверна быстрее овладевает заражённым жителем.",
+		"Сокращает время до обращения после прямого применения «Инфицирования»."],
+	P.PRIMARY_FOCUS: ["Очаг накапливает больше скверны к началу боя.",
+		"Даёт дополнительные заряды «Инфицирования» в начале каждой попытки."],
 	P.FLESH: ["Плоть мертвеца грубеет и выдерживает больше ударов.",
 		"У всех форм автоматически растёт запас здоровья от базового значения."],
 	P.TENDONS: ["Сухожилия стягивают кости, помогая мертвецам настичь беглецов.",
@@ -50,6 +54,24 @@ static func core(mission_key := "", initial_charges := INFECTION.INITIAL_CHARGES
 		],
 		"note": "Засчитываются жители, убитые вашими зомби без обращения. Запас зарядов не ограничен.",
 		"warnings": ["Повторно заразить цель нельзя. Освящение священника останавливает обращение."],
+	}
+
+
+static func mutation(spec: Dictionary, rank: int, material: ShaderMaterial) -> Dictionary:
+	var maximum: int = spec.thresholds.size()
+	var incubation: bool = spec.effect == "incubation_seconds"
+	var label := "До обращения" if incubation else "Зарядов на старте"
+	var current := _seconds(spec.values[rank]) if incubation else str(spec.values[rank])
+	var upcoming := []
+	for index in range(rank, maximum):
+		var value := _seconds(spec.values[index + 1]) if incubation else str(spec.values[index + 1])
+		upcoming.append({"level": index + 1, "threshold": spec.thresholds[index], "value": value})
+	return {
+		"title": spec.title, "icon": CORE_ICON, "icon_material": material,
+		"category": "Пассивная мутация «Инфицирования»",
+		"description": TEXT[spec.id][0], "usage": TEXT[spec.id][1],
+		"stats": [_row(label, current, upcoming[0].value if not upcoming.is_empty() else "")],
+		"warnings": [], "progress": {"level": rank, "maximum": maximum, "upcoming": upcoming},
 	}
 
 

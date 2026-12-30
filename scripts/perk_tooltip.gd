@@ -81,6 +81,7 @@ func _header() -> void:
 	_content.add_child(row)
 	var icon := TextureRect.new()
 	icon.texture = _hint.icon
+	icon.material = _hint.get("icon_material")
 	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	icon.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
@@ -146,6 +147,15 @@ func _stat(stat: Dictionary) -> void:
 
 func _progress(progress: Dictionary) -> void:
 	_section("Развитие")
+	if progress.has("upcoming"):
+		if progress.upcoming.is_empty():
+			_label(_content, "Максимальный уровень", GOOD)
+		else:
+			_label(_content, "Уровни открываются автоматически по общему вкладу в очаг.", DARK.MUTED)
+			for step in progress.upcoming:
+				_stat({"label": "Уровень %d · %d Вируса" % [step.level, step.threshold],
+					"value": step.value, "next": ""})
+		return
 	var controls := PackedStringArray()
 	if progress.level == progress.maximum:
 		_label(_content, "Максимальный уровень", GOOD)

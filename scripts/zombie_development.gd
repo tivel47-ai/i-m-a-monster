@@ -380,6 +380,7 @@ func _refresh_infection(kind: String, change: Dictionary = {}) -> void:
 	change["invested"] = invested
 	change["maximum"] = maximum
 	infection_space.progression_changed.emit(change)
+	_update_perk_tooltip()
 
 
 func _reset_input(event: InputEvent) -> void:
@@ -487,6 +488,8 @@ func _update_perk_tooltip() -> void:
 		if hovered == tree._core_hover or (hovered == infection_space.core and not infection_space.is_holding()):
 			hint = core_hint
 		elif hovered is PerkButton or hovered is AbilityButton:
+			hint = hovered.hint
+		elif hovered is INFECTION_SPACE.MutationArea and not infection_space.is_holding():
 			hint = hovered.hint
 	perk_tooltip.present(hovered, hint, hovered is AbilityButton and hovered.index >= 0)
 

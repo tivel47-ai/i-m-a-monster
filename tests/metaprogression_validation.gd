@@ -325,12 +325,12 @@ func _tree_camera_and_growth() -> void:
 	_mouse_button(sidebar_before.get_center(), true, MOUSE_BUTTON_WHEEL_UP)
 	_mouse_button(sidebar_before.get_center(), false, MOUSE_BUTTON_WHEEL_UP)
 	check(is_equal_approx(tree.zoom, 1.15), "Wheel over a sidebar leaves the tree zoom alone")
-	_key_event(KEY_A, true)
+	_key_event(app.settings.keys["camera_left"], true)
 	await create_timer(0.08).timeout
-	_key_event(KEY_A, false)
+	_key_event(app.settings.keys["camera_left"], false)
 	check(tree._view_center.x < center_before.x and tree._view_center.y == center_before.y
 		and editor.upgrades.get_global_rect() == sidebar_before,
-		"Physical A pans the tree without moving the sidebar")
+		"The bound left key pans the tree without moving the sidebar")
 	_click_control(flesh)
 	check(PROGRESSION.level(editor.draft.build, FLESH) == 1,
 		"The transformed perk remains clickable after pan and zoom")
@@ -419,11 +419,17 @@ func _exercise_mission_build() -> void:
 		"Space pauses after an orb click without activating or toggling the orb")
 	var start_position := camera.global_position
 	var start_zoom := camera.zoom.x
-	_key_event(KEY_D, true)
+	_key_event(app.settings.keys["camera_right"], true)
 	for i in 6:
 		await process_frame
-	_key_event(KEY_D, false)
-	_mouse_button(Vector2(640, 360), true, MOUSE_BUTTON_WHEEL_UP)
+	_key_event(app.settings.keys["camera_right"], false)
+	var zoom_bindings: Array = app.settings.keys["camera_zoom_in"]
+	if not zoom_bindings.is_empty():
+		var zoom_binding: int = zoom_bindings.front()
+		if zoom_binding < 0:
+			_mouse_button(root.get_visible_rect().get_center(), true, -zoom_binding)
+		else:
+			_key(zoom_binding)
 	check(camera.global_position.x > start_position.x and camera.zoom.x > start_zoom,
 		"The camera pans and zooms during tactical pause")
 	var paused_target: Node2D = actors[8]
@@ -432,7 +438,7 @@ func _exercise_mission_build() -> void:
 	_click_world(paused_target.global_position)
 	check(mission.zombie_infection.charges == charges - 1 and paused_target.player_infection_timer != null,
 		"A map click can apply Infection during tactical pause")
-	_key(KEY_F)
+	_activate_ability("race_ability", hud.infection_button)
 	var unit_position := ordinary.global_position
 	var destination := Vector2(320, 900)
 	var order_screen := root.get_canvas_transform() * destination
@@ -475,7 +481,7 @@ func _exercise_mission_build() -> void:
 		"An order canceling a crossing defers the doorway displacement until the world resumes")
 	assaulter.global_position = before_crossing
 	_click_control(hud.global_cancel_button)
-	_key(KEY_3)
+	_activate_ability("ability_slot_3", hunger_button)
 	_click_world(ordinary.global_position)
 	_click_world(Vector2(350, 900))
 	check(paused and runtime.queued_points.size() == 2 and runtime.available_uses == 1
@@ -483,7 +489,7 @@ func _exercise_mission_build() -> void:
 		"Two paused clicks reserve two uses and leave targets unbuffed")
 	_key(KEY_ESCAPE)
 	check(not runtime.targeting and runtime.queued_points.size() == 2, "Esc cancels only unfinished targeting")
-	_key(KEY_3)
+	_activate_ability("ability_slot_3", hunger_button)
 	_click_control(mission.mission_hud.infection_button)
 	check(mission.zombie_infection.targeting and not runtime.targeting and runtime.queued_points.size() == 2,
 		"Switching to Infection in the HUD preserves previously reserved uses")
@@ -740,6 +746,14 @@ func _check_legacy_profile() -> void:
 		and PROGRESSION.level(migrated.state, FLESH) == 1,
 		"Migration preserves purchased levels and prior reveal even with zero remaining Virus")
 	DirAccess.remove_absolute(legacy_path)
+
+
+func _activate_ability(action: String, button: Button) -> void:
+	var binding: int = app.settings.keys[action]
+	if binding == KEY_NONE:
+		_click_control(button)
+	else:
+		_key(binding)
 
 
 func _key_event(code: Key, pressed: bool) -> void:

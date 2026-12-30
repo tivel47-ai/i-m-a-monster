@@ -318,25 +318,32 @@ func check_guard_and_church_conversion_frames() -> void:
 
 func outdoors_and_recovery() -> void:
 	var hud = mission.mission_hud
-	var peasant: Node2D = residents("peasant")[0]
+	var peasants := residents("peasant")
 	var artisan: Node2D = residents("artisan")[0]
 	var priest: Node2D = residents("priest")[0]
 	var guard: Node2D = residents("guard")[0]
 	var initial := {}
-	for actor in residents("peasant"):
+	for actor in peasants:
 		initial[actor] = actor.position
 	var alert = mission.get_node("VillageAlert")
 	check(get_nodes_in_group("player_units").is_empty() and app.screen == app.Screen.GAMEPLAY and not paused,
 		"Mission 1 starts active, without zombies or initial pause")
-	check(await until(func(): return initial.keys().any(
-		func(actor): return actor.position.distance_to(initial[actor]) > 2.0
-	), 240),
-		"Village routines run before the outbreak")
+	var walking := func(actor):
+		return (actor.has_destination and actor.position.distance_to(initial[actor]) > 2.0
+			and actor.global_position.distance_to(actor.destination) > actor.arrival_tolerance + 20.0)
+	var found_walker := await until(func(): return peasants.any(walking), 240)
+	check(found_walker,
+		"A peasant is walking toward a distant destination before the outbreak")
+	if not found_walker:
+		return
+	var peasant: Node2D = peasants.filter(walking).front()
+	var orb_center: Vector2 = hud.infection_button.get_global_rect().get_center()
 	check(ability.charges == 3 and hud.infection_charges.text == "3"
 		and hud.infection_orb_material.get_shader_parameter("fill_level") == 0.0
 		and hud.infection_charges.position.y > 0
-		and hud.infection_button.get_global_rect().end.x < 1280 * 0.32,
-		"Dedicated orb starts empty with three charges beneath it outside the hotbar")
+		and is_equal_approx(orb_center.x, hud.hotbar.get_global_rect().get_center().x)
+		and is_equal_approx(orb_center.x, root.get_visible_rect().get_center().x),
+		"The orb starts empty at the center of the hotbar with three charges beneath it")
 	choose_infection()
 	check(ability.targeting and hud.infection_orb_material.get_shader_parameter("targeting"),
 		"Clicking the dedicated button enters targeting and lights the orb")

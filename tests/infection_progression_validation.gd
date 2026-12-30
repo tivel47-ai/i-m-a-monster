@@ -102,8 +102,182 @@ func press(pressed: bool) -> void:
 
 func screenshot(label: String) -> void:
 	if "--capture-core" in OS.get_cmdline_user_args():
+		if not space.is_holding():
+			var motion := InputEventMouseMotion.new()
+			motion.position = Vector2(32, 32)
+			motion.global_position = motion.position
+			root.push_input(motion, true)
+			editor._process(0.0)
 		await RenderingServer.frame_post_draw
 		root.get_texture().get_image().save_png("res://.godot/infection_core_%s.png" % label)
+
+
+func sample_frames(label: String) -> void:
+	if "--capture-core" not in OS.get_cmdline_user_args():
+		return
+	var start := Time.get_ticks_usec()
+	for frame in 60:
+		await RenderingServer.frame_post_draw
+	print("Visual sample ", label, ": ", (Time.get_ticks_usec() - start) / 60000.0,
+		" ms/frame, ", root.size, ", rate ", space.absorption_rate)
+
+
+func hover_mutation(target: Control) -> void:
+	var motion := InputEventMouseMotion.new()
+	motion.position = target.get_global_rect().get_center()
+	motion.global_position = motion.position
+	root.push_input(motion, true)
+	await settle()
+
+
+func check_mutation_cards() -> void:
+	var panel: Control = editor.perk_tooltip
+	check(space.mutation_areas.is_empty(), "Hidden mutations have no hover targets")
+	editor._invest_infection(36)
+	space._process(1.0)
+	for definition in P.INFECTION_MUTATIONS:
+		var id: String = definition.id
+		await hover_mutation(space.visual.cells[id])
+		var hint: Dictionary = panel._hint
+		var expected := "9 с" if id == INCUBATION else "4"
+		var next := "8 с" if id == INCUBATION else "5"
+		check(panel.visible and hint.title == definition.title and hint.stats[0].value == expected
+			and hint.stats[0].next == next and hint.progress.upcoming[0].threshold == definition.thresholds[1]
+			and not hint.progress.has("cost") and not hint.progress.has("balance"),
+			"Mutation card shows current effect and cumulative thresholds for " + id)
+		await hover_mutation(space.mutations[id])
+		check(panel.visible and is_same(panel._hint, hint) and root.get_visible_rect().encloses(panel.get_global_rect()),
+			"Label and cell share the same card for " + id)
+		if "--capture-core" in OS.get_cmdline_user_args():
+			await RenderingServer.frame_post_draw
+			root.get_texture().get_image().save_png("res://.godot/mutation_card_%s.png" % id)
+		mouse(space.mutations[id])
+		mouse(space.mutations[id], MOUSE_BUTTON_RIGHT)
+		check(invested() == 36 and editor.draft.build.virus == 664, "Mutation clicks do not spend or refund Virus")
+	editor._invest_infection(69)
+	check(panel.visible and panel._hint.progress.level == 2 and panel._hint.stats[0].value == "8 с",
+		"An open card updates when the mutation gains a level")
+	editor._invest_infection(445)
+	check(panel.visible and panel._hint.progress.level == 5 and panel._hint.progress.upcoming.is_empty()
+		and panel._hint.stats[0].next.is_empty(), "Maximum rank has no next value or threshold")
+	editor.categories.select(P.MAIN_CATEGORY)
+	check(not panel.visible, "Changing categories hides the mutation card")
+	editor.categories.select(CATEGORY)
+	await hover_mutation(space.visual.cells[FOCUS])
+	editor._reset()
+	check(not panel.visible and space.mutation_areas.values().all(func(area): return not area.visible and area.hint.is_empty()),
+		"Reset clears the card and both hover targets before the remnants fade")
+	space._process(2.0)
+	events.clear()
+
+
+func check_visuals() -> void:
+	var visual = space.visual
+	var origin: Vector2 = space.core.position
+	var center: Vector2 = space._view_center
+	var initial: float = visual._radius
+	var clock: float = visual.clock
+	space._process(0.1)
+	check(visual.clock > clock and visual.growth == 0.0 and visual.cells.is_empty()
+		and visual.remnants.is_empty() and visual.mouse_filter == Control.MOUSE_FILTER_IGNORE,
+		"Idle nucleus animates alone without hidden mutation hit regions")
+	press(true)
+	press(false)
+	check(visual.pulse > 0.0 and visual.target_growth == 1.0 / P.Infection.maximum(),
+		"One accepted click produces one impulse and a fractional growth target")
+	space._process(0.2)
+	check(visual._radius > initial and visual.growth < visual.target_growth,
+		"The territory interpolates between thresholds")
+	space._process(1.0)
+	check(visual.pulse == 0.0 and visual.growth == visual.target_growth and invested() == 1,
+		"Idle interpolation settles without spending")
+	editor._invest_infection(14)
+	var first = visual.cells[INCUBATION]
+	check(first.emerging and first.rank == 1 and not visual.cells.has(FOCUS)
+		and first.mouse_filter == Control.MOUSE_FILTER_IGNORE, "Only the first cell emerges at 15")
+	space._process(0.34)
+	await screenshot("emergence")
+	editor._invest_infection(50)
+	check(visual.cells[INCUBATION] == first and not first.emerging and first.rank == 2
+		and first.remaining > 0.0 and visual.cells[FOCUS].emerging, "Evolution interrupts emergence in place")
+	space._process(1.0)
+	var sizes := {}
+	for threshold in THRESHOLDS:
+		if threshold > invested():
+			editor._invest_infection(threshold - invested())
+			space._process(1.0)
+		for definition in P.INFECTION_MUTATIONS:
+			var cell = visual.cells[definition.id]
+			var level := P.Infection.mutation_level(definition, invested())
+			check(cell.rank == level and cell.maturity == cell.target and cell.remaining == 0.0
+				and cell.size.x >= sizes.get(definition.id, 0.0) and cell.size.x > 0.0,
+				"Settled organic form at %d, %s" % [threshold, definition.id])
+			sizes[definition.id] = cell.size.x
+		if threshold == 215:
+			await screenshot("intermediate")
+	check(visual.growth == 1.0 and visual.cells.size() == 2 and space.core.position == origin
+		and space._view_center == center and editor.draft.build.virus == 150,
+		"Maximum growth keeps the core, camera and two cells fixed")
+	await sample_frames("maximum")
+	for zoom in [space.ZOOM_MIN, space.ZOOM_MAX]:
+		space.zoom = zoom
+		space._view_center = Vector2(0.0, 0.5)
+		space._update_view()
+		var offset: Vector2 = space.visual.cells[INCUBATION].get_global_rect().get_center() - space.core.get_global_rect().get_center()
+		var expected: Vector2 = space.CELLS[INCUBATION].offset * space._overlay.size.y * zoom
+		check(offset.is_equal_approx(expected) and space.core.get_global_rect().size.is_equal_approx(space.core.size * zoom),
+			"Cell and nucleus share the canvas under pan and zoom %s" % zoom)
+	space.reset_view()
+	mouse(space.core)
+	check(visual.pulse == 0.0 and visual.activity == 0.0, "A rejected click has no feedback")
+	editor._reset()
+	check(visual.cells.is_empty() and visual.remnants.size() == 2 and visual.reset_left > 0.0
+		and visual.target_growth == 0.0 and editor.draft.build.virus == 700
+		and visual.remnants.all(func(cell): return cell.mouse_filter == Control.MOUSE_FILTER_IGNORE),
+		"Refund and concealment precede decorative contraction")
+	space._process(0.6)
+	await screenshot("wither")
+	check(visual.growth > 0.0 and visual.growth < 1.0 and invested() == 0, "The mass contracts after reset")
+	space._process(1.0)
+	check(visual.remnants.is_empty() and visual._radius == initial, "Reset returns to the living nucleus")
+	editor._invest_infection(35)
+	space._process(0.2)
+	editor._reset()
+	press(true)
+	check(visual.remnants.is_empty() and visual.reset_left == 0.0 and invested() == 1,
+		"Fresh investment interrupts the previous reset")
+	space._process(6.1)
+	check(visual.activity == 1.0 and visual.cells.size() == 2, "Maximum speed aggregates a single response")
+	await sample_frames("absorption")
+	await screenshot("absorption")
+	press(false)
+	space._process(1.0)
+	check(visual.activity == 0.0 and visual.pulse == 0.0, "Release restores idle activity")
+	var connections: int = space.progression_changed.get_connections().size()
+	var count: int = visual.get_child_count()
+	for step in 5:
+		editor.categories.select(P.MAIN_CATEGORY)
+		clock = visual.clock
+		space._process(0.1)
+		check(visual.clock == clock and not space.is_processing(), "Hidden category stops its visual clock")
+		editor.categories.select(CATEGORY)
+		check(visual.growth == visual.target_growth and visual.pulse == 0.0
+			and visual.cells.values().all(func(cell): return cell.remaining == 0.0)
+			and space.progression_changed.get_connections().size() == connections
+			and visual.get_child_count() == count, "Reopening restores the same cells without replay or duplicate connections")
+	editor._reset()
+	editor.categories.select(P.MAIN_CATEGORY)
+	editor.categories.select(CATEGORY)
+	check(visual.reset_left == 0.0 and visual.remnants.is_empty() and visual.cells.is_empty(),
+		"Switching during reset clears all remnants")
+	editor._invest_infection(35)
+	editor._reset()
+	editor.hide()
+	editor.show()
+	check(visual.reset_left == 0.0 and visual.remnants.is_empty() and visual.growth == 0.0,
+		"Closing during reset leaves no old animation on return")
+	events.clear()
+	rates.clear()
 
 
 func open_editor() -> void:
@@ -213,8 +387,10 @@ func check_exhaustion() -> void:
 		and space.mutations.values().all(func(node): return not node.visible),
 		"Exhaustion stops at zero without unlocking a mutation")
 	press(false)
+	space._process(1.0)
 	mouse(space.core)
-	check(invested() == 7 and editor.draft.build.virus == 0, "Empty balance rejects another click")
+	check(invested() == 7 and editor.draft.build.virus == 0 and space.visual.activity == 0.0
+		and space.visual.pulse == 0.0, "Empty balance rejects another click without feedback")
 	var event := InputEventMouseButton.new()
 	event.button_index = MOUSE_BUTTON_LEFT
 	event.pressed = true
@@ -269,6 +445,8 @@ func run() -> void:
 		and editor.balance.text == "Вирус: 700" and events.back().kind == "restore",
 		"Fresh category has no visible nodes or costs")
 	await screenshot("zero")
+	await check_mutation_cards()
+	await check_visuals()
 	check_hold()
 	check_cancellation()
 	check_exhaustion()
@@ -319,7 +497,9 @@ func run() -> void:
 	events.clear()
 	await open_editor()
 	check(invested() == 154 and events.size() == 1 and events[0].kind == "restore"
-		and space.mutations[FOCUS].visible and editor.draft.build.virus == 546, "Reload restores without replay")
+		and space.mutations[FOCUS].visible and editor.draft.build.virus == 546
+		and space.visual.growth == space.visual.target_growth and space.visual.pulse == 0.0
+		and space.visual.cells.values().all(func(cell): return cell.remaining == 0.0), "Reload restores without replay")
 	editor._reset()
 	events.clear()
 	press(true)
@@ -329,6 +509,10 @@ func run() -> void:
 		and events.back().crossings.map(func(item): return item.threshold) == THRESHOLDS
 		and events.back().reached_maximum and not space.is_processing_input(),
 		"One long frame emits all ten transitions and stops at maximum")
+	space._process(1.0)
+	check(space.visual.cells.size() == 2 and space.visual.growth == 1.0
+		and space.visual.cells.values().all(func(cell): return cell.rank == 5 and cell.remaining == 0.0),
+		"A single large packet settles to two mature cells")
 	mouse(space.core)
 	check(invested() == 550 and events.size() == 2, "Repeated click at maximum is ignored")
 	mouse(editor.categories.buttons[CATEGORY])
@@ -339,6 +523,13 @@ func run() -> void:
 		await settle()
 		var left: Rect2 = space.mutations[INCUBATION].get_global_rect()
 		var right: Rect2 = space.mutations[FOCUS].get_global_rect()
+		for id in [INCUBATION, FOCUS]:
+			await hover_mutation(space.visual.cells[id])
+			check(editor.perk_tooltip.visible and editor.perk_tooltip._hint.progress.level == 5
+				and root.get_visible_rect().encloses(editor.perk_tooltip.get_global_rect()),
+				"Mutation card fits at %s for %s" % [dimensions, id])
+			check(not space.mutation_areas[id].get_global_rect().intersects(space.core.get_global_rect()),
+				"Mutation hover area leaves the nucleus free at %s" % dimensions)
 		check(not left.intersects(space.core.get_global_rect()) and not right.intersects(space.core.get_global_rect())
 			and left.position.x >= editor.upgrades.get_global_rect().end.x
 			and right.end.x <= editor.learned.get_global_rect().position.x,
