@@ -7,6 +7,7 @@
 [ext_resource type="Script" path="res://scripts/church_door_visual.gd" id="5_door_visual"]
 [ext_resource type="Shader" path="res://assets/sprites/buildings/guard_post/chimney_smoke.gdshader" id="6_smoke"]
 [ext_resource type="Shader" path="res://assets/sprites/buildings/guard_post/lantern_glow.gdshader" id="7_lantern"]
+[ext_resource type="Texture2D" path="res://assets/sprites/buildings/tavern/interior.png" id="8_interior"]
 
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_door"]
 shader = ExtResource("4_door")
@@ -34,6 +35,17 @@ polygon = PackedVector2Array(-79, -108, 89, -108, 89, 49, 35, 49, 35, -2, -79, -
 [node name="Door" type="Polygon2D" parent="."]
 visible = false
 position = Vector2(-50.5, -2)
+
+[node name="InteriorCutaway" type="Sprite2D" parent="."]
+visible = false
+position = Vector2(-50.5, -2)
+scale = Vector2(0.1, 0.1)
+texture_filter = 4
+texture = ExtResource("8_interior")
+centered = false
+offset = Vector2(-485, -1300)
+metadata/door_half_width = 9.0
+metadata/floor_obstacles = Array[Rect2]([Rect2(-70, -93, 52, 13), Rect2(-3, -102, 24, 18), Rect2(45, -95, 33, 12), Rect2(-22, -53, 38, 24), Rect2(44, -57, 36, 25), Rect2(75, 6, 10, 29), Rect2(39, 5.5, 13.5, 32.3)])
 
 [node name="Exterior" type="Polygon2D" parent="."]
 self_modulate = Color(0.89, 0.93, 0.96, 1)

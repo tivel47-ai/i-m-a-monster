@@ -27,6 +27,14 @@ const BUILDINGS := [
 		"cutaway_jambs": [Vector2(518.832, 1151.694), Vector2(799.698, 1123.513)],
 		"stations": [Vector2(12, -28), Vector2(-18, -28)],
 	},
+	{
+		"id": "tavern", "path": NodePath("NavigationRegion2D/Buildings/Public/Tavern"),
+		"texture": "tavern/interior.png", "resident": "Peasant9",
+		"half_width": 9.0, "door_half_width": 9.0, "sill_height": -2.0, "sill_x": -50.5,
+		"facade_jambs": [Vector2(239, 780), Vector2(349, 780)],
+		"cutaway_jambs": [Vector2(395, 1300), Vector2(575, 1300)],
+		"stations": [Vector2(-45, -62), Vector2(30, -46), Vector2(61, 10), Vector2(65, 20), Vector2(60, 34)],
+	},
 ]
 
 var checks := 0
@@ -69,24 +77,25 @@ func _run() -> void:
 	for spec in BUILDINGS:
 		var resident: CharacterBody2D = mission.get_node("Villagers/" + spec.resident)
 		await _validate_building(mission, camera, spec, resident)
-	print("Mission 1 utility interiors: %d/%d passed" % [checks - failures, checks])
+	print("Mission 1 building interiors: %d/%d passed" % [checks - failures, checks])
 	quit(0 if failures == 0 else 1)
 
 
 func _validate_building(mission: Node2D, camera: Camera2D, spec: Dictionary, resident: CharacterBody2D) -> void:
 	var label: String = spec.id
+	var tavern := label == "tavern"
 	var store := mission.get_node(spec.path) as StaticBody2D
 	var building := store.get_node_or_null("InteractiveBuilding") as InteractiveBuilding
-	_check(building != null, label + ": warehouse retains its shelter controller")
+	_check(building != null, label + ": building retains its shelter controller")
 	if building == null:
 		return
 	var layout := building.layout
-	var facade := layout.exterior_art as Sprite2D
+	var facade := layout.exterior_art
 	var interior := layout.get_node("InteriorArt") as Node2D
 	var cutaway := interior.get_node_or_null("InteriorCutaway") as Sprite2D
 	_check(cutaway != null and cutaway.visible
 		and cutaway.texture.resource_path.ends_with("/" + spec.texture),
-		label + ": the warehouse uses its own painted cutaway")
+		label + ": the building uses its own painted cutaway")
 	if cutaway == null:
 		return
 	var sill := layout.to_global(layout.entrance)
@@ -94,16 +103,21 @@ func _validate_building(mission: Node2D, camera: Camera2D, spec: Dictionary, res
 	for i in 2:
 		var painted := cutaway.to_global(spec.cutaway_jambs[i] + cutaway.offset)
 		var existing := facade.to_global(spec.facade_jambs[i])
+		# The tavern leaf ends above the stone step. Compare the jamb axes at floor level.
+		if tavern:
+			_check(absf(existing.y - painted.y + 1.3) < 0.02, "tavern: leaf meets the upper step")
+			existing.y = sill.y
 		var tolerance := 0.75 if label == "barn" else 0.35
 		jambs_match = jambs_match and painted.distance_to(existing) < tolerance
 		var along: float = spec.door_half_width if i == 0 else -spec.door_half_width
 		jambs_match = jambs_match and painted.distance_to(layout.exterior(0, along)) < 0.02
 	_check(jambs_match and cutaway.global_position.distance_to(sill) < 0.02
-		and layout.entrance.is_equal_approx(Vector2(0, spec.sill_height))
+		and layout.entrance.is_equal_approx(Vector2(spec.get("sill_x", 0.0), spec.sill_height))
 		and is_equal_approx(layout.half_width, spec.half_width)
 		and is_equal_approx(layout.painted_half_width, spec.door_half_width),
 		label + ": facade jambs and original physical threshold register")
-	_check(is_zero_approx(cutaway.global_rotation) and cutaway.global_scale.is_equal_approx(facade.global_scale * 0.5)
+	var scale_ratio := 0.1 / 0.165 if tavern else 0.5
+	_check(is_zero_approx(cutaway.global_rotation) and cutaway.global_scale.is_equal_approx(facade.global_scale * scale_ratio)
 		and is_equal_approx(cutaway.global_scale.x, cutaway.global_scale.y),
 		label + ": cutaway matches the facade scale and orientation")
 
@@ -117,16 +131,26 @@ func _validate_building(mission: Node2D, camera: Camera2D, spec: Dictionary, res
 	if not approach.is_finite():
 		return
 	var cargo: Array[Rect2] = cutaway.get_meta(&"floor_obstacles")
-	_check(cargo.size() == 4 and cargo.all(func(bounds: Rect2):
+	_check(cargo.size() == (7 if tavern else 4) and cargo.all(func(bounds: Rect2):
 		var point := layout.to_global(bounds.get_center())
 		return not building._can_stand(resident, point, 1) and (
 			NavigationServer2D.map_get_closest_point(layout.map, point).distance_to(point) > 2.0)),
-		label + ": all four indoor loads block physical movement and the navigation mesh")
+		label + ": furniture blocks physical movement and the navigation mesh")
 	_check(layout.repair_points.size() == 2 and Array(layout.repair_points).all(func(point: Vector2):
 		var goal := layout.to_global(point)
 		return building._can_stand(resident, goal, 1) and not building._path(layout.interior(), goal, layout.map, 1.0).is_empty()),
 		label + ": both repair positions are clear and reachable")
 
+	if tavern:
+		_check(cargo.has(Rect2(75, 6, 10, 29)) and cargo.has(Rect2(39, 5.5, 13.5, 32.3))
+			and building._can_stand(resident, layout.to_global(Vector2(32, -74)), 1),
+			"tavern: the stairs face the shelf in the east wing and the hearth aisle is clear")
+		var yard := store.get_node("YardTable") as StaticBody2D
+		_check(not building.contains(yard.global_position) and not building._can_stand(resident, yard.global_position, 1),
+			"tavern: the outdoor table remains a separate obstacle in the recess")
+		_check(layout.roof.has(facade) and layout.roof.any(func(part: CanvasItem): return part.name == "EastWing")
+			and layout.roof.all(func(part: CanvasItem): return is_equal_approx(part.modulate.a, 1.0))
+			and is_zero_approx(interior.modulate.a), "tavern: both wings start covered")
 	if label == "barn":
 		var partition := layout.to_global(Vector2(-35, 0))
 		_check(not building._can_stand(resident, partition, 1)
@@ -135,12 +159,15 @@ func _validate_building(mission: Node2D, camera: Camera2D, spec: Dictionary, res
 			"barn: the partition blocks the left bay and leaves the right aisle clear")
 		_check(interior.get_child_count() == 2, "barn: the painted partition has no second wall drawn over it")
 	if viewport != null:
-		var origin := store.global_position - Vector2(160, 105)
+		var origin := store.global_position - Vector2(160, 165 if tavern else 105)
 		viewport.canvas_transform = Transform2D(0.0, Vector2(2, 2), 0.0, -origin * 2.0)
 		await _capture(label + "-facade")
 	resident.global_position = approach
 	resident.show()
-	_check(building.request_shelter(resident), label + ": a resident can reserve a place from outside")
+	var reserved := building.request_shelter(resident)
+	_check(reserved, label + ": a resident can reserve a place from outside")
+	if not reserved:
+		return
 	_check(await _cross_through_jambs(building, resident, spec.door_half_width, true),
 		label + ": a resident enters through the painted gate")
 	if resident.interior_building != building:
@@ -151,6 +178,8 @@ func _validate_building(mission: Node2D, camera: Camera2D, spec: Dictionary, res
 	var record_fade := func(alpha: float) -> void:
 		if alpha > 0.0 and alpha < 1.0:
 			transitions.append(Vector3(facade.modulate.a, interior.modulate.a, layout.door_visual.modulate.a))
+			if not layout.roof.all(func(part: CanvasItem): return is_equal_approx(part.modulate.a, alpha)):
+				transitions.append(Vector3.ZERO)
 	layout.roof_alpha_changed.connect(record_fade)
 	camera._set_zoom_level(camera.max_zoom)
 	_check(await _until(func(): return is_zero_approx(layout.roof_alpha()))
@@ -164,7 +193,10 @@ func _validate_building(mission: Node2D, camera: Camera2D, spec: Dictionary, res
 	for station: Vector2 in spec.stations:
 		building.assign_resident_work(resident, station)
 		_check(await _until(func(): return building.resident_at_work(resident)),
-			"%s: resident reaches %s past the cargo" % [label, station])
+			"%s: resident reaches %s past the obstacles" % [label, station])
+	if tavern:
+		_check(layout.roof.all(func(part: Node2D): return is_zero_approx(part.modulate.a))
+			and store.get_node("YardTable").visible, "tavern: both roofs fade while the yard table stays visible")
 	building.release_resident_work(resident)
 	if viewport != null:
 		await _capture(label + "-interior")
@@ -192,7 +224,10 @@ func _validate_building(mission: Node2D, camera: Camera2D, spec: Dictionary, res
 	camera._set_zoom_level(camera.min_zoom)
 	_check(await _until(func(): return is_equal_approx(layout.roof_alpha(), 1.0))
 		and is_equal_approx(facade.modulate.a, 1.0) and is_zero_approx(interior.modulate.a),
-		label + ": zooming out covers the warehouse again")
+		label + ": zooming out covers the building again")
+	if tavern:
+		_check(layout.roof.all(func(part: Node2D): return is_equal_approx(part.modulate.a, 1.0)),
+			"tavern: both wings return to full opacity")
 
 
 func _cross_through_jambs(building: InteractiveBuilding, resident: CharacterBody2D, half_width: float, entering: bool) -> bool:
@@ -200,7 +235,8 @@ func _cross_through_jambs(building: InteractiveBuilding, resident: CharacterBody
 	var crossed := false
 	var max_side := 0.0
 	for frame in range(420):
-		if absf(layout.depth(resident)) < 4.0:
+		# The east wing crosses the infinite sill line far from the actual door.
+		if building._crossing_started and building._crossing == resident and absf(layout.depth(resident)) < 4.0:
 			crossed = true
 			max_side = maxf(max_side, absf((layout.to_local(resident.global_position) - layout.entrance).dot(layout.across)))
 		if (resident.interior_building == building) == entering:
