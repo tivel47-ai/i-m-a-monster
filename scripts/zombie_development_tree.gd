@@ -1,4 +1,4 @@
-extends Control
+extends "res://scripts/development_space.gd"
 
 signal initial_reveal_finished
 
@@ -12,7 +12,6 @@ const CORE_ART = preload("res://scripts/zombie_perk_hints.gd").CORE_ICON
 const BRANCH_ART = preload("res://assets/ui/zombie_style/painted_root.png")
 const BRANCH_ART_B = preload("res://assets/ui/zombie_style/painted_root_b.png")
 const BRANCH_ART_LONG = preload("res://assets/ui/zombie_style/painted_root_long.png")
-const ASPECT := 1672.0 / 941.0
 const ART_SCALE := Vector2(ASPECT, 1.0)
 const CORE := Vector2(0.50, 0.474)
 # Attach inside the opaque bark, rather than stopping outside its ragged rim.
@@ -25,11 +24,6 @@ const RANK_RING_RADIUS_SCALE := 0.84
 const RANK_STEP_DURATION := 0.36
 const CORE_RADIUS := Vector2(0.115, 0.067)
 const GROWTH_DURATION := 0.85
-const VIEW_PADDING := Vector2(112.0, 112.0)
-const ZOOM_DEFAULT := 1.0
-const ZOOM_MIN := 0.55
-const ZOOM_MAX := 2.5
-const ZOOM_STEP := 0.15
 const ROOT_MASK_HEIGHT := 471.0
 const ROOT_MASK_PADDING := 0.24
 enum PerkView { DISTANT, BLOCKED, AVAILABLE, OWNED }
@@ -37,12 +31,8 @@ enum PerkView { DISTANT, BLOCKED, AVAILABLE, OWNED }
 # Node layout and prerequisites come from ability definitions. No node limit.
 var definitions: Dictionary = PROGRESSION.NODES
 var node_ids: Array[String] = []
-var camera_speed := 500.0
-var navigation_enabled := true
-var zoom := ZOOM_DEFAULT
 var reveal_front := 0.0
 var branch_growth := PackedFloat32Array()
-var _view_center := Vector2(0.5, 0.5)
 var _target_reveal := 0.0
 var _target_growth := PackedFloat32Array()
 var _target_ranks := PackedInt32Array()
@@ -51,7 +41,6 @@ var _outline_strength := PackedFloat32Array()
 var _revealed: Dictionary = {}
 var _view_states: Dictionary = {}
 var _elapsed := 0.0
-var _overlay: Control
 var _branch_layer: Control
 var _node_layer: Control
 var _perk_hover_glow: TextureRect
@@ -75,9 +64,7 @@ var _branches: Array[Dictionary] = []
 var _branch_meshes: Array[ArrayMesh] = []
 
 
-func _ready() -> void:
-	mouse_filter = Control.MOUSE_FILTER_PASS
-	clip_contents = true
+func _build_content() -> void:
 	node_ids.assign(definitions.keys())
 	branch_growth.resize(node_ids.size())
 	_target_growth.resize(node_ids.size())
@@ -93,9 +80,8 @@ func _ready() -> void:
 	_material.set_shader_parameter("aspect", ASPECT)
 	background.material = _material
 	add_child(background)
+	move_child(background, _overlay.get_index())
 	background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_overlay = _layer(self)
-	_overlay.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	_branch_layer = _layer(_overlay)
 	_branch_layer.z_index = 0
 	_branch_layer.draw.connect(_draw_connections)
@@ -133,17 +119,6 @@ func _ready() -> void:
 	_core_title.add_theme_constant_override("outline_size", 8)
 	_core_title.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_title_layer.add_child(_core_title)
-	resized.connect(_layout)
-	visibility_changed.connect(_update_processing)
-	_layout()
-	_update_processing()
-
-
-func _layer(parent: Node) -> Control:
-	var layer := Control.new()
-	layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	parent.add_child(layer)
-	return layer
 
 
 func _sprite(parent: Node, texture: Texture2D) -> TextureRect:
@@ -302,9 +277,7 @@ func begin(build: Dictionary, _developer_mode: bool, animate_reveal: bool) -> vo
 	branch_growth = _target_growth.duplicate()
 	for index in node_ids.size():
 		_fog_front[index] = 1.0 if node_state(node_ids[index]) in [PerkView.AVAILABLE, PerkView.OWNED] else 0.0
-	zoom = ZOOM_DEFAULT
-	_view_center = Vector2(0.5, 0.5)
-	_update_view()
+	reset_view()
 	_update_growth_visuals()
 
 
@@ -347,11 +320,7 @@ func upgrades_visible() -> bool:
 	return reveal_front >= 1.0
 
 
-func _layout() -> void:
-	if not is_instance_valid(_overlay) or size.x <= 0.0 or size.y <= 0.0:
-		return
-	var height := minf(maxf(180.0, size.y - 176.0), maxf(320.0, size.x - 544.0) / ASPECT)
-	_overlay.size = Vector2(height * ASPECT, height)
+func _layout_content(height: float) -> void:
 	_branch_layer.size = _overlay.size
 	_node_layer.size = _overlay.size
 	_core_sprite.size = Vector2(0.468, 0.356) * height
@@ -373,20 +342,11 @@ func _layout() -> void:
 			var ring := _rank_rings[id]
 			ring.position = center
 			ring.scale = Vector2.ONE * (diameter * RANK_RING_ART_SCALE * RANK_RING_RADIUS_SCALE)
-	_update_view()
 	_branch_layer.queue_redraw()
 
 
-func _update_view() -> void:
-	if size.x <= 0.0 or size.y <= 0.0 or _overlay.size.x <= 0.0 or _overlay.size.y <= 0.0:
-		return
-	var region := _overlay.size.max(size) + VIEW_PADDING * 2.0
-	var travel := (region - size / zoom).max(Vector2.ZERO) * 0.5 / _overlay.size
-	var middle := Vector2(0.5, 0.5)
-	_view_center = _view_center.clamp(middle - travel, middle + travel)
+func _view_changed() -> void:
 	var scaled_size := _overlay.size * zoom
-	_overlay.scale = Vector2.ONE * zoom
-	_overlay.position = (size * 0.5 - _view_center * scaled_size).round()
 	_title_layer.position = _overlay.position
 	_title_layer.scale = _overlay.scale
 	_material.set_shader_parameter("content_scale", scaled_size / size)
@@ -394,34 +354,15 @@ func _update_view() -> void:
 	_fog_material.set_shader_parameter("content_scale", scaled_size / size)
 	_fog_material.set_shader_parameter("content_origin", _overlay.position / size)
 	_branch_layer.queue_redraw()
-	# The view may move a new perk under a stationary cursor.
-	get_viewport().update_mouse_cursor_state.call_deferred()
-
-
-func _gui_input(event: InputEvent) -> void:
-	if not navigation_enabled or not event is InputEventMouseButton or not event.pressed:
-		return
-	if event.button_index == MOUSE_BUTTON_WHEEL_UP:
-		zoom = minf(ZOOM_MAX, zoom + ZOOM_STEP)
-	elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
-		zoom = maxf(ZOOM_MIN, zoom - ZOOM_STEP)
-	else:
-		return
-	_update_view()
-	accept_event()
 
 
 func _update_processing() -> void:
 	_perk_hover_glow.hide()
-	set_process(is_visible_in_tree())
+	super._update_processing()
 
 
 func _process(delta: float) -> void:
-	if navigation_enabled and _overlay.size.x > 0.0 and _overlay.size.y > 0.0:
-		var direction := Input.get_vector("camera_left", "camera_right", "camera_up", "camera_down")
-		if direction != Vector2.ZERO:
-			_view_center += direction * camera_speed * delta / _overlay.size
-			_update_view()
+	super._process(delta)
 	_elapsed += delta
 	var was_visible := upgrades_visible()
 	var next_front := move_toward(reveal_front, _target_reveal, delta / 1.3)

@@ -3,12 +3,16 @@ extends Control
 signal exit_requested
 
 const PROGRESSION = preload("res://scripts/zombie_progression.gd")
+const CATEGORIES = preload("res://scripts/development_categories.gd")
+const CATALOG = preload("res://scripts/mission_catalog.gd")
 const DARK_THEME = preload("res://scripts/dark_fantasy_theme.gd")
 const TREE = preload("res://scripts/zombie_development_tree.gd")
+const INFECTION_SPACE = preload("res://scripts/zombie_infection_space.gd")
 const HINTS = preload("res://scripts/zombie_perk_hints.gd")
 const PERK_TOOLTIP = preload("res://scripts/perk_tooltip.gd")
 const RESET_HOLD_SECONDS := 2.0
 const OVERLAY_MARGIN := 16
+const SIDEBAR_WIDTH := 240
 const PANEL_IDLE := Color("130f1380")
 const PANEL_HOVER := Color("3a2932eb")
 const EDGE_IDLE := Color("80757792")
@@ -19,6 +23,9 @@ var developer_preview := false
 var draft: PROGRESSION.Draft
 var keys: Dictionary
 var tree: TREE
+var infection_space := INFECTION_SPACE.new()
+var categories := CATEGORIES.new()
+var _tree_needs_refresh := false
 var nodes: Dictionary[String, PerkButton] = {}
 var perk_tooltip := PERK_TOOLTIP.new()
 var core_hint := HINTS.core()
@@ -45,8 +52,11 @@ func _ready() -> void:
 
 	tree = TREE.new()
 	tree.initial_reveal_finished.connect(_refresh_nodes)
-	add_child(tree)
-	tree.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	categories.setup(self, CATALOG.RACES.zombie.development_categories, {
+		PROGRESSION.MAIN_CATEGORY: tree,
+		PROGRESSION.RACIAL_ABILITIES: infection_space,
+	})
+	categories.category_changed.connect(_category_changed)
 	for id in PROGRESSION.NODES:
 		var button := PerkButton.new()
 		button.pressed.connect(_purchase.bind(id))
@@ -62,9 +72,9 @@ func _ready() -> void:
 	sidebars.offset_right = -OVERLAY_MARGIN
 	sidebars.offset_top = 72
 	sidebars.offset_bottom = -88
-	upgrades = _sidebar(sidebars, "Действующие улучшения", 240) as VBoxContainer
+	upgrades = _sidebar(sidebars, "Действующие улучшения", SIDEBAR_WIDTH) as VBoxContainer
 	sidebars.add_spacer(false).mouse_filter = Control.MOUSE_FILTER_IGNORE
-	learned = _sidebar(sidebars, "Активные способности", 240, 2) as GridContainer
+	learned = _sidebar(sidebars, "Активные способности", SIDEBAR_WIDTH, 2) as GridContainer
 
 	var layout := VBoxContainer.new()
 	layout.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -72,6 +82,12 @@ func _ready() -> void:
 	add_child(layout)
 	layout.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, OVERLAY_MARGIN)
 	_build_header(layout)
+	var navigation := MarginContainer.new()
+	navigation.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	navigation.add_theme_constant_override("margin_left", SIDEBAR_WIDTH + 12)
+	navigation.add_theme_constant_override("margin_right", SIDEBAR_WIDTH + 12)
+	layout.add_child(navigation)
+	navigation.add_child(categories)
 	layout.add_spacer(false).mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_build_footer(layout)
 
@@ -85,12 +101,14 @@ func _ready() -> void:
 		draft = profile.begin_edit()
 		exit_requested.emit())
 	leave_dialog.visibility_changed.connect(func():
-		tree.navigation_enabled = not leave_dialog.visible
+		categories.input_enabled = is_visible_in_tree() and not leave_dialog.visible
 		if leave_dialog.visible:
+			_clear_interaction()
 			leave_dialog.get_cancel_button().grab_focus())
 	add_child(leave_dialog)
 	add_child(perk_tooltip)
-	visibility_changed.connect(_cancel_reset_hold)
+	visibility_changed.connect(_visibility_changed)
+	_visibility_changed()
 
 
 func _process(delta: float) -> void:
@@ -126,7 +144,6 @@ func _build_header(layout: VBoxContainer) -> void:
 	status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	reset_button = Button.new()
 	reset_button.text = "Сбросить развитие"
-	reset_button.tooltip_text = "Удерживайте ЛКМ 2 секунды, чтобы сбросить развитие"
 	reset_button.add_theme_font_size_override("font_size", DARK_THEME.COMPACT_SIZE)
 	header.add_child(reset_button)
 	reset_button.custom_minimum_size.y = 44
@@ -251,9 +268,33 @@ func open(saved: PROGRESSION, bindings: Dictionary, developer_mode: bool, camera
 	if animate_reveal:
 		profile.mark_reveal_seen()
 		draft = profile.begin_edit()
-	tree.camera_speed = camera_speed
+	for space in categories.spaces.values():
+		space.camera_speed = camera_speed
+		if space != tree:
+			space.reset_view()
+	_tree_needs_refresh = false
+	categories.select(PROGRESSION.MAIN_CATEGORY)
 	tree.begin(draft.build, developer_preview, animate_reveal)
 	_refresh()
+
+
+func _category_changed(id: String) -> void:
+	_clear_interaction()
+	if draft != null:
+		_refresh_reset()
+		if id == PROGRESSION.MAIN_CATEGORY and _tree_needs_refresh:
+			_refresh_tree()
+
+
+func _visibility_changed() -> void:
+	set_process(is_visible_in_tree())
+	categories.input_enabled = is_visible_in_tree() and not leave_dialog.visible
+	_clear_interaction()
+
+
+func _clear_interaction() -> void:
+	_cancel_reset_hold()
+	perk_tooltip.present(null, {})
 
 
 func request_exit() -> void:
@@ -275,11 +316,15 @@ func _button(parent: Node, title: String, callback: Callable) -> Button:
 
 
 func _purchase(id: String) -> void:
+	if categories.active_space() != tree or not categories.input_enabled:
+		return
 	draft.purchase(id)
 	_refresh()
 
 
 func _refund_input(event: InputEvent, id: String) -> void:
+	if categories.active_space() != tree or not categories.input_enabled:
+		return
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT and event.pressed:
 		draft.refund(id)
 		_refresh()
@@ -287,7 +332,9 @@ func _refund_input(event: InputEvent, id: String) -> void:
 
 
 func _reset() -> void:
-	draft.reset()
+	if not categories.input_enabled or not draft.can_reset_category(categories.active_id):
+		return
+	draft.reset_category(categories.active_id)
 	_refresh()
 
 
@@ -339,13 +386,29 @@ func _refresh() -> void:
 	elif not draft.build.initial_unlocked:
 		status.text = "Первое начисление Вируса откроет улучшения"
 	apply_button.disabled = not draft.changed()
-	reset_button.disabled = draft.build.paid.is_empty()
-	if reset_button.disabled:
-		_cancel_reset_hold()
-	tree.sync_ranks(draft.build)
-	_refresh_nodes()
+	_refresh_reset()
+	if categories.active_space() == tree:
+		_refresh_tree()
+	else:
+		_tree_needs_refresh = true
 	_refresh_upgrades()
 	_refresh_abilities()
+
+
+func _refresh_reset() -> void:
+	reset_button.disabled = not draft.can_reset_category(categories.active_id)
+	if not reset_button.disabled or categories.active_id == PROGRESSION.MAIN_CATEGORY:
+		reset_button.tooltip_text = "Удерживайте ЛКМ 2 секунды, чтобы сбросить развитие"
+	else:
+		reset_button.tooltip_text = "В этой категории пока нечего сбрасывать"
+	if reset_button.disabled:
+		_cancel_reset_hold()
+
+
+func _refresh_tree() -> void:
+	_tree_needs_refresh = false
+	tree.sync_ranks(draft.build)
+	_refresh_nodes()
 
 
 func _refresh_nodes() -> void:
@@ -360,8 +423,9 @@ func _refresh_nodes() -> void:
 func _update_perk_tooltip() -> void:
 	var hovered := get_viewport().gui_get_hovered_control()
 	var hint := {}
-	if tree.navigation_enabled and not get_viewport().gui_is_dragging():
-		if hovered == tree._core_hover:
+	if (categories.input_enabled and is_instance_valid(hovered) and hovered.is_visible_in_tree()
+			and not get_viewport().gui_is_dragging()):
+		if hovered == tree._core_hover or hovered == infection_space.core:
 			hint = core_hint
 		elif hovered is PerkButton or hovered is AbilityButton:
 			hint = hovered.hint

@@ -3,6 +3,8 @@ extends RefCounted
 const BALANCE = preload("res://scripts/mission_one_unit_balance.gd")
 const SAVE_PATH := "user://zombie_progression.cfg"
 const SLOT_COUNT := 10
+const MAIN_CATEGORY := "main"
+const RACIAL_ABILITIES := "racial_abilities"
 const FLESH := "tough_flesh"
 const BRUTE := "brute"
 const HUNGER := "call_of_hunger"
@@ -173,6 +175,10 @@ func _init(save_path := SAVE_PATH) -> void:
 	if version in [1, 2, 3] and _valid(loaded):
 		if not loaded.has("archive_humans"):
 			loaded.archive_humans = PackedStringArray()
+		if not loaded.has("categories"):
+			loaded.categories = {}
+		if not loaded.categories.has(RACIAL_ABILITIES):
+			loaded.categories[RACIAL_ABILITIES] = {}
 		state = loaded
 		_dirty = version != 3
 		# В старых профилях v3 родитель уже мог быть изучен до появления этих ветвей.
@@ -193,6 +199,7 @@ static func empty_slots() -> PackedStringArray:
 
 static func _fresh_state() -> Dictionary:
 	return {"virus": 0, "paid": {}, "slots": empty_slots(),
+		"categories": {RACIAL_ABILITIES: {}},
 		"initial_unlocked": false, "reveal_seen": false, "revealed": PackedStringArray(),
 		"archive_humans": PackedStringArray()}
 
@@ -353,6 +360,12 @@ func _valid(profile: Variant) -> bool:
 		return false
 	if not profile.get("archive_humans", PackedStringArray()) is PackedStringArray:
 		return false
+	var categories: Variant = profile.get("categories", {})
+	if not categories is Dictionary:
+		return false
+	for id in categories:
+		if not id is String or id.is_empty() or not categories[id] is Dictionary:
+			return false
 	var seen := {}
 	for id in profile.revealed:
 		if not NODES.has(id) or NODES[id].has("unlock") or seen.has(id) or not profile.initial_unlocked:
@@ -444,6 +457,16 @@ class Draft:
 	func reset() -> void:
 		for id in NODES:
 			_refund_levels(id, true)
+
+
+	func can_reset_category(id: String) -> bool:
+		return id == MAIN_CATEGORY and not build.paid.is_empty()
+
+
+	func reset_category(id: String) -> void:
+		if can_reset_category(id):
+			reset()
+
 
 	func _refund_levels(id: String, all_levels: bool) -> void:
 		if level(build, id) == 0:

@@ -61,6 +61,10 @@ const RACES := {
 		"strengths": "Заражённый житель превращается в управляемого зомби.",
 		"weaknesses": "Зомби получают ответный урон в ближнем бою и могут погибнуть.",
 		"preview": preload("res://scripts/zombie_race_stage.gd"),
+		"development_categories": [
+			{"id": ZOMBIE_PROGRESSION.MAIN_CATEGORY, "title": "Основное древо"},
+			{"id": ZOMBIE_PROGRESSION.RACIAL_ABILITIES, "title": "Расовые способности"},
+		],
 		"active_perks": [ZOMBIE_PROGRESSION.HUNGER,
 			ZOMBIE_PROGRESSION.FORTITUDE, ZOMBIE_PROGRESSION.SPASM, ZOMBIE_PROGRESSION.DECAY,
 			ZOMBIE_PROGRESSION.FURY],
