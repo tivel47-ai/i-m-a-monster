@@ -12,6 +12,7 @@ const LEGACY_FORMS := {
 }
 
 var build: Dictionary
+var infection_effects: Dictionary
 var hunger: Dictionary = {}
 var hunger_slot: int
 var hunger_radius := 0.0
@@ -32,6 +33,7 @@ var _developer_abilities: Array[String] = []
 func _init(saved_build: Dictionary, character_width: float, use_mission_unit_balance := false) -> void:
 	_character_width = character_width
 	_use_mission_unit_balance = use_mission_unit_balance
+	infection_effects = PROGRESSION.Infection.effects_for(saved_build)
 	build = {"paid": saved_build.paid.duplicate(true), "slots": saved_build.slots.duplicate()}
 	for id in build.slots:
 		if id.is_empty() or PROGRESSION.level(build, id) == 0:

@@ -7,11 +7,13 @@ const MAIN_CATEGORY := "main"
 const RACIAL_ABILITIES := "racial_abilities"
 const PRIMARY_FOCUS := "primary_focus"
 const ACCELERATED_INCUBATION := "accelerated_incubation"
+const BASE_INFECTION_CHARGES := 3
+const BASE_INCUBATION_SECONDS := 10
 const INFECTION_MUTATIONS := [
 	{"id": PRIMARY_FOCUS, "title": "Первичный очаг", "effect": "initial_charges",
-		"thresholds": [35, 105, 215, 365, 550], "values": [3, 4, 5, 6, 7, 8]},
+		"thresholds": [35, 105, 215, 365, 550], "values": [BASE_INFECTION_CHARGES, 4, 5, 6, 7, 8]},
 	{"id": ACCELERATED_INCUBATION, "title": "Ускоренная инкубация", "effect": "incubation_seconds",
-		"thresholds": [15, 65, 155, 285, 450], "values": [10, 9, 8, 7, 6, 5]},
+		"thresholds": [15, 65, 155, 285, 450], "values": [BASE_INCUBATION_SECONDS, 9, 8, 7, 6, 5]},
 ]
 const FLESH := "tough_flesh"
 const BRUTE := "brute"

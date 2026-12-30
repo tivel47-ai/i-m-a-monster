@@ -233,22 +233,22 @@ func check_exhaustion() -> void:
 	editor._refresh()
 
 
-func check_mission() -> void:
+func check_mission(initial_charges: int, incubation: float) -> void:
 	editor.request_exit()
 	app.selected_mission = "mission_1"
 	app._start_mission()
 	await settle()
 	var mission = app.mission
 	var ability = mission.zombie_infection
-	check(ability.charges == 3 and ability.recovery_progress == 0 and mission.mission_build.hunger_slot == 2,
-		"Mission starts with three charges and the saved loadout")
+	check(ability.charges == initial_charges and ability.recovery_progress == 0 and mission.mission_build.hunger_slot == 2,
+		"Mission starts with the expected charges and saved loadout")
 	var target = mission.villagers.filter(func(unit): return ability.can_infect(unit)).front()
-	check(ability.infect(target) and target.player_infection_timer.wait_time == 10.0
-		and target.infection_source == target.InfectionSource.PLAYER_ABILITY and ability.charges == 2,
-		"Direct Infection still uses its own ten-second timer")
+	check(ability.infect(target) and target.player_infection_timer.wait_time == incubation
+		and target.infection_source == target.InfectionSource.PLAYER_ABILITY and ability.charges == initial_charges - 1,
+		"Direct Infection uses the configured timer and spends one charge")
 	for step in 5:
 		ability.record_non_converting_kill()
-	check(ability.charges == 3 and ability.recovery_progress == 0, "Five qualifying kills restore one charge")
+	check(ability.charges == initial_charges and ability.recovery_progress == 0, "Five qualifying kills restore one charge")
 	app.queue_free()
 	await process_frame
 
@@ -285,6 +285,8 @@ func run() -> void:
 	check(invested() == 15 and space.mutations[INCUBATION].visible and not space.mutations[FOCUS].visible
 		and space.mutations[INCUBATION].mouse_filter == Control.MOUSE_FILTER_IGNORE,
 		"Only Accelerated Incubation appears at 15")
+	check(editor.core_hint.stats[0].value == "9 с" and editor.core_hint.stats[1].value == "3",
+		"Development card reads the pending incubation level")
 	press(true)
 	editor._process(0.0)
 	check(not editor.perk_tooltip.visible, "The core card stays out of the way during investment")
@@ -295,6 +297,8 @@ func run() -> void:
 	check(invested() == 34 and not space.mutations[FOCUS].visible, "Primary Focus stays hidden at 34")
 	mouse(space.core)
 	check(invested() == 35 and space.mutations[FOCUS].visible, "Primary Focus appears at 35")
+	check(editor.core_hint.stats[0].value == "9 с" and editor.core_hint.stats[1].value == "4",
+		"Development card reads the pending charge level")
 	editor._invest_infection(119)
 	check(invested() == 154 and space.mutations[INCUBATION] == node and space.mutations[FOCUS].visible
 		and editor.balance.text == "Вирус: 546" and FileAccess.get_file_as_bytes(path) == original,
@@ -352,6 +356,8 @@ func run() -> void:
 	editor._reset()
 	editor._reset()
 	check(editor.draft.build.virus == 700 and invested() == 0, "Maximum refund happens once")
+	check(editor.core_hint.stats[0].value == "10 с" and editor.core_hint.stats[1].value == "3",
+		"Reset restores the baseline development card")
 	editor.request_exit()
 	editor.leave_dialog.get_ok_button().pressed.emit()
 	await settle()
@@ -362,7 +368,7 @@ func run() -> void:
 	check(events.size() == 1 and events[0].kind == "restore" and invested() == 550
 		and not space._available and space.mutations[FOCUS].visible and space.mutations[INCUBATION].visible,
 		"Reload at the cap restores both mutations and blocks investment")
-	await check_mission()
+	await check_mission(8, 5.0)
 	profile = P.new(path)
 	check(profile.state.categories.racial_abilities.infection_invested == 550 and profile.state.virus == 150,
 		"Discarding the reset preserves saved maximum")
@@ -376,7 +382,7 @@ func run() -> void:
 	draft.assign(P.HUNGER, 2)
 	check(profile.apply(draft) == OK, "Save the zero-investment mission fixture")
 	await open_editor()
-	await check_mission()
+	await check_mission(3, 10.0)
 	DirAccess.remove_absolute(path)
 	print("Infection progression: %d checks, %d failures" % [checks, failures])
 	quit(0 if failures == 0 else 1)

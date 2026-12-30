@@ -371,6 +371,8 @@ func _invest_infection(amount: int) -> void:
 func _refresh_infection(kind: String, change: Dictionary = {}) -> void:
 	var invested: int = draft.build.categories.racial_abilities.infection_invested
 	var maximum: int = change.maximum if change.has("maximum") else PROGRESSION.Infection.maximum()
+	if kind != "investment" or not change.crossings.is_empty():
+		_refresh_core_hint()
 	infection_space.refresh(invested, maximum, draft.build.virus)
 	_refresh_balance()
 	_tree_needs_refresh = true
@@ -420,6 +422,7 @@ func _apply() -> void:
 
 
 func _refresh() -> void:
+	_refresh_core_hint()
 	_refresh_balance()
 	if categories.active_space() == tree:
 		_refresh_tree()
@@ -429,6 +432,11 @@ func _refresh() -> void:
 			PROGRESSION.Infection.maximum(), draft.build.virus)
 	_refresh_upgrades()
 	_refresh_abilities()
+
+
+func _refresh_core_hint() -> void:
+	var effects := PROGRESSION.Infection.effects_for(draft.build)
+	core_hint = HINTS.core("", effects.initial_charges, effects.incubation_seconds)
 
 
 func _refresh_balance() -> void:

@@ -167,7 +167,7 @@ func _ready() -> void:
 	if race_id == "zombie":
 		horde_commands = ZOMBIE_HORDE_COMMANDS.new(self)
 		if zombie_infection_enabled:
-			zombie_infection = ZOMBIE_INFECTION.new()
+			zombie_infection = ZOMBIE_INFECTION.new(mission_build.infection_effects if mission_build != null else {})
 	add_child(command_overlay)
 	command_overlay.z_index = 100
 	command_overlay.draw.connect(_draw_command_overlay)

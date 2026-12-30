@@ -377,7 +377,8 @@ func refresh_metaprogression() -> void:
 	var infection_key := _binding_label("race_ability", "F")
 	if perk_tooltip and infection_button:
 		if _ability_hints.get(infection_button, {}).get("key") != infection_key:
-			_ability_hints[infection_button] = HINTS.core(infection_key)
+			var ability = mission.zombie_infection
+			_ability_hints[infection_button] = HINTS.core(infection_key, ability.initial_charges, ability.incubation_seconds)
 		infection_button.tooltip_text = ""
 	if _infection_key != null:
 		_infection_key.text = infection_key

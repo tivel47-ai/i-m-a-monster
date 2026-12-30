@@ -35,15 +35,16 @@ const TEXT := {
 }
 
 
-static func core(mission_key := "") -> Dictionary:
+static func core(mission_key := "", initial_charges := INFECTION.INITIAL_CHARGES,
+		incubation_seconds := INFECTION.DURATION) -> Dictionary:
 	var action := "назначенную клавишу" if mission_key.is_empty() else "клавишу " + mission_key
 	return {
 		"title": "Инфицирование", "icon": CORE_ICON, "category": "Основная расовая способность", "key": mission_key,
 		"description": "Скверна таится в жителе до обращения. При смертельной ране превращение начинается сразу.",
 		"usage": "Нажмите кнопку способности или %s. Укажите ЛКМ крестьянина, ремесленника или здание. Внутри заразится один случайный житель из подходящих." % action,
 		"stats": [
-			_row("До обращения", _seconds(INFECTION.DURATION)),
-			_row("Зарядов на старте", str(INFECTION.INITIAL_CHARGES)),
+			_row("До обращения", _seconds(incubation_seconds)),
+			_row("Зарядов на старте", str(initial_charges)),
 			_row("Расход за заражение", "1 заряд"),
 			_row("Убийств за новый заряд", str(INFECTION.KILLS_PER_CHARGE)),
 		],
