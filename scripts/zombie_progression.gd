@@ -5,6 +5,14 @@ const SAVE_PATH := "user://zombie_progression.cfg"
 const SLOT_COUNT := 10
 const MAIN_CATEGORY := "main"
 const RACIAL_ABILITIES := "racial_abilities"
+const PRIMARY_FOCUS := "primary_focus"
+const ACCELERATED_INCUBATION := "accelerated_incubation"
+const INFECTION_MUTATIONS := [
+	{"id": PRIMARY_FOCUS, "title": "Первичный очаг", "effect": "initial_charges",
+		"thresholds": [35, 105, 215, 365, 550], "values": [3, 4, 5, 6, 7, 8]},
+	{"id": ACCELERATED_INCUBATION, "title": "Ускоренная инкубация", "effect": "incubation_seconds",
+		"thresholds": [15, 65, 155, 285, 450], "values": [10, 9, 8, 7, 6, 5]},
+]
 const FLESH := "tough_flesh"
 const BRUTE := "brute"
 const HUNGER := "call_of_hunger"
@@ -179,6 +187,8 @@ func _init(save_path := SAVE_PATH) -> void:
 			loaded.categories = {}
 		if not loaded.categories.has(RACIAL_ABILITIES):
 			loaded.categories[RACIAL_ABILITIES] = {}
+		if not loaded.categories.racial_abilities.has("infection_invested"):
+			loaded.categories.racial_abilities.infection_invested = 0
 		state = loaded
 		_dirty = version != 3
 		# В старых профилях v3 родитель уже мог быть изучен до появления этих ветвей.
@@ -199,10 +209,67 @@ static func empty_slots() -> PackedStringArray:
 
 static func _fresh_state() -> Dictionary:
 	return {"virus": 0, "paid": {}, "slots": empty_slots(),
-		"categories": {RACIAL_ABILITIES: {}},
+		"categories": {RACIAL_ABILITIES: {"infection_invested": 0}},
 		"initial_unlocked": false, "reveal_seen": false, "revealed": PackedStringArray(),
 		"archive_humans": PackedStringArray()}
 
+
+class Infection:
+	static func mutation_config_error(definitions: Array) -> String:
+		if definitions.is_empty():
+			return "Нет мутаций «Инфицирования»"
+		var ids := {}
+		for definition in definitions:
+			if not definition is Dictionary or not definition.get("id") is String or definition.id.is_empty():
+				return "Не задан идентификатор мутации"
+			var id: String = definition.id
+			if ids.has(id):
+				return "Повтор идентификатора мутации " + id
+			ids[id] = true
+			if not definition.get("title") is String or definition.title.is_empty() \
+					or not definition.get("effect") is String or definition.effect.is_empty():
+				return "Не задано название или эффект мутации " + id
+			if not definition.get("thresholds") is Array or definition.thresholds.is_empty():
+				return "Не заданы пороги мутации " + id
+			if not definition.get("values") is Array or definition.values.size() != definition.thresholds.size() + 1:
+				return "Число значений эффекта не соответствует уровням " + id
+			var previous := 0
+			for threshold in definition.thresholds:
+				if not threshold is int or threshold <= previous:
+					return "Пороги должны быть строго возрастающими положительными целыми числами для " + id
+				previous = threshold
+			for value in definition.values:
+				if not value is int or value <= 0:
+					return "Недопустимое значение эффекта мутации " + id
+		return ""
+
+
+	static func maximum(definitions: Array = INFECTION_MUTATIONS) -> int:
+		var error := mutation_config_error(definitions)
+		if not error.is_empty():
+			push_error(error)
+			return 0
+		var limit := 0
+		for mutation in definitions:
+			limit = maxi(limit, mutation.thresholds.back())
+		return limit
+
+
+	static func mutation_level(mutation: Dictionary, invested: int) -> int:
+		var rank := 0
+		for threshold in mutation.thresholds:
+			if invested < threshold:
+				break
+			rank += 1
+		return rank
+
+
+	static func effects_for(build: Dictionary) -> Dictionary:
+		var invested: int = build.get("categories", {}).get(RACIAL_ABILITIES, {}).get("infection_invested", 0)
+		var effects := {}
+		for mutation in INFECTION_MUTATIONS:
+			effects[mutation.effect] = mutation.values[mutation_level(mutation, invested)]
+		return effects
 
 static func level(build: Dictionary, id: String) -> int:
 	return Draft.level(build, id)
@@ -291,6 +358,10 @@ func begin_edit() -> Draft:
 	return Draft.new(state, _revision)
 
 
+func can_edit(draft: Draft) -> bool:
+	return not _read_only and draft != null and draft.revision == _revision
+
+
 func apply(draft: Draft) -> Error:
 	if draft.revision != _revision:
 		return ERR_BUSY
@@ -366,6 +437,9 @@ func _valid(profile: Variant) -> bool:
 	for id in categories:
 		if not id is String or id.is_empty() or not categories[id] is Dictionary:
 			return false
+	var invested: Variant = categories.get(RACIAL_ABILITIES, {}).get("infection_invested", 0)
+	if not invested is int or invested < 0 or invested > 9223372036854775807 - profile.virus:
+		return false
 	var seen := {}
 	for id in profile.revealed:
 		if not NODES.has(id) or NODES[id].has("unlock") or seen.has(id) or not profile.initial_unlocked:
@@ -459,12 +533,48 @@ class Draft:
 			_refund_levels(id, true)
 
 
+	func invest_infection(requested: Variant, definitions: Array = INFECTION_MUTATIONS) -> Dictionary:
+		if not requested is int or requested <= 0 or not build.virus is int or build.virus <= 0:
+			return {}
+		var maximum := Infection.maximum(definitions)
+		var category: Dictionary = build.categories.racial_abilities
+		if not category.infection_invested is int or category.infection_invested < 0:
+			return {}
+		var before: int = category.infection_invested
+		if before > 9223372036854775807 - build.virus:
+			return {}
+		var accepted := mini(requested, mini(build.virus, maximum - before))
+		if accepted <= 0:
+			return {}
+		var after := before + accepted
+		var crossings: Array[Dictionary] = []
+		for mutation in definitions:
+			for index in mutation.thresholds.size():
+				var threshold: int = mutation.thresholds[index]
+				if before < threshold and threshold <= after:
+					crossings.append({"id": mutation.id, "level": index + 1, "threshold": threshold})
+		crossings.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+			return a.id < b.id if a.threshold == b.threshold else a.threshold < b.threshold)
+		build.virus -= accepted
+		category.infection_invested = after
+		return {"accepted": accepted, "invested": after, "maximum": maximum,
+			"reached_maximum": after == maximum, "crossings": crossings}
+
+
 	func can_reset_category(id: String) -> bool:
+		if id == RACIAL_ABILITIES:
+			var invested: int = build.categories.racial_abilities.infection_invested
+			return invested > 0 and invested <= 9223372036854775807 - build.virus
 		return id == MAIN_CATEGORY and not build.paid.is_empty()
 
 
 	func reset_category(id: String) -> void:
-		if can_reset_category(id):
+		if not can_reset_category(id):
+			return
+		if id == RACIAL_ABILITIES:
+			build.virus += build.categories.racial_abilities.infection_invested
+			build.categories.racial_abilities.infection_invested = 0
+		else:
 			reset()
 
 

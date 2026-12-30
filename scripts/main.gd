@@ -27,7 +27,11 @@ enum Screen { MAIN, SETTINGS, MISSIONS, RACES, GAMEPLAY, PAUSE, CONFIRM_LEAVE, R
 enum MissionView { WORLD, APPROACH, REVEAL, DETAILS, RETURN }
 var screen: Screen = Screen.MAIN
 var selected_mission := ""
-var selected_race := ""
+var selected_race := "":
+	set(value):
+		if selected_race != value and screen == Screen.DEVELOPMENT:
+			development.cancel_interaction()
+		selected_race = value
 var mission: Node2D
 var settings = SETTINGS.new()
 @onready var _audio := AUDIO.service() as AUDIO
@@ -1088,6 +1092,7 @@ func _update_preview() -> void:
 
 func _build_development_page() -> void:
 	development = DEVELOPMENT.new()
+	development.race_active = func(): return screen == Screen.DEVELOPMENT and selected_race == "zombie"
 	development.exit_requested.connect(func(): _show(Screen.RACES))
 	ui.add_child(development)
 	development.back_button.pressed.connect(_menu_audio.play_click)
@@ -1099,7 +1104,7 @@ func _build_development_page() -> void:
 
 
 func _open_development() -> void:
-	if screen != Screen.RACES or development_button.disabled:
+	if screen != Screen.RACES or selected_race != "zombie" or development_button.disabled:
 		return
 	_show(Screen.DEVELOPMENT)
 	development.open(progression, settings.keys, developer_mode, settings.camera_speed)

@@ -97,7 +97,7 @@ func check_profiles() -> void:
 		config.set_value("zombies", "profile", data)
 		check(config.save(path) == OK, "Write disposable v%d profile" % version)
 		var profile := P.new(path)
-		check(profile.save_error == OK and profile.state.categories == {P.RACIAL_ABILITIES: {}}
+		check(profile.save_error == OK and profile.state.categories == {P.RACIAL_ABILITIES: {"infection_invested": 0}}
 			and profile.state.virus == 50 and profile.state.paid == legacy.paid and profile.state.slots == slots
 			and profile.state.archive_humans == legacy.archive_humans and profile.state.other_data == "keep",
 			"v%d retains purchases, slots, currency, archive and other fields" % version)
@@ -108,7 +108,7 @@ func check_profiles() -> void:
 			and not profile.state.categories.has("test_only"), "Main reset leaves other category data and saved state intact")
 		check(profile.apply(draft) == OK and P.new(path).state == draft.build,
 			"Category data survives the existing save path")
-		check(profile.reset_progress() == OK and P.new(path).state.categories == {P.RACIAL_ABILITIES: {}}
+		check(profile.reset_progress() == OK and P.new(path).state.categories == {P.RACIAL_ABILITIES: {"infection_invested": 0}}
 			and profile.state.virus == 0 and not profile.state.initial_unlocked, "Global reset clears all category data")
 	# Restore a v3 profile without category data for the real screen.
 	check(config.save(path) == OK, "Restore legacy fixture")
@@ -174,13 +174,13 @@ func run() -> void:
 	editor._purchase(P.FLESH)
 	button.button_index = MOUSE_BUTTON_RIGHT
 	editor._refund_input(button, P.FLESH)
-	mouse(space.core)
+	mouse(space.core, MOUSE_BUTTON_RIGHT)
 	await settle()
 	await capture("hint")
 	check(editor.perk_tooltip.visible and editor.perk_tooltip._hint == editor.core_hint
 		and not editor.core_hint.has("progress") and draft.build.virus == 34
 		and editor.balance.text == "Вирус: 34" and P.level(draft.build, P.FLESH) == 2,
-		"Static core uses the existing card and cannot spend or refund Virus")
+		"Core uses the existing card and right click cannot spend or refund Virus")
 	mouse(space.core, MOUSE_BUTTON_WHEEL_UP)
 	Input.action_press("camera_right")
 	space._process(0.1)

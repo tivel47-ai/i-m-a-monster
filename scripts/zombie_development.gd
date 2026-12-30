@@ -19,6 +19,7 @@ const EDGE_IDLE := Color("80757792")
 const EDGE_HOVER := Color("af8289")
 
 var profile: PROGRESSION
+var race_active: Callable
 var developer_preview := false
 var draft: PROGRESSION.Draft
 var keys: Dictionary
@@ -57,6 +58,7 @@ func _ready() -> void:
 		PROGRESSION.RACIAL_ABILITIES: infection_space,
 	})
 	categories.category_changed.connect(_category_changed)
+	infection_space.investment_requested.connect(_invest_infection)
 	for id in PROGRESSION.NODES:
 		var button := PerkButton.new()
 		button.pressed.connect(_purchase.bind(id))
@@ -123,8 +125,8 @@ func _process(delta: float) -> void:
 
 
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
-		_cancel_reset_hold()
+	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_WM_WINDOW_FOCUS_OUT]:
+		cancel_interaction()
 
 
 func _build_header(layout: VBoxContainer) -> void:
@@ -259,7 +261,7 @@ func _style_ability_button(button: Button, icon_size: int) -> void:
 
 
 func open(saved: PROGRESSION, bindings: Dictionary, developer_mode: bool, camera_speed: float) -> void:
-	_cancel_reset_hold()
+	cancel_interaction()
 	profile = saved
 	keys = bindings
 	developer_preview = developer_mode
@@ -282,6 +284,8 @@ func _category_changed(id: String) -> void:
 	_clear_interaction()
 	if draft != null:
 		_refresh_reset()
+		if id == PROGRESSION.RACIAL_ABILITIES:
+			_refresh_infection("restore")
 		if id == PROGRESSION.MAIN_CATEGORY and _tree_needs_refresh:
 			_refresh_tree()
 
@@ -293,12 +297,17 @@ func _visibility_changed() -> void:
 
 
 func _clear_interaction() -> void:
-	_cancel_reset_hold()
+	cancel_interaction()
 	perk_tooltip.present(null, {})
 
 
-func request_exit() -> void:
+func cancel_interaction() -> void:
 	_cancel_reset_hold()
+	infection_space.cancel_hold()
+
+
+func request_exit() -> void:
+	cancel_interaction()
 	if leave_dialog.visible:
 		leave_dialog.hide()
 	elif draft.changed():
@@ -332,15 +341,49 @@ func _refund_input(event: InputEvent, id: String) -> void:
 
 
 func _reset() -> void:
-	if not categories.input_enabled or not draft.can_reset_category(categories.active_id):
+	cancel_interaction()
+	if not _can_edit() or not draft.can_reset_category(categories.active_id):
 		return
 	draft.reset_category(categories.active_id)
+	if categories.active_id == PROGRESSION.RACIAL_ABILITIES:
+		_refresh_infection("reset")
+		return
 	_refresh()
+
+
+func _can_edit() -> bool:
+	return (categories.input_enabled and is_visible_in_tree() and profile != null and profile.can_edit(draft)
+		and (not race_active.is_valid() or race_active.call()))
+
+
+func _invest_infection(amount: int) -> void:
+	if (not _can_edit() or categories.active_space() != infection_space or reset_elapsed >= 0.0
+			or not draft.build.initial_unlocked or get_viewport().gui_is_dragging()):
+		infection_space.cancel_hold()
+		return
+	var change := draft.invest_infection(amount)
+	if change.is_empty():
+		infection_space.cancel_hold()
+		return
+	_refresh_infection("investment", change)
+
+
+func _refresh_infection(kind: String, change: Dictionary = {}) -> void:
+	var invested: int = draft.build.categories.racial_abilities.infection_invested
+	var maximum: int = change.maximum if change.has("maximum") else PROGRESSION.Infection.maximum()
+	infection_space.refresh(invested, maximum, draft.build.virus)
+	_refresh_balance()
+	_tree_needs_refresh = true
+	change["kind"] = kind
+	change["invested"] = invested
+	change["maximum"] = maximum
+	infection_space.progression_changed.emit(change)
 
 
 func _reset_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 		if event.pressed and is_visible_in_tree() and not reset_button.disabled and not leave_dialog.visible:
+			infection_space.cancel_hold()
 			reset_elapsed = 0.0
 		else:
 			_cancel_reset_hold()
@@ -356,7 +399,8 @@ func _adjust_virus(delta: int) -> void:
 	if not developer_preview:
 		return
 	var virus: int = draft.build.virus
-	draft.build.virus = maxi(0, virus + mini(delta, 9223372036854775807 - virus))
+	var room: int = 9223372036854775807 - virus - draft.build.categories.racial_abilities.infection_invested
+	draft.build.virus = maxi(0, virus + mini(delta, room))
 	if delta > 0:
 		if not draft.build.initial_unlocked:
 			# The initial wave is now started by sync_ranks(), exactly as after
@@ -367,6 +411,7 @@ func _adjust_virus(delta: int) -> void:
 
 
 func _apply() -> void:
+	cancel_interaction()
 	if profile.apply(draft) != OK:
 		status.text = "Не удалось сохранить развитие"
 		return
@@ -375,6 +420,18 @@ func _apply() -> void:
 
 
 func _refresh() -> void:
+	_refresh_balance()
+	if categories.active_space() == tree:
+		_refresh_tree()
+	else:
+		_tree_needs_refresh = true
+		infection_space.refresh(draft.build.categories.racial_abilities.infection_invested,
+			PROGRESSION.Infection.maximum(), draft.build.virus)
+	_refresh_upgrades()
+	_refresh_abilities()
+
+
+func _refresh_balance() -> void:
 	balance.text = "Вирус: %d" % draft.build.virus
 	developer_controls.visible = developer_preview
 	subtract_virus_button.disabled = draft.build.virus == 0
@@ -387,12 +444,6 @@ func _refresh() -> void:
 		status.text = "Первое начисление Вируса откроет улучшения"
 	apply_button.disabled = not draft.changed()
 	_refresh_reset()
-	if categories.active_space() == tree:
-		_refresh_tree()
-	else:
-		_tree_needs_refresh = true
-	_refresh_upgrades()
-	_refresh_abilities()
 
 
 func _refresh_reset() -> void:
@@ -425,7 +476,7 @@ func _update_perk_tooltip() -> void:
 	var hint := {}
 	if (categories.input_enabled and is_instance_valid(hovered) and hovered.is_visible_in_tree()
 			and not get_viewport().gui_is_dragging()):
-		if hovered == tree._core_hover or hovered == infection_space.core:
+		if hovered == tree._core_hover or (hovered == infection_space.core and not infection_space.is_holding()):
 			hint = core_hint
 		elif hovered is PerkButton or hovered is AbilityButton:
 			hint = hovered.hint
