@@ -4,6 +4,15 @@ const MISSION := "res://scenes/village_simulation_map.tscn"
 const ZOMBIE := preload("res://scenes/zombie.tscn")
 const BUILDINGS := [
 	{
+		"id": "smithy", "path": NodePath("NavigationRegion2D/Buildings/Workshops/Blacksmith"),
+		"texture": "blacksmith/interior.png", "resident": "Artisan20", "obstacles": 6,
+		"half_width": 10.1, "door_half_width": 9.42, "sill_height": 50.0, "sill_x": -49.0,
+		"facade_jambs": [Vector2(359, 975), Vector2(472, 963)],
+		"cutaway_jambs": [Vector2(309.5, 946.6), Vector2(431.5, 934.4)],
+		"scale_ratio": 0.1536 / 0.16666667,
+		"stations": [Vector2(-49, 0), Vector2(19, 8), Vector2(23, 12)],
+	},
+	{
 		"id": "river", "path": NodePath("NavigationRegion2D/River/RiverStore"),
 		"texture": "river-store-interior.png", "resident": "Artisan23",
 		"half_width": 18.0, "door_half_width": 5.95, "sill_height": 25.0,
@@ -125,7 +134,7 @@ func _validate_building(mission: Node2D, camera: Camera2D, spec: Dictionary, res
 		and is_equal_approx(layout.half_width, spec.half_width)
 		and is_equal_approx(layout.painted_half_width, spec.door_half_width),
 		label + ": facade jambs and original physical threshold register")
-	var scale_ratio := 0.1 / 0.165 if tavern else 0.5
+	var scale_ratio: float = spec.get("scale_ratio", 0.1 / 0.165 if tavern else 0.5)
 	if label == "guard":
 		scale_ratio = 0.115 / 0.26
 	_check(is_zero_approx(cutaway.global_rotation) and cutaway.global_scale.is_equal_approx(facade.global_scale * scale_ratio)
@@ -152,6 +161,18 @@ func _validate_building(mission: Node2D, camera: Camera2D, spec: Dictionary, res
 		return building._can_stand(resident, goal, 1) and not building._path(layout.interior(), goal, layout.map, 1.0).is_empty()),
 		label + ": both repair positions are clear and reachable")
 
+	if label == "smithy":
+		_check(layout.outline.size() == 6 and layout.outline.has(Vector2(-4, -47))
+			and layout.outline.has(Vector2(-4, -23)) and not building.contains(layout.to_global(Vector2(25, -35))),
+			"smithy: the back recess stays outside the room")
+		_check([&"Anvil", &"QuenchTub"].all(func(title: StringName):
+			var prop := store.get_parent().get_node(NodePath(title)) as StaticBody2D
+			return (prop.is_visible_in_tree() and not building.contains(prop.global_position)
+				and not building._can_stand(resident, prop.global_position, 1))),
+			"smithy: the anvil and quench tub stay outside with their own collisions")
+		_check(layout.roof.has(facade) and facade.has_node("ForgeEmbers") and facade.has_node("ChimneySmoke")
+			and store.get_node("Apron").visible and is_zero_approx(interior.modulate.a),
+			"smithy: the exterior effects belong to the fading facade and the paving stays outside")
 	if label == "guard":
 		_check(facade.polygon.has(Vector2(188, 478)) and facade.polygon.has(Vector2(1040, 478))
 			and facade.polygon.has(Vector2(232, 225)) and facade.polygon.has(Vector2(998, 225))
@@ -273,9 +294,13 @@ func _validate_building(mission: Node2D, camera: Camera2D, spec: Dictionary, res
 	building.request_resident_exit(resident)
 	_check(await _cross_through_jambs(building, resident, spec.door_half_width, false),
 		label + ": resident returns from the rear and exits through the painted gate")
-	_check(not building.door_closed and layout.door_shape.disabled and not layout.door_visual.visible,
-		label + ": the open cutaway shows a clear entrance")
-	if viewport != null:
+	if label == "smithy":
+		_check(building.door_closed and not layout.door_shape.disabled and layout.door_visual.visible,
+			"smithy: the door closes again after the artisan exits")
+	else:
+		_check(not building.door_closed and layout.door_shape.disabled and not layout.door_visual.visible,
+			label + ": the open cutaway shows a clear entrance")
+	if viewport != null and label != "smithy":
 		await _capture(label + "-open")
 	resident.global_position = approach
 	_check(building.request_shelter(resident) and await _cross_through_jambs(building, resident, spec.door_half_width, true),
@@ -290,6 +315,8 @@ func _validate_building(mission: Node2D, camera: Camera2D, spec: Dictionary, res
 		label + ": a zombie breaches and enters through the painted gate")
 	_check(is_zero_approx(building.door_hp) and layout.door_shape.disabled and not layout.door_visual.visible,
 		label + ": a breach clears both the physical door and the cutaway strip")
+	if viewport != null and label == "smithy":
+		await _capture(label + "-open")
 	attacker.queue_free()
 	camera._set_zoom_level(camera.min_zoom)
 	_check(await _until(func(): return is_equal_approx(layout.roof_alpha(), 1.0))
