@@ -71,7 +71,7 @@ func configure(body: StaticBody2D, door_hint: Vector2) -> bool:
 	if church_cutaway != null:
 		_floor_obstacles = ChurchCutaway.FLOOR_OBSTACLES
 	else:
-		_painted_cutaway = body.get_node_or_null("InteriorCutaway") as Sprite2D
+		_painted_cutaway = body.get_node_or_null("InteriorCutaway") as CanvasItem
 		if _painted_cutaway != null and _painted_cutaway.has_meta(&"floor_obstacles"):
 			_floor_obstacles.assign(_painted_cutaway.get_meta(&"floor_obstacles"))
 	painted_half_width = half_width

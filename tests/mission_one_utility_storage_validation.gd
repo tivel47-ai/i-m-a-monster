@@ -35,6 +35,15 @@ const BUILDINGS := [
 		"cutaway_jambs": [Vector2(395, 1300), Vector2(575, 1300)],
 		"stations": [Vector2(-45, -62), Vector2(30, -46), Vector2(61, 10), Vector2(65, 20), Vector2(60, 34)],
 	},
+	{
+		"id": "guard", "path": NodePath("NavigationRegion2D/Buildings/Public/GuardPost"),
+		"texture": "guard_post/interior.png", "resident": "Guard25", "obstacles": 12,
+		"half_width": 9.0, "door_half_width": 9.0, "sill_height": 29.0, "sill_x": 1.0,
+		"facade_jambs": [Vector2(610, 590), Vector2(679, 590)],
+		"cutaway_jambs": [Vector2(801.74, 834), Vector2(958.26, 834)],
+		"stations": [Vector2(-39, -14), Vector2(-63, -14), Vector2(-73, -21), Vector2(-59, -21),
+			Vector2(-21, -14), Vector2(10, -4), Vector2(25, -8), Vector2(16, 8)],
+	},
 ]
 
 var checks := 0
@@ -92,7 +101,7 @@ func _validate_building(mission: Node2D, camera: Camera2D, spec: Dictionary, res
 	var layout := building.layout
 	var facade := layout.exterior_art
 	var interior := layout.get_node("InteriorArt") as Node2D
-	var cutaway := interior.get_node_or_null("InteriorCutaway") as Sprite2D
+	var cutaway = interior.get_node_or_null("InteriorCutaway")
 	_check(cutaway != null and cutaway.visible
 		and cutaway.texture.resource_path.ends_with("/" + spec.texture),
 		label + ": the building uses its own painted cutaway")
@@ -101,7 +110,7 @@ func _validate_building(mission: Node2D, camera: Camera2D, spec: Dictionary, res
 	var sill := layout.to_global(layout.entrance)
 	var jambs_match := true
 	for i in 2:
-		var painted := cutaway.to_global(spec.cutaway_jambs[i] + cutaway.offset)
+		var painted: Vector2 = cutaway.to_global(spec.cutaway_jambs[i] + cutaway.offset)
 		var existing := facade.to_global(spec.facade_jambs[i])
 		# The tavern leaf ends above the stone step. Compare the jamb axes at floor level.
 		if tavern:
@@ -117,6 +126,8 @@ func _validate_building(mission: Node2D, camera: Camera2D, spec: Dictionary, res
 		and is_equal_approx(layout.painted_half_width, spec.door_half_width),
 		label + ": facade jambs and original physical threshold register")
 	var scale_ratio := 0.1 / 0.165 if tavern else 0.5
+	if label == "guard":
+		scale_ratio = 0.115 / 0.26
 	_check(is_zero_approx(cutaway.global_rotation) and cutaway.global_scale.is_equal_approx(facade.global_scale * scale_ratio)
 		and is_equal_approx(cutaway.global_scale.x, cutaway.global_scale.y),
 		label + ": cutaway matches the facade scale and orientation")
@@ -131,7 +142,7 @@ func _validate_building(mission: Node2D, camera: Camera2D, spec: Dictionary, res
 	if not approach.is_finite():
 		return
 	var cargo: Array[Rect2] = cutaway.get_meta(&"floor_obstacles")
-	_check(cargo.size() == (7 if tavern else 4) and cargo.all(func(bounds: Rect2):
+	_check(cargo.size() == spec.get("obstacles", 7 if tavern else 4) and cargo.all(func(bounds: Rect2):
 		var point := layout.to_global(bounds.get_center())
 		return not building._can_stand(resident, point, 1) and (
 			NavigationServer2D.map_get_closest_point(layout.map, point).distance_to(point) > 2.0)),
@@ -141,6 +152,65 @@ func _validate_building(mission: Node2D, camera: Camera2D, spec: Dictionary, res
 		return building._can_stand(resident, goal, 1) and not building._path(layout.interior(), goal, layout.map, 1.0).is_empty()),
 		label + ": both repair positions are clear and reachable")
 
+	if label == "guard":
+		_check(facade.polygon.has(Vector2(188, 478)) and facade.polygon.has(Vector2(1040, 478))
+			and facade.polygon.has(Vector2(232, 225)) and facade.polygon.has(Vector2(998, 225))
+			and facade.get_node("ChimneySmoke").position == Vector2(369, 215),
+			"guard: the original roof overhangs, back corners and flue are intact")
+		var walls: PackedVector2Array = cutaway.polygon
+		var left := cutaway.to_global(walls[0] + cutaway.offset) as Vector2
+		var right := cutaway.to_global(walls[5] + cutaway.offset) as Vector2
+		_check(walls[0].x == walls[3].x and walls[1].x == walls[2].x
+			and walls[4].x == walls[7].x and walls[5].x == walls[6].x
+			and walls[0].y == walls[5].y and walls[3].y == walls[6].y
+			and left.distance_to(facade.to_global(Vector2(205, 225))) < 0.1
+			and right.distance_to(facade.to_global(Vector2(1017, 225))) < 0.1
+			and absf(layout.to_global(layout.outline[0]).x - left.x) < 0.1
+			and absf(layout.to_global(layout.outline[1]).x - right.x) < 0.1
+			and absf(layout.to_global(layout.outline[2]).x - right.x) < 0.1
+			and absf(layout.to_global(layout.outline[3]).x - left.x) < 0.1,
+			"guard: the cutaway is rectangular and matches the facade wall axes")
+		var floor := cutaway.get_node("Floor") as Polygon2D
+		var threshold := store.get_node("ThresholdDepth/Threshold/Stonework") as Polygon2D
+		_check(threshold.texture == facade.texture and threshold.global_transform.is_equal_approx(facade.global_transform)
+			and threshold.polygon.has(Vector2(687, 626)) and threshold.polygon.has(Vector2(596, 626))
+			and not layout.roof.has(threshold.get_parent()) and threshold.is_visible_in_tree(),
+			"guard: both views share the original steps and jamb bases")
+		var sills_aligned := true
+		for i in [20, 32]:
+			var center := (walls[i] + walls[i + 2]) * 0.5
+			var window_x := 476.0 if i == 20 else 826.0
+			sills_aligned = sills_aligned and walls[i].y >= 787 and walls[i + 2].y == 834
+			sills_aligned = sills_aligned and absf(cutaway.to_global(center + cutaway.offset).x
+				- facade.to_global(Vector2(window_x, 540)).x) < 0.1
+		_check(sills_aligned, "guard: both window sills align with the facade in the low front wall")
+		_check(cargo.has(Rect2(-107, -43, 16, 30)) and cargo.has(Rect2(-89, -41, 7, 26))
+			and cargo.has(Rect2(-49, -47, 16, 24)) and cargo.has(Rect2(-29, -47, 16, 24))
+			and cargo.has(Rect2(-72, -5, 16, 24)) and cargo.has(Rect2(-30, -5, 16, 24)),
+			"guard: the west table and bench and both pairs of beds have matching footprints")
+		_check(floor.show_behind_parent and floor.polygon.size() == 4 and floor.uv.size() == 4
+			and floor.texture.resource_path.ends_with("/guard_post/floor.png"),
+			"guard: one continuous floor under the furnishings")
+		_check([Vector2(610, 580), Vector2(679, 580)].all(func(point: Vector2):
+			return Geometry2D.is_point_in_polygon(floor.to_local(threshold.to_global(point)), floor.polygon)),
+			"guard: floor overlaps the stone threshold across the entire doorway")
+		var gallery := store.get_node("StoreGallery") as StaticBody2D
+		var fence := store.get_node("YardWall") as StaticBody2D
+		var west := store.get_node("ExteriorDepth/Exterior") as Polygon2D
+		var east := store.get_node("SideNorthDepth/SideNorth") as Polygon2D
+		var rack := store.get_node("WeaponRackDepth/WeaponRack") as Polygon2D
+		var west_base: PackedVector2Array = gallery.get_node("Footprint").polygon
+		var east_base: PackedVector2Array = fence.get_node("Footprint").polygon
+		_check(west.polygon.has(Vector2(180, 823)) and west.polygon.has(Vector2(205, 478))
+			and east.polygon.has(Vector2(1015, 530)) and east.polygon.has(Vector2(1046.5966, 675))
+			and west.uv.is_empty() and east.uv.is_empty() and rack.global_transform.is_equal_approx(facade.global_transform)
+			and west_base.has(Vector2(-118, 139)) and east_base.has(Vector2(119, 139)),
+			"guard: the yard keeps its original gallery, angled fence, rack and collision outlines")
+		_check(building.door_closed and not layout.door_shape.disabled and not layout.exterior_door.is_fully_open(),
+			"guard: the guardhouse starts with closed leaves and a blocked entrance")
+		_check(store.get_node("StoreGallery").visible and store.get_node("TrainingDummy").visible
+			and store.get_node("YardWall").visible and store.get_node("YardDetails").visible,
+			"guard: the training yard remains outside the cutaway")
 	if tavern:
 		_check(cargo.has(Rect2(75, 6, 10, 29)) and cargo.has(Rect2(39, 5.5, 13.5, 32.3))
 			and building._can_stand(resident, layout.to_global(Vector2(32, -74)), 1),
