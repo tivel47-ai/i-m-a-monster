@@ -68,8 +68,11 @@
 [ext_resource type="Texture2D" path="res://assets/sprites/buildings/utility/field-store.png" id="utility_field_store"]
 [ext_resource type="Texture2D" path="res://assets/sprites/buildings/utility/field-store-interior.png" id="utility_field_store_interior"]
 [ext_resource type="Texture2D" path="res://assets/sprites/buildings/utility/shed-01.png" id="utility_shed_01"]
+[ext_resource type="Texture2D" path="res://assets/sprites/buildings/utility/shed-01-interior.png" id="utility_shed_01_interior"]
 [ext_resource type="Texture2D" path="res://assets/sprites/buildings/utility/shed-06.png" id="utility_shed_06"]
+[ext_resource type="Texture2D" path="res://assets/sprites/buildings/utility/shed-06-interior.png" id="utility_shed_06_interior"]
 [ext_resource type="Texture2D" path="res://assets/sprites/buildings/utility/shed-11.png" id="utility_shed_11"]
+[ext_resource type="Texture2D" path="res://assets/sprites/buildings/utility/shed-11-interior.png" id="utility_shed_11_interior"]
 [ext_resource type="PackedScene" path="res://scenes/mission_one_carpenter.tscn" id="carpenter_scene"]
 [ext_resource type="PackedScene" path="res://scenes/mission_one_weaver.tscn" id="weaver_scene"]
 [ext_resource type="PackedScene" path="res://scenes/mission_one_storage.tscn" id="storage_scene"]
@@ -2837,6 +2840,8 @@ rotation = 0.16
 collision_mask = 0
 metadata/building_type = "shed"
 metadata/fade_interior_with_roof = true
+metadata/shelter_door_clearance = 28.0
+metadata/shelter_repair_clearance = 9.0
 
 [node name="Footprint" type="Polygon2D" parent="NavigationRegion2D/Buildings/Agricultural/HomeShed1" unique_id=192918957]
 visible = false
@@ -2860,12 +2865,27 @@ scale = Vector2(0.25003858, 0.25003858)
 texture = ExtResource("utility_shed_01")
 centered = false
 
+[node name="InteriorCutaway" type="Sprite2D" parent="NavigationRegion2D/Buildings/Agricultural/HomeShed1"]
+visible = false
+texture_filter = 4
+position = Vector2(0, 23)
+rotation = -0.16
+scale = Vector2(0.12501929, 0.12501929)
+texture = ExtResource("utility_shed_01_interior")
+centered = false
+offset = Vector2(-284, -558)
+metadata/door_half_width = 7.65
+metadata/floor_obstacles = Array[Rect2]([Rect2(-20, -19, 12, 9), Rect2(11, -19, 9, 9), Rect2(-20, 2, 9, 18), Rect2(12, 9, 8, 8)])
+metadata/repair_points = PackedVector2Array(-5, 5, 5, 5)
+
 [node name="HomeShed6" type="StaticBody2D" parent="NavigationRegion2D/Buildings/Agricultural" unique_id=1372306414 groups=["simulation_solids"]]
 position = Vector2(1635, 1585)
 rotation = 0.17
 collision_mask = 0
 metadata/building_type = "shed"
 metadata/fade_interior_with_roof = true
+metadata/shelter_door_clearance = 28.0
+metadata/shelter_repair_clearance = 9.0
 
 [node name="Footprint" type="Polygon2D" parent="NavigationRegion2D/Buildings/Agricultural/HomeShed6" unique_id=1600433761]
 visible = false
@@ -2885,9 +2905,23 @@ polygon = PackedVector2Array(-8, -4, 8, -4, 8, 4, -8, 4)
 texture_filter = 4
 position = Vector2(-38.720712, -44.380561)
 rotation = -0.17
-scale = Vector2(0.25006695, 0.25006695)
+scale = Vector2(0.125033475, 0.125033475)
 texture = ExtResource("utility_shed_06")
 centered = false
+
+[node name="InteriorCutaway" type="Sprite2D" parent="NavigationRegion2D/Buildings/Agricultural/HomeShed6"]
+visible = false
+texture_filter = 4
+position = Vector2(0, 23)
+rotation = -0.17
+scale = Vector2(0.125033475, 0.125033475)
+texture = ExtResource("utility_shed_06_interior")
+centered = false
+offset = Vector2(-284, -558)
+metadata/door_half_width = 10.5
+metadata/door_visual_offset = Vector2(11.5, 0)
+metadata/floor_obstacles = Array[Rect2]([Rect2(-21, -19, 12, 38), Rect2(-8, -20, 15, 4), Rect2(13, -18, 7, 11)])
+metadata/repair_points = PackedVector2Array(-2, 5, 6, 5)
 
 [node name="HomeShed11" type="StaticBody2D" parent="NavigationRegion2D/Buildings/Agricultural" unique_id=589947471 groups=["simulation_solids"]]
 position = Vector2(535, 1565)
@@ -2895,6 +2929,8 @@ rotation = -0.16
 collision_mask = 0
 metadata/building_type = "shed"
 metadata/fade_interior_with_roof = true
+metadata/shelter_door_clearance = 26.0
+metadata/shelter_repair_clearance = 8.0
 
 [node name="Footprint" type="Polygon2D" parent="NavigationRegion2D/Buildings/Agricultural/HomeShed11" unique_id=870709459]
 visible = false
@@ -2917,6 +2953,19 @@ rotation = 0.16
 scale = Vector2(0.24961523, 0.24961523)
 texture = ExtResource("utility_shed_11")
 centered = false
+
+[node name="InteriorCutaway" type="Sprite2D" parent="NavigationRegion2D/Buildings/Agricultural/HomeShed11"]
+visible = false
+texture_filter = 4
+position = Vector2(0, 23)
+rotation = 0.16
+scale = Vector2(0.124807615, 0.124807615)
+texture = ExtResource("utility_shed_11_interior")
+centered = false
+offset = Vector2(-284, -558)
+metadata/door_half_width = 7.65
+metadata/floor_obstacles = Array[Rect2]([Rect2(-20, -19, 22, 6.5), Rect2(7, -18, 14, 14), Rect2(-20, 1, 8, 18), Rect2(12, 11, 8, 8)])
+metadata/repair_points = PackedVector2Array(-5, 5, 5, 5)
 
 [node name="Barn" type="StaticBody2D" parent="NavigationRegion2D/Buildings/Agricultural" unique_id=784015491 groups=["simulation_solids"]]
 position = Vector2(545, 1200)

@@ -67,12 +67,14 @@ var _roof_target := 1.0
 var _work_actor: Node2D
 var _work_point := Vector2.ZERO
 var _shelter_door_clearance := SHELTER_DOOR_CLEARANCE
+var _shelter_repair_clearance := BuildingInterior.PORTAL_OFFSET
 
 
 func configure(owner_map: Node2D, config: BuildingRules, body: StaticBody2D, hint: Vector2) -> bool:
 	mission = owner_map
 	reserve_shelter_places = body.is_in_group("simulation_solids")
 	_shelter_door_clearance = body.get_meta(&"shelter_door_clearance", SHELTER_DOOR_CLEARANCE)
+	_shelter_repair_clearance = body.get_meta(&"shelter_repair_clearance", BuildingInterior.PORTAL_OFFSET)
 	rules = config
 	door_hp = rules.initial_door_hp
 	layout = BuildingInterior.new()
@@ -1236,8 +1238,8 @@ func _reserve_shelter_place(actor: CharacterBody2D, relocating := false) -> bool
 		var depth := layout.depth_at(point)
 		if depth > -_shelter_door_clearance and absf(_lateral(point)) < layout.half_width:
 			continue
-		if (local.distance_to(layout.repair_points[0]) < BuildingInterior.PORTAL_OFFSET
-			or local.distance_to(layout.repair_points[1]) < BuildingInterior.PORTAL_OFFSET):
+		if (local.distance_to(layout.repair_points[0]) < _shelter_repair_clearance
+			or local.distance_to(layout.repair_points[1]) < _shelter_repair_clearance):
 			continue
 		var separation := INF
 		for other in _rest:

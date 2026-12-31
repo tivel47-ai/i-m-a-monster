@@ -97,7 +97,7 @@ func configure(body: StaticBody2D, door_hint: Vector2) -> bool:
 	])
 	if _painted_cutaway != null:
 		repair_points = _painted_cutaway.get_meta(&"repair_points", repair_points)
-	rest_points = _rest_positions(floor)
+	rest_points = _rest_positions(floor, body.get_meta(&"shelter_door_clearance", 33.0))
 	return true
 
 
@@ -175,8 +175,9 @@ func _build_walls(body: StaticBody2D, edge: int, floor: PackedVector2Array) -> v
 		# Its painted counterpart spans only the opening between the jambs.
 		var side := across * painted_half_width
 		var strip := outward * 1.5
-		door_visual.polygon = PackedVector2Array([entrance - side - strip, entrance + side - strip,
-			entrance + side + strip, entrance - side + strip])
+		var center: Vector2 = entrance + _painted_cutaway.get_meta(&"door_visual_offset", Vector2.ZERO)
+		door_visual.polygon = PackedVector2Array([center - side - strip, center + side - strip,
+			center + side + strip, center - side + strip])
 		door_visual.uv = _rectangle(Rect2(4.0, 46.0, 104.0, 21.0))
 		door_visual.texture = ChurchCutaway.DOOR_WOOD
 		door_visual.color = Color("a8957d")
@@ -441,7 +442,9 @@ func _floor_point(point: Vector2, floor: PackedVector2Array) -> Vector2:
 	return nearest
 
 
-func _rest_positions(floor: PackedVector2Array) -> PackedVector2Array:
+func _rest_positions(floor: PackedVector2Array, door_clearance: float) -> PackedVector2Array:
+	# Small rooms can have a shorter authored setback than the usual 33 units.
+	var minimum_depth := minf(33.0, door_clearance)
 	var bounds := Rect2(floor[0], Vector2.ZERO)
 	for point in floor:
 		bounds = bounds.expand(point)
@@ -455,7 +458,7 @@ func _rest_positions(floor: PackedVector2Array) -> PackedVector2Array:
 				continue
 			if furnished_cottage and _navigation_obstacles.any(func(obstacle: Rect2): return obstacle.has_point(point)):
 				continue
-			if point.distance_to(entrance) > 33.0 and Geometry2D.is_point_in_polygon(point, floor):
+			if point.distance_to(entrance) > minimum_depth and Geometry2D.is_point_in_polygon(point, floor):
 				candidates.append(point)
 	candidates.sort_custom(func(a: Vector2, b: Vector2): return a.distance_squared_to(entrance) > b.distance_squared_to(entrance))
 	if candidates.is_empty():

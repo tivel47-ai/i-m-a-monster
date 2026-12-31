@@ -4,6 +4,31 @@ const MISSION := "res://scenes/village_simulation_map.tscn"
 const ZOMBIE := preload("res://scenes/zombie.tscn")
 const BUILDINGS := [
 	{
+		"id": "shed01", "path": NodePath("NavigationRegion2D/Buildings/Agricultural/HomeShed1"),
+		"texture": "shed-01-interior.png", "resident": "Peasant1",
+		"half_width": 18.0, "door_half_width": 7.65, "sill_height": 23.0,
+		"facade_jambs": [Vector2(77.8, 292.6), Vector2(138.2, 302.3)],
+		"cutaway_jambs": [Vector2(223.6, 548.25), Vector2(344.4, 567.75)],
+		"stations": [Vector2(-2, -7), Vector2(4, -6)],
+	},
+	{
+		"id": "shed06", "path": NodePath("NavigationRegion2D/Buildings/Agricultural/HomeShed6"),
+		"texture": "shed-06-interior.png", "resident": "Peasant6", "obstacles": 3,
+		"half_width": 18.0, "door_half_width": 10.5, "sill_height": 23.0,
+		"facade_jambs": [Vector2(222, 585), Vector2(387.5, 613)],
+		"cutaway_jambs": [Vector2(291.88, 559.35), Vector2(457.42, 587.77)],
+		"door_offset": Vector2(11.5, 0),
+		"scale_ratio": 1.0, "stations": [Vector2(1, -7), Vector2(6, 2)],
+	},
+	{
+		"id": "shed11", "path": NodePath("NavigationRegion2D/Buildings/Agricultural/HomeShed11"),
+		"texture": "shed-11-interior.png", "resident": "Peasant11",
+		"half_width": 18.0, "door_half_width": 7.65, "sill_height": 23.0,
+		"facade_jambs": [Vector2(102, 266.7), Vector2(163, 257)],
+		"cutaway_jambs": [Vector2(223.5, 567.8), Vector2(344.5, 548.2)],
+		"stations": [Vector2(-3, -1), Vector2(3, 5)],
+	},
+	{
 		"id": "weaver", "path": NodePath("NavigationRegion2D/Buildings/Workshops/Weaver"),
 		"texture": "weaver/interior.png", "resident": "Artisan21",
 		"half_width": 10.0, "door_half_width": 10.0, "sill_height": 50.171, "sill_x": 9.49,
@@ -134,10 +159,11 @@ func _validate_building(mission: Node2D, camera: Camera2D, spec: Dictionary, res
 		if tavern:
 			_check(absf(existing.y - painted.y + 1.3) < 0.02, "tavern: leaf meets the upper step")
 			existing.y = sill.y
-		var tolerance := 0.75 if label == "barn" else 0.35
+		var tolerance := 0.75 if label == "barn" or label.begins_with("shed") else 0.35
 		jambs_match = jambs_match and painted.distance_to(existing) < tolerance
 		var along: float = spec.door_half_width if i == 0 else -spec.door_half_width
-		jambs_match = jambs_match and painted.distance_to(layout.exterior(0, along)) < 0.02
+		var offset: Vector2 = spec.get("door_offset", Vector2.ZERO)
+		jambs_match = jambs_match and painted.distance_to(layout.to_global(layout.entrance + offset + layout.across * along)) < 0.02
 	_check(jambs_match and cutaway.global_position.distance_to(sill) < 0.02
 		and layout.entrance.distance_to(Vector2(spec.get("sill_x", 0.0), spec.sill_height)) < 0.01
 		and is_equal_approx(layout.half_width, spec.half_width)
@@ -171,6 +197,27 @@ func _validate_building(mission: Node2D, camera: Camera2D, spec: Dictionary, res
 		return building._can_stand(resident, goal, 1) and not building._path(layout.interior(), goal, layout.map, 1.0).is_empty()),
 		label + ": both repair positions are clear and reachable")
 
+	if label == "shed06":
+		var strip := layout.door_visual
+		var center := strip.to_global((strip.polygon[0] + strip.polygon[2]) / 2.0)
+		_check(center.distance_to(layout.to_global(Vector2(11.5, 23))) < 0.02,
+			"shed06: the closed strip covers the open bay to the right of the central post")
+		# Compare the same log ends and a point on the bark in both textures.
+		var aligned := true
+		var facade_image: Image = facade.texture.get_image()
+		var room_image: Image = cutaway.texture.get_image()
+		for pixel: Vector2i in [Vector2i(136, 468), Vector2i(202, 478), Vector2i(134, 511), Vector2i(132, 459)]:
+			var on_facade := facade.to_global(Vector2(pixel) + Vector2(-70, 25.5))
+			var in_room: Vector2 = cutaway.to_global(Vector2(pixel) + cutaway.offset)
+			aligned = aligned and on_facade.distance_to(in_room) < 0.1
+			var outside_color := facade_image.get_pixelv(pixel + Vector2i(-70, 26))
+			var inside_color := room_image.get_pixelv(pixel)
+			# The roof casts a shadow on the exposed bark.
+			aligned = aligned and outside_color.a > 0.99 and inside_color.a > 0.99
+			aligned = aligned and absf(outside_color.r - inside_color.r) < 0.12
+			aligned = aligned and absf(outside_color.g - inside_color.g) < 0.12
+			aligned = aligned and absf(outside_color.b - inside_color.b) < 0.12
+		_check(aligned, "shed06: the log stack keeps its position and direction under the roof")
 	if label == "weaver":
 		_check([&"Awning", &"Loom", &"Stool", &"RackBack", &"RackFront", &"Flax"].all(func(title: StringName):
 			var prop := store.get_node(NodePath(title)) as StaticBody2D
@@ -268,7 +315,11 @@ func _validate_building(mission: Node2D, camera: Camera2D, spec: Dictionary, res
 		var origin := store.global_position - Vector2(160, 165 if tavern else 105)
 		if label == "weaver":
 			origin = store.global_position - Vector2(160, 90)
-		viewport.canvas_transform = Transform2D(0.0, Vector2(2, 2), 0.0, -origin * 2.0)
+		if label.begins_with("shed"):
+			origin = store.global_position - Vector2(80, 68)
+			viewport.canvas_transform = Transform2D(0.0, Vector2(4, 4), 0.0, -origin * 4.0)
+		else:
+			viewport.canvas_transform = Transform2D(0.0, Vector2(2, 2), 0.0, -origin * 2.0)
 		await _capture(label + "-facade")
 	resident.global_position = approach
 	resident.show()
@@ -280,6 +331,11 @@ func _validate_building(mission: Node2D, camera: Camera2D, spec: Dictionary, res
 		label + ": a resident enters through the painted gate")
 	if resident.interior_building != building:
 		return
+	if label.begins_with("shed"):
+		_check(await _until(func(): return building.door_hp == building.max_door_hp(), 720),
+			label + ": the resident reinforces the closed door")
+		_check(await _until(func(): return resident.global_position.distance_to(building._rest.get(resident, Vector2.INF)) <= 2.0),
+			label + ": the resident reaches a reserved spot clear of the doorway")
 	_check(building.door_closed and not layout.door_shape.disabled and layout.door_visual.visible
 		and is_zero_approx(layout.door_visual.modulate.a), label + ": the closed cutaway strip stays hidden behind the facade")
 	var transitions: Array[Vector3] = []
@@ -366,8 +422,8 @@ func _capture(title: String) -> void:
 	_check(viewport.get_texture().get_image().save_png(render_directory.path_join(title + ".png")) == OK, "Rendered " + title)
 
 
-func _until(condition: Callable) -> bool:
-	for frame in range(420):
+func _until(condition: Callable, frames := 420) -> bool:
+	for frame in range(frames):
 		if condition.call():
 			return true
 		await physics_frame
