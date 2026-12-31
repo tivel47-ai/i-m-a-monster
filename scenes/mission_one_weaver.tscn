@@ -1,6 +1,7 @@
 [gd_scene format=3]
 
 [ext_resource type="Texture2D" path="res://assets/sprites/buildings/weaver/exterior.png" id="exterior"]
+[ext_resource type="Texture2D" path="res://assets/sprites/buildings/weaver/interior.png" id="interior"]
 [ext_resource type="Texture2D" path="res://assets/sprites/buildings/weaver/awning.png" id="awning"]
 [ext_resource type="Texture2D" path="res://assets/sprites/buildings/weaver/loom.png" id="loom"]
 [ext_resource type="Texture2D" path="res://assets/sprites/buildings/weaver/stool.png" id="stool"]
@@ -45,6 +46,18 @@ uv = PackedVector2Array(0, 0, 128, 0, 128, 100, 0, 100)
 script = ExtResource("door_visual")
 initially_open = false
 animates_light = false
+
+[node name="InteriorCutaway" type="Sprite2D" parent="."]
+visible = false
+position = Vector2(9.49, 50.171)
+rotation = -0.023
+scale = Vector2(0.1015, 0.1015)
+texture_filter = 4
+texture = ExtResource("interior")
+centered = false
+offset = Vector2(-850, -808.5)
+metadata/door_half_width = 10.0
+metadata/floor_obstacles = Array[Rect2]([Rect2(-52, 9, 36, 14), Rect2(17, -4, 37, 12), Rect2(-49, 35, 15, 13), Rect2(48, 21, 16, 11)])
 
 [node name="Door" type="Polygon2D" parent="."]
 visible = false

@@ -40,7 +40,7 @@ func _run() -> void:
 		quit(1)
 		return
 	check(shed.scene_file_path == "res://scenes/mission_one_weaver.tscn" and shed.has_node("InteractiveBuilding"),
-			"Weaver retains InteractiveBuilding and replaces only the exterior")
+			"Weaver retains InteractiveBuilding and its authored scene")
 	check(mission.buildings.size() == 24, "Shelter count unchanged")
 	var space := mission.get_world_2d().direct_space_state
 	for body in [shed, shed.get_node("Awning"), shed.get_node("Loom"), shed.get_node("Stool"),
@@ -176,7 +176,8 @@ func _check_render(mission: Node2D, shed: Node2D, viewport: SubViewport) -> void
 			await RenderingServer.frame_post_draw
 			var capture := viewport.get_texture().get_image()
 			var pixel := capture.get_pixelv(Vector2i(viewport.canvas_transform * probe.global_position))
-			var visible := pixel.r > 0.85 and pixel.b > 0.85 and pixel.g < 0.15
+			# The mission lighting darkens the magenta marker even in clear weather.
+			var visible := minf(pixel.r, pixel.b) - pixel.g > 0.5
 			check(visible != behind, "%s renderer: %s" % [actor.name, "behind roof" if behind else "in front of facade"])
 		probe.queue_free()
 		actor.hide()

@@ -767,7 +767,8 @@ func assault_with_four(house: InteractiveBuilding, resident: Node2D, spread_out 
 		return
 	if spread_out:
 		# Keep the workshop resident at an interior station while testing the porch approaches.
-		var station := house.layout.interior(27.0, 29.0)
+		# The cutting table occupies the left bay. Stand in the aisle by the fabric shelf.
+		var station := house.layout.interior(-27.0, 23.0)
 		house.assign_resident_work(resident, house.layout.to_local(station))
 		check(await until(func(): return resident.global_position.distance_to(station) <= house.ARRIVAL, 180),
 			label + " resident reaches a station clear of the doorway")

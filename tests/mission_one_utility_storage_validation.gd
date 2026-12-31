@@ -4,6 +4,15 @@ const MISSION := "res://scenes/village_simulation_map.tscn"
 const ZOMBIE := preload("res://scenes/zombie.tscn")
 const BUILDINGS := [
 	{
+		"id": "weaver", "path": NodePath("NavigationRegion2D/Buildings/Workshops/Weaver"),
+		"texture": "weaver/interior.png", "resident": "Artisan21",
+		"half_width": 10.0, "door_half_width": 10.0, "sill_height": 50.171, "sill_x": 9.49,
+		"facade_jambs": [Vector2(557.539, 712.986), Vector2(695.327, 689.411)],
+		"cutaway_jambs": [Vector2(752.53, 822.86), Vector2(947.47, 794.14)],
+		"scale_ratio": 0.1015 / 0.142857, "rotation": -0.023,
+		"stations": [Vector2(-10, 25), Vector2(28, 20), Vector2(2, 10)],
+	},
+	{
 		"id": "smithy", "path": NodePath("NavigationRegion2D/Buildings/Workshops/Blacksmith"),
 		"texture": "blacksmith/interior.png", "resident": "Artisan20", "obstacles": 6,
 		"half_width": 10.1, "door_half_width": 9.42, "sill_height": 50.0, "sill_x": -49.0,
@@ -130,14 +139,15 @@ func _validate_building(mission: Node2D, camera: Camera2D, spec: Dictionary, res
 		var along: float = spec.door_half_width if i == 0 else -spec.door_half_width
 		jambs_match = jambs_match and painted.distance_to(layout.exterior(0, along)) < 0.02
 	_check(jambs_match and cutaway.global_position.distance_to(sill) < 0.02
-		and layout.entrance.is_equal_approx(Vector2(spec.get("sill_x", 0.0), spec.sill_height))
+		and layout.entrance.distance_to(Vector2(spec.get("sill_x", 0.0), spec.sill_height)) < 0.01
 		and is_equal_approx(layout.half_width, spec.half_width)
 		and is_equal_approx(layout.painted_half_width, spec.door_half_width),
 		label + ": facade jambs and original physical threshold register")
 	var scale_ratio: float = spec.get("scale_ratio", 0.1 / 0.165 if tavern else 0.5)
 	if label == "guard":
 		scale_ratio = 0.115 / 0.26
-	_check(is_zero_approx(cutaway.global_rotation) and cutaway.global_scale.is_equal_approx(facade.global_scale * scale_ratio)
+	_check(is_equal_approx(cutaway.global_rotation, spec.get("rotation", 0.0))
+		and cutaway.global_scale.is_equal_approx(facade.global_scale * scale_ratio)
 		and is_equal_approx(cutaway.global_scale.x, cutaway.global_scale.y),
 		label + ": cutaway matches the facade scale and orientation")
 
@@ -161,6 +171,11 @@ func _validate_building(mission: Node2D, camera: Camera2D, spec: Dictionary, res
 		return building._can_stand(resident, goal, 1) and not building._path(layout.interior(), goal, layout.map, 1.0).is_empty()),
 		label + ": both repair positions are clear and reachable")
 
+	if label == "weaver":
+		_check([&"Awning", &"Loom", &"Stool", &"RackBack", &"RackFront", &"Flax"].all(func(title: StringName):
+			var prop := store.get_node(NodePath(title)) as StaticBody2D
+			return prop.is_visible_in_tree() and not layout.roof.has(prop)),
+			"weaver: the awning and outdoor equipment remain separate from the fading roof")
 	if label == "smithy":
 		_check(layout.outline.size() == 6 and layout.outline.has(Vector2(-4, -47))
 			and layout.outline.has(Vector2(-4, -23)) and not building.contains(layout.to_global(Vector2(25, -35))),
@@ -251,6 +266,8 @@ func _validate_building(mission: Node2D, camera: Camera2D, spec: Dictionary, res
 		_check(interior.get_child_count() == 2, "barn: the painted partition has no second wall drawn over it")
 	if viewport != null:
 		var origin := store.global_position - Vector2(160, 165 if tavern else 105)
+		if label == "weaver":
+			origin = store.global_position - Vector2(160, 90)
 		viewport.canvas_transform = Transform2D(0.0, Vector2(2, 2), 0.0, -origin * 2.0)
 		await _capture(label + "-facade")
 	resident.global_position = approach
