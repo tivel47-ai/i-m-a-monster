@@ -39,7 +39,10 @@ const DEFINITIONS := {
 		"parameters": {"probability": 0.05, "delay_seconds": 10.0, "health_fraction": 0.3},
 	},
 }
-const IMPLEMENTATIONS := {HUNGRY_GRASP: preload("res://scripts/hungry_grasp.gd")}
+const IMPLEMENTATIONS := {
+	HUNGRY_GRASP: preload("res://scripts/hungry_grasp.gd"),
+	HORDE_FURY: preload("res://scripts/horde_fury.gd"),
+}
 
 
 static func form_key(form: String, is_brute := false) -> String:

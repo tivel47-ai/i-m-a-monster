@@ -104,15 +104,19 @@ static func unit_ability(id: String, form_name: String) -> Dictionary:
 		P.UNITS.HORDE_FURY:
 			hint.title = "Ярость орды"
 			hint.category = form_name + " · Условная пассивная"
-			hint.description = "В толпе мертвецов голод каждого становится сильнее."
-			hint.usage = "Зомби получает бонус за каждого другого живого обычного зомби в половине радиуса обзора. Стены и направление взгляда на подсчёт не влияют."
+			hint.description = "Поодиночке они — бездумные мертвецы. Вместе — неумолимая сила, охваченная ненасытной яростью."
+			hint.usage = "Каждый живой союзный обычный зомби поблизости усиливает атаку и снижает получаемый боевой урон. Бонус обновляется автоматически. Препятствия не мешают."
+			hint.note = "Открывается автоматически при вложении %d Вируса в очаг. Отдельной покупки и уровней нет." % spec.threshold
 			hint.stats = [
 				_row("Урон за союзника", _percent(data.outgoing_per_ally)),
-				_row("Снижение урона за союзника", _percent(data.reduction_per_ally, " п. п.")),
+				_row("Снижение урона за союзника", _percent(data.reduction_per_ally, "%", false)),
+				_row("Максимум урона", _percent(data.maximum_outgoing)),
+				_row("Максимум снижения", _percent(data.maximum_reduction, "%", false)),
 				_row("Предел союзников", str(data.maximum_allies)),
-				_row("Предел бонусов", _percent(data.maximum_outgoing)),
-				_row("Пересчёт", _seconds(data.interval_seconds))]
-			hint.warnings = ["Особые формы и сам зомби в подсчёт не входят."]
+				_row("Радиус от обзора", _percent(data.vision_fraction, "%", false)),
+				_row("Обновление", _seconds(data.interval_seconds)),
+				_row("После появления", "Через " + _seconds(data.interval_seconds))]
+			hint.warnings = ["Сам зомби и особые формы не учитываются. Прямой расход здоровья не снижается."]
 		P.UNITS.DEATH_IS_NOT_THE_END:
 			hint.title = "Смерть — не конец"
 			hint.category = form_name + " · Пассивная при смерти"

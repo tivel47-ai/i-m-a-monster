@@ -42,6 +42,7 @@ var horde_commands: ZOMBIE_HORDE_COMMANDS
 var zombie_infection: ZOMBIE_INFECTION
 var progression: ZOMBIE_PROGRESSION
 var mission_build: ZOMBIE_MISSION_BUILD
+var horde_fury_grid: RefCounted
 var tactical_pause := false
 var menu_paused := false
 var developer_mode := false

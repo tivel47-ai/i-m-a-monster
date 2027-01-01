@@ -230,6 +230,11 @@ func _uses_form_sprites(flag: StringName) -> bool:
 	return false
 
 
+func set_horde_fury_glow(intensity: float) -> void:
+	if _ordinary_visual != null:
+		_ordinary_visual.set_horde_fury_glow(intensity)
+
+
 func present_grasp(phase: StringName, direction: Vector2, elapsed: float, reaction: StringName) -> void:
 	if _ordinary_visual != null:
 		_ordinary_visual.show_grasp(phase, direction, elapsed, reaction)
@@ -298,14 +303,17 @@ func effective_attack_interval() -> float:
 	return maxf(attack_interval / (1.0 + attack_frequency_bonus + _fury_bonus), 0.01)
 
 
+func base_attack_damage() -> float:
+	return attack_damage / (1.0 + muscle_damage_bonus)
+
+
 func effective_attack_damage() -> float:
 	if _fury_bonus == 0.0 and unit_abilities == null:
 		return attack_damage
 	var damage := attack_damage
 	if _fury_bonus != 0.0:
 		# attack_damage уже включает «Мёртвые мышцы». Обе прибавки считаются от урона формы.
-		var base_damage := attack_damage / (1.0 + muscle_damage_bonus)
-		damage = base_damage * (1.0 + muscle_damage_bonus + _fury_bonus)
+		damage = base_attack_damage() * (1.0 + muscle_damage_bonus + _fury_bonus)
 	return unit_abilities.outgoing_damage(damage) if unit_abilities != null and not is_dead else damage
 
 

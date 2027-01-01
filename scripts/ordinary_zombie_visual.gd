@@ -4,6 +4,7 @@ signal death_finished
 
 const ATTACK_CYCLE = preload("res://scripts/attack_cycle.gd")
 const ART = preload("res://assets/sprites/characters/ordinary_zombie/frames.gd")
+const EYES = preload("res://scripts/horde_fury_eyes.gd")
 # Match the peasant's pixels-to-world ratio. The slouched stance is 4 px shorter.
 const PIXEL_SCALE := 25.2 / 100.0
 const FEET_Y := 5.5
@@ -35,6 +36,8 @@ var _clip_time := 0.0
 var _clip_duration := 0.0
 var grasp_phase := &""
 var grasp_reaction := &""
+var _eye_material: ShaderMaterial
+var horde_fury_glow := 0.0
 
 
 func _ready() -> void:
@@ -109,6 +112,18 @@ func _physics_process(delta: float) -> void:
 
 func vision_direction() -> int:
 	return _direction
+
+
+func set_horde_fury_glow(intensity: float) -> void:
+	horde_fury_glow = intensity
+	if intensity == 0.0:
+		material = null
+		return
+	if _eye_material == null:
+		_eye_material = ShaderMaterial.new()
+		_eye_material.shader = EYES.SHADER
+	_eye_material.set_shader_parameter("intensity", intensity)
+	EYES.place(self, _eye_material)
 
 
 func show_grasp(phase: StringName, direction: Vector2, elapsed: float, reaction: StringName) -> void:
@@ -252,3 +267,5 @@ func _display(sheet: Texture2D, column: int, row: int, mirror: bool) -> void:
 	texture = sheet
 	region_rect = region
 	flip_h = mirror
+	if horde_fury_glow > 0.0:
+		EYES.place(self, _eye_material)

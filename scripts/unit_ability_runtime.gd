@@ -271,5 +271,10 @@ func _detach_target() -> void:
 
 
 func shutdown() -> void:
+	if actor == null:
+		return
 	finish(_token, &"teardown")
+	for passive in _passives:
+		if passive.has_method("on_shutdown"):
+			passive.on_shutdown(self)
 	actor = null

@@ -135,9 +135,9 @@ func check_catalog() -> void:
 	var production := BUILD.new(P._fresh_state(), 7.8, true, {"zombie": 150})
 	var unit := ZOMBIE.instantiate()
 	production.prepare_zombie(unit, false)
-	check(unit.unit_abilities != null and unit.unit_abilities._handlers.keys() == [CATALOG.HUNGRY_GRASP]
+	check(unit.unit_abilities != null and unit.unit_abilities._handlers.keys() == ids.slice(0, 2)
 		and production.abilities.is_empty() and unit.attack_damage == 21.0,
-		"Only Hungry Grasp has a production handler at full investment")
+		"Full investment executes Hungry Grasp and Horde Fury only")
 	unit.free()
 
 
