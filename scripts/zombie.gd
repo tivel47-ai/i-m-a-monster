@@ -24,6 +24,7 @@ const BRUTE_VISUAL = preload("res://scripts/brute_visual.gd")
 const INFECTED_FORM_VISUAL = preload("res://scripts/infected_form_visual.gd")
 const COMBAT_FLUIDS = preload("res://scripts/combat_fluids.gd")
 const UNIT_VISION = preload("res://scripts/unit_vision.gd")
+const UNIT_RUNTIME = preload("res://scripts/unit_ability_runtime.gd")
 const POUNCE_RANGE := 3.0 * INFECTION_DISTANCE
 const POUNCE_REARM_DISTANCE := 2.0 * INFECTION_DISTANCE
 const POUNCE_LANDING_DISTANCE := 16.0
@@ -75,6 +76,9 @@ var _melee_contacts: Array[Node2D] = []
 var is_dead: bool = false
 var is_brute := false
 var zombie_form := ""
+var unit_abilities: UNIT_RUNTIME
+var order_revision := 0
+var _deferred_order := {}
 var ordinary_appearance := -1
 var conversion_idle_direction := -1
 var _ordinary_visual: ORDINARY_VISUAL
@@ -162,6 +166,8 @@ func _ready() -> void:
 		aggro_shape.shape = vision_circle
 	if current_health == 0.0:
 		_die()
+	elif unit_abilities != null:
+		unit_abilities.living()
 
 
 func _setup_form_visual() -> void:
@@ -273,11 +279,14 @@ func effective_attack_interval() -> float:
 
 
 func effective_attack_damage() -> float:
-	if _fury_bonus == 0.0:
+	if _fury_bonus == 0.0 and unit_abilities == null:
 		return attack_damage
-	# attack_damage уже включает «Мёртвые мышцы». Обе прибавки считаются от урона формы.
-	var base_damage := attack_damage / (1.0 + muscle_damage_bonus)
-	return base_damage * (1.0 + muscle_damage_bonus + _fury_bonus)
+	var damage := attack_damage
+	if _fury_bonus != 0.0:
+		# attack_damage уже включает «Мёртвые мышцы». Обе прибавки считаются от урона формы.
+		var base_damage := attack_damage / (1.0 + muscle_damage_bonus)
+		damage = base_damage * (1.0 + muscle_damage_bonus + _fury_bonus)
+	return unit_abilities.outgoing_damage(damage) if unit_abilities != null and not is_dead else damage
 
 
 func effective_infection_chance() -> float:
@@ -436,6 +445,8 @@ func take_damage(amount: float, direction := Vector2.ZERO, organic_melee := fals
 
 	var previous_health := current_health
 	var reduction := damage_reduction + (ranged_damage_reduction if ranged else 0.0)
+	if unit_abilities != null:
+		reduction = unit_abilities.incoming_reduction(reduction, ranged)
 	current_health = maxf(current_health - amount * maxf(1.0 - reduction, 0.0), 0.0)
 	queue_redraw()
 	if current_health < previous_health:
@@ -478,11 +489,15 @@ func _leave_slime_pool() -> void:
 
 
 func _die() -> void:
-	priority_targets.clear()
 	if is_dead:
 		return
 
 	is_dead = true
+	order_revision += 1
+	if unit_abilities != null:
+		unit_abilities.death()
+	_deferred_order.clear()
+	priority_targets.clear()
 	_clear_area_effects()
 	_melee_contacts.clear()
 	attack_move = null
@@ -541,6 +556,39 @@ func is_alive() -> bool:
 	return not is_dead
 
 
+func has_unit_action() -> bool:
+	return unit_abilities != null and not unit_abilities.active_id.is_empty()
+
+
+func blocks_unit_motion() -> bool:
+	return unit_abilities != null and unit_abilities.blocks_motion()
+
+
+func blocks_unit_attacks() -> bool:
+	return unit_abilities != null and unit_abilities.owns_attacks
+
+
+func can_start_unit_action() -> bool:
+	return (_pounce_elapsed < 0.0 and not clearing_building_exit
+		and (not is_instance_valid(building_task) or not building_task.controls_crossing(self)))
+
+
+func begin_unit_action() -> void:
+	if unit_abilities.owns_motion:
+		velocity = Vector2.ZERO
+		navigation_agent.velocity = Vector2.ZERO
+		_cancel_crowd_displacement()
+	if unit_abilities.owns_attacks:
+		attack_cycle.interrupt()
+
+
+func end_unit_action() -> void:
+	if is_dead or not is_inside_tree() or not can_process() or is_queued_for_deletion():
+		return
+	if not _deferred_order.is_empty():
+		_apply_deferred_order()
+
+
 func can_receive_player_orders() -> bool:
 	return not is_dead and not clearing_building_exit and not is_instance_valid(interior_building)
 
@@ -556,8 +604,77 @@ func engage_close_exterior_resident() -> bool:
 	return false
 
 
+func _defer_order(command: Dictionary, horde: RefCounted = null) -> void:
+	if horde != null:
+		command.horde = weakref(horde)
+		command.revision = horde.move_revision
+	_deferred_order = command
+
+
+func _accept_order() -> bool:
+	order_revision += 1
+	if has_unit_action():
+		return false
+	_deferred_order.clear()
+	return true
+
+
+func _apply_deferred_order() -> void:
+	var command := _deferred_order
+	_deferred_order = {}
+	if not can_receive_player_orders():
+		return
+	var from_horde := command.has("horde")
+	if from_horde:
+		var horde: RefCounted = command.horde.get_ref()
+		if horde == null or horde.move_revision != command.revision:
+			return
+	match command.kind:
+		&"move", &"attack_move":
+			var destination: Vector2 = command.destination
+			var map := navigation_agent.get_navigation_map()
+			if not destination.is_finite() or not map.is_valid() or NavigationServer2D.map_get_iteration_id(map) == 0:
+				issue_player_area_hold_order()
+				return
+			var path := NavigationServer2D.map_get_path(map, global_position, destination, true, navigation_agent.navigation_layers)
+			if path.is_empty() or path[-1].distance_to(destination) > navigation_agent.target_desired_distance:
+				issue_player_area_hold_order()
+				return
+			if command.kind == &"move":
+				issue_player_area_move_order(destination, command.tactical)
+			else:
+				issue_attack_move_order(destination)
+		&"attack":
+			var targets: Array[Node2D] = []
+			for reference in command.targets:
+				var opponent: Node2D = reference.get_ref()
+				if _valid_priority_target(opponent):
+					targets.append(opponent)
+			if targets.is_empty():
+				issue_player_area_hold_order()
+				return
+			issue_player_attack_order(targets)
+		&"assault":
+			var building: Node = command.building.get_ref()
+			if is_instance_valid(building) and building.is_inside_tree() and not building.is_queued_for_deletion():
+				issue_player_building_order(building)
+			else:
+				issue_player_area_hold_order()
+			return
+		&"hold":
+			issue_player_area_hold_order()
+			if command.get("cancel", false):
+				aggro_reacquire_delay = 0.0
+			return
+	if from_horde:
+		follows_horde_order = true
+
+
 func issue_player_building_order(building: Node) -> void:
 	if not can_receive_player_orders() or not is_instance_valid(building):
+		return
+	if not _accept_order():
+		_defer_order({"kind": &"assault", "building": weakref(building)})
 		return
 	_prepare_for_player_order()
 	has_target = false
@@ -570,11 +687,14 @@ func issue_player_move_order(destination: Vector2) -> void:
 	issue_player_area_move_order(destination)
 
 
-func issue_player_area_move_order(destination: Vector2, continue_tactical := false) -> void:
+func issue_player_area_move_order(destination: Vector2, continue_tactical := false, horde: RefCounted = null) -> void:
 	if not can_receive_player_orders():
 		return
 
 	var tactical := continue_tactical or _tactical_move_order or is_instance_valid(aggro_target) or is_assaulting_building()
+	if not _accept_order():
+		_defer_order({"kind": &"move", "destination": destination, "tactical": tactical}, horde)
+		return
 	_prepare_for_player_order()
 	_tactical_move_order = tactical
 	target_position = destination
@@ -588,8 +708,11 @@ func _start_march() -> void:
 	queue_redraw()
 
 
-func issue_attack_move_order(destination: Vector2) -> void:
+func issue_attack_move_order(destination: Vector2, horde: RefCounted = null) -> void:
 	if not can_receive_player_orders():
+		return
+	if not _accept_order():
+		_defer_order({"kind": &"attack_move", "destination": destination}, horde)
 		return
 	target_position = destination
 	# Redirecting the advance must not restart a swing, a jump or the leash.
@@ -604,10 +727,13 @@ func issue_attack_move_order(destination: Vector2) -> void:
 	_start_march()
 
 
-func issue_player_area_hold_order() -> void:
+func issue_player_area_hold_order(horde: RefCounted = null) -> void:
 	if not can_receive_player_orders():
 		return
 
+	if not _accept_order():
+		_defer_order({"kind": &"hold"}, horde)
+		return
 	_prepare_for_player_order()
 	has_target = false
 	has_player_order = false
@@ -620,7 +746,14 @@ func issue_player_area_hold_order() -> void:
 
 
 func cancel_horde_order() -> void:
-	if not follows_horde_order or not can_receive_player_orders():
+	if not can_receive_player_orders():
+		return
+	if has_unit_action():
+		if _deferred_order.has("horde") or (_deferred_order.is_empty() and follows_horde_order):
+			order_revision += 1
+			_defer_order({"kind": &"hold", "cancel": true})
+		return
+	if not follows_horde_order:
 		return
 	issue_player_area_hold_order()
 	aggro_reacquire_delay = 0.0
@@ -682,7 +815,10 @@ func engage_defender(defender: Node2D) -> bool:
 	# A nearby autonomous defender uses the same combat cycle as aggro.
 	if is_dead or _pounce_elapsed >= 0.0 or not _can_reach_melee(defender):
 		return false
-	if has_player_order or (is_instance_valid(aggro_target) and aggro_target != defender):
+	if (blocks_unit_motion() or blocks_unit_attacks()) and defender.is_encounter_owner(self):
+		return true
+	if (blocks_unit_motion() or blocks_unit_attacks() or has_player_order
+			or (is_instance_valid(aggro_target) and aggro_target != defender)):
 		# A defender may hit a withdrawing unit without overriding its order.
 		return defender.begin_encounter(zombie_visual.color, self, true)
 	if not defender.begin_encounter(zombie_visual.color, self): return false
@@ -695,7 +831,8 @@ func engage_defender(defender: Node2D) -> bool:
 
 
 func _on_encounter_attack_timer_timeout(opponent: Node = aggro_target) -> void:
-	if is_dead or not is_instance_valid(opponent) or opponent != aggro_target or not aggro_target.is_encounter_owner(self):
+	if (is_dead or blocks_unit_attacks() or not is_instance_valid(opponent)
+			or opponent != aggro_target or not aggro_target.is_encounter_owner(self)):
 		attack_cycle.interrupt()
 		return
 	if not _can_reach_melee(aggro_target):
@@ -896,6 +1033,8 @@ func _follow_in_contact(target: Node2D, delta: float) -> bool:
 
 
 func _start_encounter_attack_timer() -> void:
+	if blocks_unit_attacks():
+		return
 	if _is_mission_runner() and not is_instance_valid(interior_building):
 		_last_pounce_target = aggro_target
 		_pounce_closed_gap = true
@@ -929,7 +1068,7 @@ func _update_pounce_readiness() -> void:
 
 func _try_begin_pounce(target: Node2D, distance: float) -> bool:
 	if (
-		not _is_mission_runner() or target == _last_pounce_target
+		not _is_mission_runner() or has_unit_action() or target == _last_pounce_target
 		or distance <= INFECTION_DISTANCE or distance > POUNCE_RANGE
 		or is_instance_valid(interior_building) or not $EncounterAttackTimer.is_stopped()
 		or not (target.is_available_for_infection() or target.can_join_encounter())
@@ -1126,6 +1265,10 @@ func _update_regeneration(delta: float) -> void:
 
 
 func _exit_tree() -> void:
+	_deferred_order.clear()
+	if unit_abilities != null:
+		unit_abilities.shutdown()
+		unit_abilities = null
 	_clear_area_effects()
 
 
@@ -1165,7 +1308,15 @@ func _physics_process(delta: float) -> void:
 		_advance_fury(delta)
 	if regeneration_rate > 0.0 and not is_dead and current_health > 0.0 and current_health < max_health * REGENERATION.cap:
 		_update_regeneration(rest_delta)
-	if is_dead or is_instance_valid(building_task):
+	if is_dead:
+		return
+	if unit_abilities != null:
+		if not has_unit_action() and not _deferred_order.is_empty():
+			_apply_deferred_order()
+		unit_abilities.update(delta)
+		if is_dead or blocks_unit_motion():
+			return
+	if is_instance_valid(building_task):
 		return
 	if _pounce_elapsed >= 0.0:
 		_advance_pounce(delta)
@@ -1396,7 +1547,7 @@ func _is_waiting_for_crowd_to_yield(direction: Vector2) -> bool:
 
 
 func _on_navigation_agent_velocity_computed(safe_velocity: Vector2) -> void:
-	if is_instance_valid(building_task) or _pounce_elapsed >= 0.0:
+	if is_instance_valid(building_task) or _pounce_elapsed >= 0.0 or blocks_unit_motion():
 		return
 	if not is_dead and melee_route.last_update == Engine.get_physics_frames():
 		return
@@ -1423,6 +1574,8 @@ func hit_blocking_barricade() -> void:
 
 
 func _attack_barricade(section: StaticBody2D) -> void:
+	if blocks_unit_attacks():
+		return
 	stalled_seconds = 0.0
 	recovery_blocked_seconds = 0.0
 	if barricade_attack_remaining <= 0.0:
@@ -1453,6 +1606,7 @@ func _receive_crowd_push(
 ) -> void:
 	if (
 		is_dead
+		or blocks_unit_motion()
 		or is_instance_valid(building_task)
 		or has_player_order
 		or aggro_target != null
@@ -1531,7 +1685,7 @@ func _finish_movement_target() -> void:
 	if aggro_target == null and has_player_order:
 		attack_move = null
 		has_player_order = false
-		var retry_horde_move := follows_horde_order and not last_move_reached
+		var retry_horde_move := follows_horde_order and not last_move_reached and _deferred_order.is_empty()
 		follows_horde_order = false
 		aggro_reacquire_delay = AGGRO_REACQUIRE_DELAY_SECONDS
 		if retry_horde_move:
@@ -1542,8 +1696,16 @@ func _finish_movement_target() -> void:
 
 
 
-func issue_player_attack_order(targets: Array[Node2D], first: int = 0) -> void:
+func issue_player_attack_order(targets: Array[Node2D], first: int = 0, horde: RefCounted = null) -> void:
 	if not can_receive_player_orders(): return
+	if not _accept_order():
+		var references: Array[WeakRef] = []
+		for i in targets.size():
+			var opponent := targets[(i + first) % targets.size()]
+			if is_instance_valid(opponent):
+				references.append(weakref(opponent))
+		_defer_order({"kind": &"attack", "targets": references}, horde)
+		return
 	# Reissuing an area attack can reorder the list without changing the combatant.
 	var continuing: bool = (
 		not has_player_order and not is_instance_valid(building_task)
@@ -1561,8 +1723,13 @@ func issue_player_attack_order(targets: Array[Node2D], first: int = 0) -> void:
 	if _pounce_elapsed < 0.0:
 		_update_priority_attack()
 
+func _valid_priority_target(opponent: Node2D) -> bool:
+	return (is_instance_valid(opponent) and not opponent.is_queued_for_deletion()
+		and opponent.is_alive() and not is_instance_valid(opponent.interior_building))
+
+
 func _update_priority_attack(delta := 0.0) -> bool:
-	priority_targets = priority_targets.filter(func(target): return is_instance_valid(target) and target.is_alive() and not is_instance_valid(target.interior_building))
+	priority_targets = priority_targets.filter(_valid_priority_target)
 	if priority_targets.is_empty():
 		follows_horde_order = false
 		if is_instance_valid(aggro_target): aggro_target.leave_encounter(self)

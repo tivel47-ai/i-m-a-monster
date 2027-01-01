@@ -46,7 +46,8 @@ func _issue_area(kind: Order, center: Vector2, radius: float, units: Array[Node]
 	for unit in units:
 		if unit.is_assaulting_building():
 			withdrawing.append(unit)
-			unit.building_task.cancel_assault(unit)
+			if not unit.has_unit_action():
+				unit.building_task.cancel_assault(unit)
 	var reserved: Array[Vector2] = []
 	move_slots = mission.placement.assign_horde_positions(center, radius, units, reserved)
 	for unit in units:
@@ -55,6 +56,7 @@ func _issue_area(kind: Order, center: Vector2, radius: float, units: Array[Node]
 
 func issue_attack(targets: Array[Node2D], units: Array[Node]) -> void:
 	assault_feedback = ""
+	move_revision += 1
 	order = Order.ATTACK
 	attack_targets = targets
 	move_slots.clear()
@@ -70,12 +72,13 @@ func _apply_move(unit: Node, continue_tactical := false) -> void:
 		if not unit.horde_move_failed.is_connected(on_failure):
 			unit.horde_move_failed.connect(on_failure)
 		if order == Order.ATTACK_MOVE:
-			unit.issue_attack_move_order(move_slots[unit])
+			unit.issue_attack_move_order(move_slots[unit], self)
 		else:
-			unit.issue_player_area_move_order(move_slots[unit], continue_tactical)
-		unit.follows_horde_order = true
+			unit.issue_player_area_move_order(move_slots[unit], continue_tactical, self)
+		if not unit.has_unit_action():
+			unit.follows_horde_order = true
 	else:
-		unit.issue_player_area_hold_order()
+		unit.issue_player_area_hold_order(self)
 
 
 func _on_move_failed(tactical: bool, unit: Node) -> void:
@@ -84,12 +87,13 @@ func _on_move_failed(tactical: bool, unit: Node) -> void:
 	retried_moves[unit] = true
 	# Let the group settle after existing navigation recovery gives up.
 	var retry_timer := mission.get_tree().create_timer(MOVE_RETRY_DELAY, false)
-	retry_timer.timeout.connect(_retry_move.bind(unit, move_revision, tactical), CONNECT_ONE_SHOT)
+	retry_timer.timeout.connect(_retry_move.bind(unit, move_revision, tactical, unit.order_revision), CONNECT_ONE_SHOT)
 
 
-func _retry_move(unit: Node, revision: int, tactical: bool) -> void:
+func _retry_move(unit: Node, revision: int, tactical: bool, unit_revision: int) -> void:
 	if order in [Order.MOVE, Order.ATTACK_MOVE] and move_revision == revision and is_instance_valid(unit) and (
-		move_slots.has(unit) and unit.can_receive_player_orders() and not unit.is_assaulting_building()
+		unit.order_revision == unit_revision and not unit.is_queued_for_deletion()
+		and move_slots.has(unit) and unit.can_receive_player_orders() and not unit.is_assaulting_building()
 		and not unit.follows_horde_order and not is_instance_valid(unit.aggro_target) and is_instance_valid(mission)
 		and mission.can_process()
 	):
@@ -101,8 +105,9 @@ func _retry_move(unit: Node, revision: int, tactical: bool) -> void:
 
 
 func _apply_attack(unit: Node) -> void:
-	unit.issue_player_attack_order(attack_targets, next_attacker % attack_targets.size())
-	unit.follows_horde_order = true
+	unit.issue_player_attack_order(attack_targets, next_attacker % attack_targets.size(), self)
+	if not unit.has_unit_action():
+		unit.follows_horde_order = true
 	next_attacker += 1
 
 
@@ -111,7 +116,8 @@ func refresh_attack_order() -> bool:
 		return false
 	for index in range(attack_targets.size() - 1, -1, -1):
 		var target := attack_targets[index]
-		if not is_instance_valid(target) or not target.is_alive() or is_instance_valid(target.interior_building):
+		if (not is_instance_valid(target) or target.is_queued_for_deletion()
+				or not target.is_alive() or is_instance_valid(target.interior_building)):
 			attack_targets.remove_at(index)
 	if attack_targets.is_empty():
 		order = Order.NONE
@@ -140,7 +146,8 @@ func _assign_additional_slot(unit: Node, reserved: Array[Vector2], start_outside
 			continue
 		var destination: Vector2 = move_slots[other]
 		if other.can_receive_player_orders() and (
-			other.follows_horde_order or other.global_position.distance_squared_to(destination) <= MOVE_SLOT_OCCUPANCY_DISTANCE_SQUARED
+			other.follows_horde_order or other.has_unit_action()
+			or other.global_position.distance_squared_to(destination) <= MOVE_SLOT_OCCUPANCY_DISTANCE_SQUARED
 		):
 			reserved.append(destination)
 	var newcomers: Array[Node] = [unit]
@@ -153,6 +160,7 @@ func cancel() -> void:
 	assault_feedback = ""
 	if order == Order.NONE:
 		return
+	move_revision += 1
 	order = Order.NONE
 	move_slots.clear()
 	retried_moves.clear()

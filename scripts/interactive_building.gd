@@ -215,6 +215,10 @@ func blocks_regeneration(zombie: CharacterBody2D) -> bool:
 	return attackers.has(zombie) or _crossing == zombie or (battle_active and zombie.interior_building == self)
 
 
+func controls_crossing(zombie: CharacterBody2D) -> bool:
+	return _crossing == zombie or _vacating.has(zombie)
+
+
 func order_assault(zombie: CharacterBody2D) -> void:
 	zombie.building_task = self
 	attackers[zombie] = {"next_hit": _elapsed}
@@ -296,6 +300,8 @@ func _physics_process(delta: float) -> void:
 
 func _remove_unavailable(delta: float) -> void:
 	for actor in _vacating.keys():
+		if is_instance_valid(actor) and actor.is_in_group("player_units") and actor.blocks_unit_motion():
+			continue
 		if not is_instance_valid(actor) or not actor.is_alive() or _displace_outside(actor):
 			if is_instance_valid(actor):
 				actor.remove_collision_exception_with(layout.threshold)
@@ -384,6 +390,8 @@ func _choose_crossing() -> void:
 		var nearest: Node2D
 		var distance := INF
 		for actor in departing:
+			if actor.is_in_group("player_units") and actor.blocks_unit_motion():
+				continue
 			if _elapsed < float(_exit_retry_after.get(actor, 0.0)):
 				continue
 			if actor.is_in_group("player_units") or not _entrance_threatened():
@@ -400,7 +408,7 @@ func _choose_crossing() -> void:
 		var nearest: CharacterBody2D
 		var distance := INF
 		for zombie in attackers:
-			if _exterior_combat(zombie):
+			if zombie.blocks_unit_motion() or _exterior_combat(zombie):
 				continue
 			var distance_to_door: float = zombie.global_position.distance_squared_to(layout.exterior(0.0))
 			if distance_to_door < distance:
@@ -714,7 +722,7 @@ func _update_attackers(delta: float) -> void:
 	var blocked := _blocked()
 	var available: Array[Node2D] = []
 	for zombie in attackers.keys():
-		if zombie != _crossing and not _exterior_combat(zombie):
+		if zombie != _crossing and not zombie.blocks_unit_motion() and not _exterior_combat(zombie):
 			available.append(zombie)
 	_assign_attack_stations(available, blocked)
 	if _doorway_actor != _crossing and (not blocked or not _attack_stations.has(_doorway_actor)):
@@ -736,7 +744,7 @@ func _update_attackers(delta: float) -> void:
 				_step(zombie, point, speed, delta, true)
 			if side == 0.0 and _cottage_entrance and not is_instance_valid(_crossing):
 				_sort_doorway_actor(zombie)
-			if _elapsed >= float(order.next_hit) and zombie.global_position.distance_to(point) <= 6.0:
+			if not zombie.blocks_unit_attacks() and _elapsed >= float(order.next_hit) and zombie.global_position.distance_to(point) <= 6.0:
 				order.next_hit = _elapsed + zombie.effective_attack_interval()
 				var door_edge := maxf(layout.half_width - 2.0, 0.0)
 				zombie.present_melee_execution(layout.exterior(0.0, clampf(side, -door_edge, door_edge)))
@@ -956,7 +964,7 @@ func _displace_outside(actor: CharacterBody2D) -> bool:
 func _update_battle(delta: float) -> void:
 	var single_file := _single_file_entrance()
 	for zombie in monsters:
-		if zombie == _crossing:
+		if zombie == _crossing or zombie.blocks_unit_motion():
 			continue
 		var target: Node2D = _nearest_reachable(zombie, residents, true)
 		if target != zombie.aggro_target:

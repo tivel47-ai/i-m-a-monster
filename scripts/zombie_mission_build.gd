@@ -5,6 +5,8 @@ signal area_cast(id: String, point: Vector2)
 const PROGRESSION = preload("res://scripts/zombie_progression.gd")
 const ZOMBIE = preload("res://scripts/zombie.gd")
 const BALANCE = preload("res://scripts/mission_one_unit_balance.gd")
+const UNIT_ABILITIES = preload("res://scripts/zombie_unit_abilities.gd")
+const UNIT_RUNTIME = preload("res://scripts/unit_ability_runtime.gd")
 const LEGACY_FORMS := {
 	PROGRESSION.BRUTE: {"health": 2.0, "speed": 0.65, "damage": 1.5, "interval": 2.0, "infection": 0.02},
 	PROGRESSION.HOUND: {"health": 0.70, "speed": 1.25, "damage": 0.70, "interval": 1.0, "infection": 0.15},
@@ -28,9 +30,13 @@ var revealed_development := false
 var _character_width: float
 var _use_mission_unit_balance: bool
 var _developer_abilities: Array[String] = []
+var _unit_snapshot: Dictionary
 
 
-func _init(saved_build: Dictionary, character_width: float, use_mission_unit_balance := false) -> void:
+func _init(saved_build: Dictionary, character_width: float, use_mission_unit_balance := false,
+		unit_investments: Dictionary = {}, implementations: Dictionary = UNIT_ABILITIES.IMPLEMENTATIONS,
+		definitions: Dictionary = UNIT_ABILITIES.DEFINITIONS) -> void:
+	_unit_snapshot = UNIT_ABILITIES.snapshot(unit_investments, implementations, definitions)
 	_character_width = character_width
 	_use_mission_unit_balance = use_mission_unit_balance
 	infection_effects = PROGRESSION.Infection.effects_for(saved_build)
@@ -94,9 +100,13 @@ func roll_conversion_form() -> String:
 
 
 func prepare_zombie(zombie: Node, converted: bool, selected_form: Variant = null) -> void:
-	var form: String = selected_form if selected_form != null else ""
-	if converted and selected_form == null:
+	var form: String
+	if selected_form != null:
+		form = UNIT_ABILITIES.runtime_form(selected_form)
+	elif converted:
 		form = roll_conversion_form()
+	else:
+		form = UNIT_ABILITIES.runtime_form(zombie.zombie_form, zombie.is_brute)
 	apply_form(zombie, form, _use_mission_unit_balance)
 	var bonuses := passive_bonuses(build, form)
 	zombie.max_health *= 1.0 + bonuses.health
@@ -104,6 +114,15 @@ func prepare_zombie(zombie: Node, converted: bool, selected_form: Variant = null
 	zombie.infection_chance += bonuses.infection
 	zombie.entrance_damage_bonus = bonuses.entrance
 	apply_combat_passives(zombie, bonuses)
+	prepare_unit_abilities(zombie)
+
+
+func prepare_unit_abilities(zombie: Node) -> void:
+	if _unit_snapshot.is_empty() or zombie.unit_abilities != null:
+		return
+	var form := UNIT_ABILITIES.form_key(zombie.zombie_form, zombie.is_brute)
+	if _unit_snapshot.has(form):
+		zombie.unit_abilities = UNIT_RUNTIME.new(zombie, _unit_snapshot[form])
 
 
 static func apply_combat_passives(zombie: Node, bonuses: Dictionary) -> void:

@@ -152,8 +152,12 @@ func _enter_tree() -> void:
 	for unit in find_children("*", "CharacterBody2D", true, false):
 		if unit.has_method("configure_mission_balance"):
 			_configure_resident_balance(unit)
-		elif mission_build == null and unit.is_in_group("player_units"):
-			ZOMBIE_MISSION_BUILD.apply_form(unit, unit.zombie_form, true)
+		elif unit.is_in_group("player_units"):
+			if mission_build == null:
+				var form := ZOMBIE_MISSION_BUILD.UNIT_ABILITIES.runtime_form(unit.zombie_form, unit.is_brute)
+				ZOMBIE_MISSION_BUILD.apply_form(unit, form, true)
+			else:
+				mission_build.prepare_unit_abilities(unit)
 
 
 func _ready() -> void:
@@ -576,10 +580,12 @@ func developer_place(kind: String, world_position: Vector2) -> bool:
 	if CATALOG.ZOMBIE_TYPES.has(kind):
 		var zombie := ZOMBIE_SCENE.instantiate()
 		zombie.position = to_local(position_on_map)
-		var form := "" if kind == "zombie" else kind
+		var form := ZOMBIE_MISSION_BUILD.UNIT_ABILITIES.runtime_form(kind)
 		ZOMBIE_MISSION_BUILD.apply_form(zombie, form, use_mission_unit_balance)
 		if use_mission_unit_balance and mission_build != null:
 			ZOMBIE_MISSION_BUILD.apply_combat_passives(zombie, ZOMBIE_MISSION_BUILD.passive_bonuses(mission_build.build, form))
+		if mission_build != null:
+			mission_build.prepare_unit_abilities(zombie)
 		add_child(zombie)
 		if horde_commands != null:
 			horde_commands.inherit(zombie)
