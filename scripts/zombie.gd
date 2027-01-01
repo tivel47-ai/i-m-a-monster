@@ -230,6 +230,26 @@ func _uses_form_sprites(flag: StringName) -> bool:
 	return false
 
 
+func present_grasp(phase: StringName, direction: Vector2, elapsed: float, reaction: StringName) -> void:
+	if _ordinary_visual != null:
+		_ordinary_visual.show_grasp(phase, direction, elapsed, reaction)
+
+
+func play_grasp_sound() -> void:
+	if _audio != null and _audio.owns(self):
+		_audio.play_attached(&"zombie.ordinary.attack", self, interior_building)
+
+
+func end_grasp_presentation(reason: StringName) -> void:
+	if _ordinary_visual != null:
+		_ordinary_visual.end_grasp(reason)
+
+
+func verify_grasp_contact() -> void:
+	if unit_abilities != null:
+		unit_abilities.verify_contact()
+
+
 func play_attack_visual(world_point: Vector2) -> void:
 	_regeneration_time = 0.0
 	if _brute_visual != null:
@@ -989,6 +1009,8 @@ func _resume_attack_move() -> void:
 
 func _pursue_aggro_target(delta: float, ordered := false) -> bool:
 	var target := aggro_target
+	if delta > 0.0 and unit_abilities != null and unit_abilities.try_combat_action(target):
+		return true
 	var distance := global_position.distance_to(target.global_position)
 	var obstruction := _barricade_on_approach(target)
 	if not obstruction.is_empty():
@@ -1317,6 +1339,8 @@ func _physics_process(delta: float) -> void:
 		if is_dead or blocks_unit_motion():
 			return
 	if is_instance_valid(building_task):
+		if unit_abilities != null and is_instance_valid(aggro_target) and aggro_target.is_encounter_owner(self):
+			unit_abilities.try_combat_action(aggro_target)
 		return
 	if _pounce_elapsed >= 0.0:
 		_advance_pounce(delta)
@@ -1370,6 +1394,8 @@ func _physics_process(delta: float) -> void:
 		var leash := attack_move.leash if attack_move != null else INF
 		if melee_route.update(self, aggro_target, INFECTION_DISTANCE, origin, leash) and melee_route.path.size() != 1:
 			_try_other_melee_target()
+			if blocks_unit_motion():
+				return
 			if aggro_target.is_encounter_owner(self):
 				navigation_agent.velocity = Vector2.ZERO
 				return
@@ -1782,6 +1808,8 @@ func _try_melee_approach(candidate: Node2D, origin := Vector2.INF, leash := INF)
 		if not _can_reach_melee(candidate) or not candidate.begin_encounter(zombie_visual.color, self):
 			return false
 		aggro_target = candidate
+		if unit_abilities != null and unit_abilities.try_combat_action(candidate):
+			return true
 		_start_encounter_attack_timer()
 		return true
 	if not melee_route.try_target(self, candidate, INFECTION_DISTANCE, origin, leash):

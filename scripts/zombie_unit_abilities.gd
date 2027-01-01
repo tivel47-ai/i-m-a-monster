@@ -19,6 +19,7 @@ const DEFINITIONS := {
 		"parameters": {
 			"activation_probability": 0.15, "range_multiplier": 2.0, "speed_multiplier": 2.0,
 			"grab_seconds": 1.0, "bite_attempts": 3, "bite_damage_fraction": 0.2,
+			"bite_offsets": [0.20, 0.50, 0.80],
 			"maximum_damage_fraction": 0.6, "infection_multiplier": 1.25, "rear_degrees": 120,
 			"rear_probability": 1.0, "front_health_factor": 0.75,
 		},
@@ -38,7 +39,7 @@ const DEFINITIONS := {
 		"parameters": {"probability": 0.05, "delay_seconds": 10.0, "health_fraction": 0.3},
 	},
 }
-const IMPLEMENTATIONS := {}
+const IMPLEMENTATIONS := {HUNGRY_GRASP: preload("res://scripts/hungry_grasp.gd")}
 
 
 static func form_key(form: String, is_brute := false) -> String:

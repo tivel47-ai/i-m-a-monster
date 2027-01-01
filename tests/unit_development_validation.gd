@@ -172,7 +172,8 @@ func check_persistence() -> void:
 	var unit := ZOMBIE.instantiate()
 	snapshot.prepare_zombie(unit, false)
 	check(snapshot.unlocked_unit_abilities("") == IDS.slice(0, 2) and snapshot.unlocked_unit_abilities("", true).is_empty()
-		and unit.unit_abilities == null and snapshot.uses_for(P.HUNGER) > 0, "Applied IDs remain distinct from executable handlers")
+		and unit.unit_abilities != null and unit.unit_abilities._handlers.keys() == [U.HUNGRY_GRASP]
+		and snapshot.uses_for(P.HUNGER) > 0, "Only the implemented ID becomes executable")
 	unit.free()
 	var synthetic_build := BUILD.new(profile.state, 7.8, true, null, {U.HORDE_FURY: Handler})
 	var a := ZOMBIE.instantiate()

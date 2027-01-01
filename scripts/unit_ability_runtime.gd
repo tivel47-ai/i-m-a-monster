@@ -22,6 +22,7 @@ var _definitions := {}
 var _handlers := {}
 var _passives: Array[RefCounted] = []
 var _updates: Array[RefCounted] = []
+var _combat_actions: Array[RefCounted] = []
 var _last_event := {}
 var _random := RandomNumberGenerator.new()
 var _sample: Callable
@@ -48,6 +49,8 @@ func _init(unit: Node2D, available: Dictionary, sample := Callable()) -> void:
 			_passives.append(handler)
 		if handler.has_method("update"):
 			_updates.append(handler)
+		if handler.has_method("try_combat_action"):
+			_combat_actions.append(handler)
 
 
 func definition(id: String) -> Dictionary:
@@ -153,6 +156,17 @@ func update(delta: float) -> void:
 		handler.advance(self, _token, delta)
 
 
+func try_combat_action(opponent: Node2D) -> bool:
+	if not _living() or _closing or not active_id.is_empty() or not actor.can_start_unit_action():
+		return false
+	if not _valid_target(opponent):
+		return false
+	for handler in _combat_actions:
+		if handler.try_combat_action(self, opponent):
+			return true
+	return false
+
+
 func start(id: String, opponent: Node2D, initial_phase: StringName,
 		reserve_motion := true, reserve_attacks := true) -> int:
 	if (not _living() or _closing or not active_id.is_empty()
@@ -203,6 +217,15 @@ func resolve(token: int, outcome: StringName) -> void:
 
 func blocks_motion() -> bool:
 	return owns_motion or _last_motion_frame == Engine.get_physics_frames()
+
+
+func interrupt(reason: StringName) -> void:
+	finish(_token, reason)
+
+
+func verify_contact() -> void:
+	if not active_id.is_empty() and _handlers[active_id].has_method("verify_contact"):
+		_handlers[active_id].verify_contact(self)
 
 
 ## All terminal paths consume the token before notifying listeners or resuming orders.

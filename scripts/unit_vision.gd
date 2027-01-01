@@ -13,6 +13,7 @@ var _alert: VILLAGE_ALERT
 var _last_position: Vector2
 var _fallback_angle := PI / 4.0
 var _pose_angle := INF
+var _locked_angle := INF
 
 
 static func attach(actor: Node2D, visual: Sprite2D, view_radius: float, full_circle := false) -> Node:
@@ -58,7 +59,18 @@ func face_for_pose(direction: Vector2) -> void:
 	_pose_angle = INF if direction.is_zero_approx() else snappedf(direction.angle(), DIRECTION_STEP)
 
 
+func lock_facing() -> void:
+	_locked_angle = facing_angle()
+
+
+func unlock_facing() -> void:
+	_locked_angle = INF
+	_last_position = _actor.global_position
+
+
 func facing_angle() -> float:
+	if _locked_angle != INF:
+		return _locked_angle
 	if _pose_angle != INF:
 		return _pose_angle
 	if _visual != null:

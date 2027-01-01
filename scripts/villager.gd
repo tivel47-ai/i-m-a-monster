@@ -40,6 +40,13 @@ const HIDDEN_INFECTION_GROUP := &"hidden_zombie_infections"
 const MONSTER_CONTACT_DISTANCE := ZOMBIE.INFECTION_DISTANCE
 
 var visual_ui_offset_y := 0.0
+var grasp_holder: Node2D
+var grasp_rear := false
+var grasp_defense: Callable
+var _grasp_pose: Transform2D
+var _grasp_was_processing := false
+var _grasp_counter_time := -1.0
+var _defense_reaction: Tween
 
 signal converted(villager: Node)
 signal died(villager: Node)
@@ -636,7 +643,7 @@ func _physics_process(delta: float) -> void:
 	if not _peaceful_step and local_warning.attention_point.is_finite():
 		local_warning.cancel_look()
 	if infection_state == InfectionState.IN_COLLISION:
-		if (not _retreat_step and has_civilian_melee_weapon()
+		if (not is_restrained() and not _retreat_step and has_civilian_melee_weapon()
 			and not is_instance_valid(building_task) and not threat_reaction.is_exposure_frozen()):
 			close_civilian_melee_gap(delta)
 		combat_movement.update_retreat(_retreat_step, global_position, delta)
@@ -654,6 +661,9 @@ func _update_actions(delta: float) -> void:
 		_refresh_melee_contacts()
 	if threat_reaction.is_exposure_frozen():
 		threat_reaction.update_exposure_freeze(delta)
+		return
+	if is_restrained():
+		velocity = Vector2.ZERO
 		return
 	if is_instance_valid(building_task):
 		if local_warning.attention_point.is_finite() and building_task == interior_building:
@@ -1200,7 +1210,7 @@ func _advance_local_zone_cycle(delta: float) -> void:
 
 
 func _on_navigation_velocity_computed(safe_velocity: Vector2) -> void:
-	if is_instance_valid(building_task):
+	if is_restrained() or is_instance_valid(building_task):
 		return
 	if not local_warning.look_direction.is_zero_approx():
 		velocity = Vector2.ZERO
@@ -1463,11 +1473,112 @@ func _leave_blood_pool() -> void:
 		fluids.settled(self, COMBAT_FLUIDS.Fluid.BLOOD, _body_sprite)
 
 
+func is_restrained() -> bool:
+	return is_instance_valid(grasp_holder)
+
+
+func can_be_grabbed() -> bool:
+	return (not is_restrained() and not is_queued_for_deletion()
+		and (is_available_for_infection() or can_join_encounter())
+		and (not is_instance_valid(building_task) or not building_task.controls_crossing(self)))
+
+
+## A future defense may veto the contact or a single bite. No defense is rolled here.
+func resolve_grasp_defense(holder: Node2D, stage: StringName) -> StringName:
+	return grasp_defense.call(holder, stage) if grasp_defense.is_valid() else &""
+
+
+func grasp_facing() -> Vector2:
+	if unit_vision != null:
+		return Vector2.from_angle(unit_vision.facing_angle())
+	if _body_sprite != null and _body_sprite.has_method("vision_direction"):
+		return Vector2.from_angle(PI / 2.0 - _body_sprite.vision_direction() * TAU / 8.0)
+	return Vector2.ZERO
+
+
+func acquire_grasp(holder: Node2D, rear: bool) -> bool:
+	if not can_be_grabbed():
+		return false
+	grasp_holder = holder
+	grasp_rear = rear
+	_grasp_counter_time = -1.0
+	_clear_grasp_defense()
+	if unit_vision != null:
+		unit_vision.lock_facing()
+	if _body_sprite != null:
+		_grasp_pose = _body_sprite.transform
+		_grasp_was_processing = _body_sprite.is_physics_processing()
+		_body_sprite.set_physics_process(false)
+	velocity = Vector2.ZERO
+	navigation_agent.velocity = Vector2.ZERO
+	combat_movement.update_retreat(false, global_position, 0.0)
+	if not begin_encounter(holder.zombie_visual.color, holder):
+		release_grasp(holder)
+		return false
+	return grasp_holder == holder and is_alive()
+
+
+func present_grasp(elapsed: float, reaction: StringName) -> void:
+	if _body_sprite == null or not is_restrained():
+		return
+	var direction := global_position.direction_to(grasp_holder.global_position)
+	var struggle := sin(elapsed * TAU * 3.0)
+	var counter := _grasp_counter_time >= 0.0 and elapsed - _grasp_counter_time < 0.14
+	var recoil := 0.0
+	if counter:
+		recoil = 3.0
+	elif reaction == &"bitten":
+		recoil = -2.0
+	elif reaction != &"":
+		recoil = -1.0
+	_body_sprite.transform = _grasp_pose
+	_body_sprite.position += direction * (recoil + struggle * 0.7)
+	_body_sprite.rotation += (0.12 if grasp_rear else -0.07) * direction.x + struggle * 0.06
+
+
+func present_grasp_defense(holder: Node2D, outcome: StringName) -> void:
+	if _body_sprite == null or outcome not in [&"block", &"evade"]:
+		return
+	_clear_grasp_defense()
+	_grasp_pose = _body_sprite.transform
+	var direction := holder.global_position.direction_to(global_position)
+	var offset := direction * 2.0 if outcome == &"block" else direction.orthogonal() * 4.0
+	_body_sprite.position += offset
+	_defense_reaction = create_tween().set_process_mode(Tween.TWEEN_PROCESS_PHYSICS)
+	_defense_reaction.tween_property(_body_sprite, "position", _grasp_pose.origin, 0.16)
+
+
+func _clear_grasp_defense() -> void:
+	if _defense_reaction != null and _defense_reaction.is_valid():
+		_defense_reaction.kill()
+		_body_sprite.position = _grasp_pose.origin
+	_defense_reaction = null
+
+
+func release_grasp(holder: Node2D) -> void:
+	if grasp_holder != holder:
+		return
+	grasp_holder = null
+	grasp_rear = false
+	if unit_vision != null:
+		unit_vision.unlock_facing()
+	if is_instance_valid(_body_sprite):
+		_body_sprite.transform = _grasp_pose
+		if not is_converted():
+			_body_sprite.set_physics_process(_grasp_was_processing)
+	if (is_alive() and not is_queued_for_deletion() and encounter_attack_timer.is_inside_tree()
+			and not encounter_participants.is_empty()):
+		_update_melee_cycle()
+
+
 func receive_knockback(motion: Vector2) -> void:
 	move_and_collide(motion)
+	if is_restrained():
+		grasp_holder.verify_grasp_contact()
 
 
-func receive_zombie_attack(amount: float, chance: float, zombie: Node2D, splash := false) -> void:
+func receive_zombie_attack(amount: float, chance: float, zombie: Node2D, splash := false,
+		infection_roll := Callable()) -> void:
 	if (
 		not is_alive()
 		or current_health <= 0.0
@@ -1478,13 +1589,20 @@ func receive_zombie_attack(amount: float, chance: float, zombie: Node2D, splash 
 
 	var can_be_infected := infection_state == InfectionState.IN_COLLISION or (
 		splash and infection_state == InfectionState.AVAILABLE)
-	if can_be_infected and infection_source == InfectionSource.NONE and randf() < clampf(chance, 0.0, 1.0):
-		var zombie_visual := zombie.get_node_or_null("Polygon2D") as Polygon2D
-		if zombie_visual != null:
-			converted_color = zombie_visual.color
-		_start_transformation(zombie, splash)
+	if can_be_infected and infection_source == InfectionSource.NONE:
+		var probability := clampf(chance, 0.0, 1.0)
+		var infected: bool = infection_roll.call(probability) if infection_roll.is_valid() else randf() < probability
+		if infected:
+			_apply_combat_infection(zombie, splash)
+	if is_alive():
+		take_damage(amount, zombie, not splash)
 
-	take_damage(amount, zombie, not splash)
+
+func _apply_combat_infection(zombie: Node2D, splash: bool) -> void:
+	var zombie_visual := zombie.get_node_or_null("Polygon2D") as Polygon2D
+	if zombie_visual != null:
+		converted_color = zombie_visual.color
+	_start_transformation(zombie, splash)
 
 
 func _start_transformation(zombie: Node2D = null, splash := false) -> void:
@@ -1517,6 +1635,7 @@ func _die(attacker: Node = null) -> void:
 		_complete_conversion()
 		return
 
+	_clear_grasp_defense()
 	killed_by_player_monster = is_instance_valid(attacker) and attacker.is_in_group("player_units")
 	infection_state = InfectionState.DEAD
 	_clear_infection_presentation()
@@ -1721,7 +1840,9 @@ func _on_encounter_attack_timer_timeout(participant: Node2D = encounter_attack_t
 		return
 	if escort != null and escort.catalog != null:
 		ranged_clock.spend(defense.elapsed, attack_interval, encounter_attack_timer.recovery)
-	if _church_visual != null:
+	if is_restrained():
+		_grasp_counter_time = grasp_holder.unit_abilities.phase_elapsed
+	elif _church_visual != null:
 		_church_visual.play_impact(participant.global_position - global_position, encounter_attack_timer.wait_time)
 	elif _guard_visual != null:
 		_guard_visual.play_impact(participant.global_position - global_position, encounter_attack_timer.wait_time)
@@ -1758,9 +1879,10 @@ func _can_counterattack() -> bool:
 	return combat_movement.can_counterattack() and priest_routine == null and get_meta("village_role", "") != "priest"
 
 
-func _valid_melee_target(opponent: Node) -> bool:
+func _valid_melee_target(opponent: Variant) -> bool:
 	return (
 		_can_counterattack() and is_instance_valid(opponent) and encounter_participants.has(opponent)
+		and not (grasp_rear and opponent == grasp_holder)
 		and opponent.has_method("take_damage") and in_melee_reach(opponent, melee_reach())
 	)
 
@@ -1788,6 +1910,7 @@ func _complete_conversion() -> void:
 	if not is_alive() or _transformation_suppressed:
 		return
 
+	_clear_grasp_defense()
 	infection_state = InfectionState.CONVERTED
 	transformation_timer.stop()
 	_clear_infection_presentation()

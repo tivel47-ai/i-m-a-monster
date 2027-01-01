@@ -390,7 +390,8 @@ func _choose_crossing() -> void:
 		var nearest: Node2D
 		var distance := INF
 		for actor in departing:
-			if actor.is_in_group("player_units") and actor.blocks_unit_motion():
+			if (actor.is_in_group("player_units") and actor.blocks_unit_motion()
+					or actor.has_method("is_restrained") and actor.is_restrained()):
 				continue
 			if _elapsed < float(_exit_retry_after.get(actor, 0.0)):
 				continue
@@ -418,6 +419,8 @@ func _choose_crossing() -> void:
 			_begin_crossing(nearest, false)
 	elif monsters.is_empty() and not shelter_queue.is_empty():
 		var next_resident := shelter_queue[0]
+		if next_resident.is_restrained():
+			return
 		var obstructed := signal_sealed and _blocked()
 		if next_resident == signal_operator:
 			if not next_resident.is_in_collision() and not obstructed:
@@ -981,6 +984,8 @@ func _update_battle(delta: float) -> void:
 		elif single_file and _make_room_for_entry(zombie, delta):
 			target.leave_encounter(zombie)
 			_melee_positions.erase(zombie)
+		elif zombie.unit_abilities != null and zombie.unit_abilities.try_combat_action(target):
+			_melee_positions.erase(zombie)
 		elif zombie.engage_defender(target):
 			_melee_positions.erase(zombie)
 			_foyer_positions.erase(zombie)
@@ -991,6 +996,8 @@ func _update_battle(delta: float) -> void:
 		elif not _advance_to_melee(zombie, target, delta) and layout.depth(zombie) > -34.0:
 			_idle_inside(zombie, delta)
 	for resident in residents:
+		if resident.is_restrained():
+			continue
 		if resident.threat_reaction.is_exposure_frozen():
 			continue
 		if not resident.is_available_for_infection() or resident.priest_routine != null:
@@ -1333,6 +1340,8 @@ func _path(from: Vector2, to: Vector2, nav: RID, tolerance: float) -> PackedVect
 
 
 func _step(actor: CharacterBody2D, goal: Vector2, speed: float, delta: float, bypass_units := false) -> void:
+	if actor.has_method("is_restrained") and actor.is_restrained():
+		return
 	if actor.has_method("barricade_speed_factor"):
 		speed *= actor.barricade_speed_factor()
 	var motion := (goal - actor.global_position).limit_length(speed * delta)

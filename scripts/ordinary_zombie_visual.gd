@@ -33,6 +33,8 @@ var _clip_row := -1
 var _clip_first := 0
 var _clip_time := 0.0
 var _clip_duration := 0.0
+var grasp_phase := &""
+var grasp_reaction := &""
 
 
 func _ready() -> void:
@@ -65,6 +67,8 @@ func _setup_sprite() -> void:
 func _physics_process(delta: float) -> void:
 	var displacement := _actor.global_position - _last_position
 	_last_position = _actor.global_position
+	if grasp_phase != &"":
+		return
 	var opponent: Variant = _actor.get("aggro_target")
 	var windup := _windup_progress(opponent)
 	if _clip_row == ART.Clip.HURT and windup >= 0.0:
@@ -105,6 +109,45 @@ func _physics_process(delta: float) -> void:
 
 func vision_direction() -> int:
 	return _direction
+
+
+func show_grasp(phase: StringName, direction: Vector2, elapsed: float, reaction: StringName) -> void:
+	grasp_phase = phase
+	grasp_reaction = reaction
+	_clip_row = -1
+	_aim(direction, false)
+	_direction = _desired_direction
+	_turn_time = 0.0
+	var frame := ART.CONTACT_FRAME
+	var lean := 0.0
+	if phase == &"lunge":
+		frame = mini(ART.CONTACT_FRAME, int(elapsed * 16.0))
+		lean = 0.14
+	else:
+		lean = 0.18 if phase == &"rear_grip" else 0.10
+		lean += sin(elapsed * TAU * 3.0) * 0.05
+		if reaction == &"bitten":
+			frame += 1
+			lean += 0.16
+		elif reaction != &"":
+			frame -= 1
+			lean -= 0.1
+	_show_cycle(ART.Clip.REACH, frame)
+	rotation = direction.x * lean
+	var reach := 2.0 if phase == &"lunge" else -4.0
+	position = Vector2(0, FEET_Y) + direction * (reach + lean * 7.0)
+
+
+func end_grasp(reason: StringName) -> void:
+	grasp_phase = &""
+	grasp_reaction = &""
+	position = Vector2(0, FEET_Y)
+	rotation = 0.0
+	_last_position = _actor.global_position
+	if reason in [&"missed", &"obstructed", &"block", &"evade"]:
+		_start_clip(ART.Clip.REACH, ART.CONTACT_FRAME, 0.14)
+	else:
+		_show_turn()
 
 
 func play_attack(direction: Vector2, interval: float) -> void:

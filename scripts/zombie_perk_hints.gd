@@ -83,18 +83,24 @@ static func unit_ability(id: String, form_name: String) -> Dictionary:
 	match id:
 		P.UNITS.HUNGRY_GRASP:
 			hint.title = "Голодная хватка"
-			hint.category = form_name + " · Автономная активная"
-			hint.description = "Голод заставляет мертвеца броситься на жертву и вцепиться в неё зубами."
-			hint.usage = "При входе человека в радиус зомби может рвануть к месту, где заметил цель. При контакте удерживает её и пытается укусить. Сзади укус гарантирован, спереди шанс растёт по мере потери здоровья жертвой."
+			hint.category = form_name + " · Активная, автоматическая"
+			hint.description = "Зомби бросается на противника, хватает его и пытается нанести три заразных укуса."
+			hint.usage = "При сближении зомби может рвануть к месту, где заметил цель. При контакте он удерживает её и кусает. Спереди и сбоку шанс укуса растёт с потерей здоровья жертвы. Сзади жертва не может ответить ударом."
+			hint.note = "Изучено автоматически при вложении %d Вируса в очаг." % spec.threshold
 			hint.stats = [
 				_row("Шанс при подходе", _percent(data.activation_probability, "%", false)),
-				_row("Дальность и скорость", "×%s и ×%s" % [_number(data.range_multiplier), _number(data.speed_multiplier)]),
+				_row("Радиус от дальности атаки", _percent(data.range_multiplier, "%", false)),
+				_row("От текущей скорости", _percent(data.speed_multiplier, "%", false)),
 				_row("Удержание", _seconds(data.grab_seconds)),
 				_row("Попытки укуса", str(data.bite_attempts)),
-				_row("Урон за укус", _percent(data.bite_damage_fraction, "%", false)),
+				_row("Урон от текущей атаки", _percent(data.bite_damage_fraction, "%", false)),
 				_row("Шанс заражения", "×" + _number(data.infection_multiplier)),
-				_row("Задний сектор", "%d°" % data.rear_degrees)]
-			hint.warnings = ["Препятствие останавливает рывок. Потеря контакта прерывает хватку."]
+				_row("Укус сзади в секторе %d°" % data.rear_degrees, _percent(data.rear_probability, "%", false)),
+				_row("Перезарядка", "Нет")]
+			hint.warnings = [
+				"Цель может уйти с пути рывка. Препятствие, блок щитом или уклонение могут сорвать захват.",
+				"Удерживает один зомби. Оглушение, сбивание с ног или потеря контакта прерывают хватку.",
+				"Для новой попытки цель должна выйти из радиуса и вернуться. Заражённым укусы наносят только урон."]
 		P.UNITS.HORDE_FURY:
 			hint.title = "Ярость орды"
 			hint.category = form_name + " · Условная пассивная"
