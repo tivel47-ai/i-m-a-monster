@@ -9,13 +9,25 @@ var active_id := ""
 var spaces: Dictionary[String, SPACE] = {}
 var buttons: Dictionary[String, Button] = {}
 var _row := HBoxContainer.new()
+var access: Callable
 var input_enabled := true:
 	set(value):
 		input_enabled = value
-		for button in buttons.values():
-			button.disabled = not value
-		if not active_id.is_empty():
-			active_space().navigation_enabled = value
+		refresh_access()
+
+
+func _allowed(id: String) -> bool:
+	return not access.is_valid() or access.call(id)
+
+
+func refresh_access() -> void:
+	for id in buttons:
+		buttons[id].disabled = not input_enabled or not _allowed(id)
+	if active_id.is_empty():
+		return
+	if not _allowed(active_id):
+		_show_space(spaces.keys()[0])
+	active_space().navigation_enabled = input_enabled
 
 
 func _ready() -> void:
@@ -59,6 +71,7 @@ func setup(host: Control, definitions: Array, content: Dictionary) -> void:
 		buttons[id] = button
 	if not spaces.is_empty():
 		select(spaces.keys()[0])
+		refresh_access()
 
 
 func _fit_width() -> void:
@@ -71,8 +84,12 @@ func active_space() -> SPACE:
 
 
 func select(id: String) -> void:
-	if not input_enabled or not spaces.has(id):
+	if not input_enabled or not spaces.has(id) or not _allowed(id):
 		return
+	_show_space(id)
+
+
+func _show_space(id: String) -> void:
 	buttons[id].set_pressed_no_signal(true)
 	if id == active_id:
 		return
@@ -81,7 +98,7 @@ func select(id: String) -> void:
 		spaces[active_id].hide()
 		buttons[active_id].set_pressed_no_signal(false)
 	active_id = id
-	spaces[id].navigation_enabled = true
+	spaces[id].navigation_enabled = input_enabled
 	spaces[id].show()
 	if spaces[id].is_inside_tree():
 		spaces[id].get_viewport().update_mouse_cursor_state.call_deferred()

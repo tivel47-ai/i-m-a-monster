@@ -234,7 +234,7 @@ func _edit_build() -> void:
 	for id in [FLESH, FLESH, BRUTE, HUNGER, HUNGER, HUNGER]:
 		if id == HUNGER and PROGRESSION.level(editor.draft.build, HUNGER) == 2:
 			# Fixture funds for a third tactical use.
-			editor.draft.build.virus += 50
+			editor.draft.adjust_virus(50)
 		editor._purchase(id)
 	await process_frame
 	await process_frame
@@ -673,7 +673,7 @@ func _check_reopen_and_refunds() -> void:
 	check(profile.apply(draft) == OK and PROGRESSION.new(save_path).state == profile.state,
 		"Refunded build and earned balance reload exactly")
 	draft = profile.begin_edit()
-	draft.build.virus = 1000000000
+	draft.adjust_virus(1000000000 - draft.build.virus)
 	for id in [FLESH, HUNGER]:
 		for cost in PROGRESSION.NODES[id].costs:
 			draft.purchase(id)

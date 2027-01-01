@@ -1,7 +1,11 @@
 extends RefCounted
 
-const P = preload("res://scripts/zombie_progression.gd")
 const BASIC := "zombie"
+const BRUTE := "brute"
+const HOUND := "hound"
+const CARRIER := "carrier"
+const FORMS := [BRUTE, HOUND, CARRIER]
+const ALL_FORMS := [BASIC, BRUTE, CARRIER, HOUND]
 const HUNGRY_GRASP := "IDEA-009 / 1.1"
 const HORDE_FURY := "IDEA-009 / 1.3"
 const DEATH_IS_NOT_THE_END := "IDEA-009 / 1.2"
@@ -39,7 +43,7 @@ const IMPLEMENTATIONS := {}
 
 static func form_key(form: String, is_brute := false) -> String:
 	if is_brute:
-		return P.BRUTE
+		return BRUTE
 	return BASIC if form.is_empty() else form
 
 
@@ -55,7 +59,7 @@ static func definition(id: String) -> Dictionary:
 static func unlocked(form: String, invested: int, definitions: Dictionary = DEFINITIONS) -> Array[String]:
 	var result: Array[String] = []
 	var key := form_key(form)
-	if key != BASIC and key not in P.FORMS:
+	if key not in ALL_FORMS:
 		return result
 	for id in definitions:
 		var entry: Variant = definitions[id]
@@ -72,13 +76,20 @@ static func unlocked(form: String, invested: int, definitions: Dictionary = DEFI
 	return result
 
 
+static func capacity(form: String, definitions: Dictionary = DEFINITIONS) -> int:
+	var maximum := 0
+	for id in unlocked(form, 9223372036854775807, definitions):
+		maximum = maxi(maximum, definitions[id].threshold)
+	return maximum
+
+
 ## Resolve once per mission. Only registered implementations can create runtime state.
 static func snapshot(investments: Dictionary, implementations: Dictionary = IMPLEMENTATIONS,
 		definitions: Dictionary = DEFINITIONS) -> Dictionary:
 	var result := {}
 	if implementations.is_empty():
 		return result
-	for form in [BASIC] + P.FORMS:
+	for form in ALL_FORMS:
 		var invested: Variant = investments.get(form, 0)
 		if not invested is int:
 			continue

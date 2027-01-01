@@ -24,6 +24,9 @@ func present(anchor: Control, hint: Dictionary, above := false, prefer_left := f
 	if not is_instance_valid(anchor) or not anchor.is_visible_in_tree() or hint.is_empty():
 		_anchor = null
 		_hint = {}
+		if _content:
+			_content.free()
+			_content = null
 		hide()
 		return
 	var bounds := get_viewport_rect().size
@@ -80,14 +83,15 @@ func _header() -> void:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 12)
 	_content.add_child(row)
-	var icon := TextureRect.new()
-	icon.texture = _hint.icon
-	icon.material = _hint.get("icon_material")
-	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	icon.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-	icon.custom_minimum_size = Vector2.ONE * 56
-	row.add_child(icon)
+	if _hint.get("icon") != null:
+		var icon := TextureRect.new()
+		icon.texture = _hint.icon
+		icon.material = _hint.get("icon_material")
+		icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		icon.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+		icon.custom_minimum_size = Vector2.ONE * 56
+		row.add_child(icon)
 	var info := VBoxContainer.new()
 	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	info.add_theme_constant_override("separation", 1)

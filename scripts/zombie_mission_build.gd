@@ -31,12 +31,17 @@ var _character_width: float
 var _use_mission_unit_balance: bool
 var _developer_abilities: Array[String] = []
 var _unit_snapshot: Dictionary
+var _unlocked_units: Dictionary = {}
 
 
 func _init(saved_build: Dictionary, character_width: float, use_mission_unit_balance := false,
-		unit_investments: Dictionary = {}, implementations: Dictionary = UNIT_ABILITIES.IMPLEMENTATIONS,
+		unit_investments: Variant = null, implementations: Dictionary = UNIT_ABILITIES.IMPLEMENTATIONS,
 		definitions: Dictionary = UNIT_ABILITIES.DEFINITIONS) -> void:
-	_unit_snapshot = UNIT_ABILITIES.snapshot(unit_investments, implementations, definitions)
+	var totals: Dictionary = PROGRESSION.unit_investments(saved_build) if unit_investments == null else unit_investments
+	for form in totals:
+		if totals[form] is int:
+			_unlocked_units[form] = UNIT_ABILITIES.unlocked(form, totals[form], definitions)
+	_unit_snapshot = UNIT_ABILITIES.snapshot(totals, implementations, definitions)
 	_character_width = character_width
 	_use_mission_unit_balance = use_mission_unit_balance
 	infection_effects = PROGRESSION.Infection.effects_for(saved_build)
@@ -50,6 +55,10 @@ func _init(saved_build: Dictionary, character_width: float, use_mission_unit_bal
 	if hunger_slot >= 0 and rank > 0:
 		hunger = PROGRESSION.NODES[PROGRESSION.HUNGER].effects[rank - 1]
 		hunger_radius = hunger.radius * character_width
+
+
+func unlocked_unit_abilities(form: String, is_brute := false) -> Array:
+	return _unlocked_units.get(UNIT_ABILITIES.form_key(form, is_brute), []).duplicate()
 
 
 func _add_ability(id: String, rank: int) -> void:

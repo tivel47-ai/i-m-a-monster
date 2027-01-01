@@ -75,6 +75,51 @@ static func mutation(spec: Dictionary, rank: int, material: ShaderMaterial) -> D
 	}
 
 
+static func unit_ability(id: String, form_name: String) -> Dictionary:
+	var spec := P.UNITS.definition(id)
+	var data: Dictionary = spec.parameters
+	var hint := {"warnings": [], "stats": [],
+		"note": "Изучено · %d Вируса в очаге. Игровая механика в разработке." % spec.threshold}
+	match id:
+		P.UNITS.HUNGRY_GRASP:
+			hint.title = "Голодная хватка"
+			hint.category = form_name + " · Автономная активная"
+			hint.description = "Голод заставляет мертвеца броситься на жертву и вцепиться в неё зубами."
+			hint.usage = "При входе человека в радиус зомби может рвануть к месту, где заметил цель. При контакте удерживает её и пытается укусить. Сзади укус гарантирован, спереди шанс растёт по мере потери здоровья жертвой."
+			hint.stats = [
+				_row("Шанс при подходе", _percent(data.activation_probability, "%", false)),
+				_row("Дальность и скорость", "×%s и ×%s" % [_number(data.range_multiplier), _number(data.speed_multiplier)]),
+				_row("Удержание", _seconds(data.grab_seconds)),
+				_row("Попытки укуса", str(data.bite_attempts)),
+				_row("Урон за укус", _percent(data.bite_damage_fraction, "%", false)),
+				_row("Шанс заражения", "×" + _number(data.infection_multiplier)),
+				_row("Задний сектор", "%d°" % data.rear_degrees)]
+			hint.warnings = ["Препятствие останавливает рывок. Потеря контакта прерывает хватку."]
+		P.UNITS.HORDE_FURY:
+			hint.title = "Ярость орды"
+			hint.category = form_name + " · Условная пассивная"
+			hint.description = "В толпе мертвецов голод каждого становится сильнее."
+			hint.usage = "Зомби получает бонус за каждого другого живого обычного зомби в половине радиуса обзора. Стены и направление взгляда на подсчёт не влияют."
+			hint.stats = [
+				_row("Урон за союзника", _percent(data.outgoing_per_ally)),
+				_row("Снижение урона за союзника", _percent(data.reduction_per_ally, " п. п.")),
+				_row("Предел союзников", str(data.maximum_allies)),
+				_row("Предел бонусов", _percent(data.maximum_outgoing)),
+				_row("Пересчёт", _seconds(data.interval_seconds))]
+			hint.warnings = ["Особые формы и сам зомби в подсчёт не входят."]
+		P.UNITS.DEATH_IS_NOT_THE_END:
+			hint.title = "Смерть — не конец"
+			hint.category = form_name + " · Пассивная при смерти"
+			hint.description = "Иногда даже смерть не может утолить голод."
+			hint.usage = "При каждой смерти зомби получает один шанс подняться снова. При успехе он возвращается в бой после задержки."
+			hint.stats = [
+				_row("Шанс воскрешения", _percent(data.probability, "%", false)),
+				_row("Задержка", _seconds(data.delay_seconds)),
+				_row("Доля максимального здоровья", _percent(data.health_fraction, "%", false))]
+			hint.warnings = ["Повторных попыток для одного тела нет. Число воскрешений не ограничено."]
+	return hint
+
+
 static func _base(id: String) -> Dictionary:
 	return {
 		"title": P.NODES[id].title, "icon": P.NODES[id].icon, "description": TEXT[id][0],

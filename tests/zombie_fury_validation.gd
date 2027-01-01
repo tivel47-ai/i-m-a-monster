@@ -10,7 +10,7 @@ func run() -> void:
 	var profile := P.new(save_path)
 	profile.credit_conversion()
 	var draft := profile.begin_edit()
-	draft.build.virus = 3791
+	draft.adjust_virus(3791 - draft.build.virus)
 	buy(draft, P.HUNGER, 5)
 	buy(draft, P.SPASM, 4)
 	draft.purchase(FURY)

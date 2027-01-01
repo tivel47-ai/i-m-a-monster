@@ -166,7 +166,7 @@ func check_combined_build() -> void:
 	var draft = app.progression.begin_edit()
 	draft.build.initial_unlocked = true
 	draft.build.reveal_seen = true
-	draft.build.virus = 5000
+	draft.adjust_virus(5000 - draft.build.virus)
 	for id in PROGRESSION.NODES:
 		for level in PROGRESSION.NODES[id].costs.size():
 			draft.purchase(id)
@@ -230,7 +230,7 @@ func run() -> void:
 	var profile = app.progression
 	profile.credit_conversion()
 	var draft = profile.begin_edit()
-	draft.build.virus = 700
+	draft.adjust_virus(700 - draft.build.virus)
 	draft.build.reveal_seen = true
 	draft.purchase(PROGRESSION.HUNGER)
 	draft.assign(PROGRESSION.HUNGER, 2)

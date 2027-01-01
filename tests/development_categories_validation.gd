@@ -59,7 +59,8 @@ func mouse(target: Control, button: MouseButton = MOUSE_BUTTON_LEFT) -> void:
 
 func check_configuration() -> void:
 	var definitions: Array = CATALOG.RACES.zombie.development_categories
-	check(definitions.size() == 2 and definitions[0].id == "main" and definitions[1].id == "racial_abilities"
+	check(definitions.size() == 3 and definitions[0].id == "main" and definitions[1].id == "racial_abilities"
+		and definitions[2].id == "unit_development" and definitions[2].title == "Развитие юнитов"
 		and definitions[0].title == "Основное древо" and definitions[1].title == "Расовые способности",
 		"Zombie categories have stable keys and ordered Russian titles")
 	check(not CATALOG.RACES.human.has("development_categories"), "Humans have no development categories")
@@ -71,11 +72,12 @@ func check_configuration() -> void:
 	extra.append({"id": "test_only", "title": "Test"})
 	extra.append(definitions[0])
 	extra.append({"id": "missing", "title": "Missing"})
-	panel.setup(host, extra, {"main": SPACE.new(), "racial_abilities": SPACE.new(), "test_only": SPACE.new()})
+	panel.setup(host, extra, {"main": SPACE.new(), "racial_abilities": SPACE.new(),
+		"unit_development": SPACE.new(), "test_only": SPACE.new()})
 	panel.select("test_only")
 	panel.select("missing")
-	check(panel.buttons.size() == 3 and panel.active_id == "test_only" and panel.active_space().visible,
-		"A third category works, duplicates and missing content are ignored")
+	check(panel.buttons.size() == 4 and panel.active_id == "test_only" and panel.active_space().visible,
+		"A fourth category works, duplicates and missing content are ignored")
 	host.queue_free()
 
 
@@ -97,7 +99,7 @@ func check_profiles() -> void:
 		config.set_value("zombies", "profile", data)
 		check(config.save(path) == OK, "Write disposable v%d profile" % version)
 		var profile := P.new(path)
-		check(profile.save_error == OK and profile.state.categories == {P.RACIAL_ABILITIES: {"infection_invested": 0}}
+		check(profile.save_error == OK and profile.state.categories == P._fresh_state().categories
 			and profile.state.virus == 50 and profile.state.paid == legacy.paid and profile.state.slots == slots
 			and profile.state.archive_humans == legacy.archive_humans and profile.state.other_data == "keep",
 			"v%d retains purchases, slots, currency, archive and other fields" % version)
@@ -108,7 +110,7 @@ func check_profiles() -> void:
 			and not profile.state.categories.has("test_only"), "Main reset leaves other category data and saved state intact")
 		check(profile.apply(draft) == OK and P.new(path).state == draft.build,
 			"Category data survives the existing save path")
-		check(profile.reset_progress() == OK and P.new(path).state.categories == {P.RACIAL_ABILITIES: {"infection_invested": 0}}
+		check(profile.reset_progress() == OK and P.new(path).state.categories == P._fresh_state().categories
 			and profile.state.virus == 0 and not profile.state.initial_unlocked, "Global reset clears all category data")
 	# Restore a v3 profile without category data for the real screen.
 	check(config.save(path) == OK, "Restore legacy fixture")
@@ -131,7 +133,7 @@ func run() -> void:
 	var draft = editor.draft
 	var before := FileAccess.get_file_as_bytes(path)
 	await capture("main")
-	check(categories.active_id == P.MAIN_CATEGORY and categories.buttons.size() == 2
+	check(categories.active_id == P.MAIN_CATEGORY and categories.buttons.size() == 3
 		and tree.is_processing() and not space.is_processing() and editor.slots[2].ability == P.HUNGER,
 		"Main tree opens first with the saved loadout")
 	check(tree.get_child(0).material == tree._material and tree._fog_layer.get_index() < tree._overlay.get_index(),

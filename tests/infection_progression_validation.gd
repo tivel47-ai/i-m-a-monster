@@ -83,6 +83,7 @@ func check_economy() -> void:
 	draft.build.categories.racial_abilities.infection_invested = 1.5
 	check(profile.apply(draft) == ERR_INVALID_DATA, "Fractional investment is rejected before saving")
 	var saved := profile.begin_edit()
+	saved.adjust_virus(750 - saved.build.virus)
 	saved.build.virus = 150
 	saved.build.categories.racial_abilities.infection_invested = 600
 	check(profile.apply(saved) == OK and P.new(path).state == saved.build,
@@ -554,7 +555,7 @@ func run() -> void:
 	var profile := P.new(path)
 	profile.credit_conversion()
 	var draft := profile.begin_edit()
-	draft.build.virus = 710
+	draft.adjust_virus(710 - draft.build.virus)
 	draft.build.reveal_seen = true
 	draft.purchase(P.HUNGER)
 	draft.assign(P.HUNGER, 2)
@@ -692,7 +693,7 @@ func run() -> void:
 	draft = profile.begin_edit()
 	draft.build.initial_unlocked = true
 	draft.build.reveal_seen = true
-	draft.build.virus = 10
+	draft.adjust_virus(10)
 	draft.purchase(P.HUNGER)
 	draft.assign(P.HUNGER, 2)
 	check(profile.apply(draft) == OK, "Save the zero-investment mission fixture")

@@ -64,6 +64,7 @@ const RACES := {
 		"development_categories": [
 			{"id": ZOMBIE_PROGRESSION.MAIN_CATEGORY, "title": "Основное древо"},
 			{"id": ZOMBIE_PROGRESSION.RACIAL_ABILITIES, "title": "Расовые способности"},
+			{"id": ZOMBIE_PROGRESSION.UNIT_DEVELOPMENT, "title": "Развитие юнитов"},
 		],
 		"active_perks": [ZOMBIE_PROGRESSION.HUNGER,
 			ZOMBIE_PROGRESSION.FORTITUDE, ZOMBIE_PROGRESSION.SPASM, ZOMBIE_PROGRESSION.DECAY,

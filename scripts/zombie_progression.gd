@@ -1,10 +1,14 @@
 extends RefCounted
 
 const BALANCE = preload("res://scripts/mission_one_unit_balance.gd")
+const UNITS = preload("res://scripts/zombie_unit_abilities.gd")
+const PROFILE_VERSION := 4
+const MAX_VIRUS := 9223372036854775807
 const SAVE_PATH := "user://zombie_progression.cfg"
 const SLOT_COUNT := 10
 const MAIN_CATEGORY := "main"
 const RACIAL_ABILITIES := "racial_abilities"
+const UNIT_DEVELOPMENT := "unit_development"
 const PRIMARY_FOCUS := "primary_focus"
 const ACCELERATED_INCUBATION := "accelerated_incubation"
 const BASE_INFECTION_CHARGES := 3
@@ -16,13 +20,13 @@ const INFECTION_MUTATIONS := [
 		"thresholds": [15, 65, 155, 285, 450], "values": [BASE_INCUBATION_SECONDS, 9, 8, 7, 6, 5]},
 ]
 const FLESH := "tough_flesh"
-const BRUTE := "brute"
+const BRUTE := UNITS.BRUTE
 const HUNGER := "call_of_hunger"
 const TENDONS := "grasping_tendons"
 const SALIVA := "infectious_saliva"
 const GROWTHS := "bone_growths"
-const HOUND := "hound"
-const CARRIER := "carrier"
+const HOUND := UNITS.HOUND
+const CARRIER := UNITS.CARRIER
 const FORTITUDE := "dead_fortitude"
 const SPASM := "hungry_spasm"
 const MUSCLES := "dead_muscles"
@@ -32,7 +36,7 @@ const DECAY := "call_of_decay"
 const FURY := "corpse_fury"
 const COMBAT_PASSIVES := [MUSCLES, TISSUES, REGENERATION]
 const COMBAT_PASSIVE_COSTS := [20, 40, 65, 95, 130]
-const FORMS := [BRUTE, HOUND, CARRIER]
+const FORMS := UNITS.FORMS
 const NODES := {
 	FLESH: {
 		"tree_position": Vector2(0.289, 0.274),
@@ -182,7 +186,7 @@ func _init(save_path := SAVE_PATH) -> void:
 		for id in NODES:
 			if not NODES[id].has("unlock") and Draft.requirements_met(loaded, id):
 				loaded.revealed.append(id)
-	if version in [1, 2, 3] and _valid(loaded):
+	if version is int and version in [1, 2, 3, PROFILE_VERSION] and _valid(loaded):
 		if not loaded.has("archive_humans"):
 			loaded.archive_humans = PackedStringArray()
 		if not loaded.has("categories"):
@@ -191,8 +195,16 @@ func _init(save_path := SAVE_PATH) -> void:
 			loaded.categories[RACIAL_ABILITIES] = {}
 		if not loaded.categories.racial_abilities.has("infection_invested"):
 			loaded.categories.racial_abilities.infection_invested = 0
+		if not loaded.categories.has(UNIT_DEVELOPMENT):
+			loaded.categories[UNIT_DEVELOPMENT] = {}
+		var category: Dictionary = loaded.categories[UNIT_DEVELOPMENT]
+		if not category.has("invested_by_form"):
+			category.invested_by_form = {}
+		for form in UNITS.ALL_FORMS:
+			if not category.invested_by_form.has(form):
+				category.invested_by_form[form] = 0
 		state = loaded
-		_dirty = version != 3
+		_dirty = version < 3
 		# В старых профилях v3 родитель уже мог быть изучен до появления этих ветвей.
 		for id in COMBAT_PASSIVES + [DECAY, FURY]:
 			if id not in state.revealed and Draft.requirements_met(state, id):
@@ -211,7 +223,8 @@ static func empty_slots() -> PackedStringArray:
 
 static func _fresh_state() -> Dictionary:
 	return {"virus": 0, "paid": {}, "slots": empty_slots(),
-		"categories": {RACIAL_ABILITIES: {"infection_invested": 0}},
+		"categories": {RACIAL_ABILITIES: {"infection_invested": 0},
+			UNIT_DEVELOPMENT: {"invested_by_form": {UNITS.BASIC: 0, BRUTE: 0, CARRIER: 0, HOUND: 0}}},
 		"initial_unlocked": false, "reveal_seen": false, "revealed": PackedStringArray(),
 		"archive_humans": PackedStringArray()}
 
@@ -336,6 +349,10 @@ static func choose_form(build: Dictionary, roll: float) -> String:
 
 
 func credit_conversion() -> bool:
+	var total := Draft.wallet_total(state)
+	if _read_only or total < 0 or total == MAX_VIRUS:
+		_record_error(ERR_INVALID_DATA if not _read_only else save_error)
+		return false
 	var revealed: bool = not state.initial_unlocked
 	state.virus += 1
 	state.initial_unlocked = true
@@ -357,18 +374,22 @@ func mark_reveal_seen() -> void:
 
 
 func begin_edit() -> Draft:
-	return Draft.new(state, _revision)
+	return Draft.new(state, _revision, self)
 
 
 func can_edit(draft: Draft) -> bool:
-	return not _read_only and draft != null and draft.revision == _revision
+	return not _read_only and draft != null and draft.revision == _revision and draft._owner == self
 
 
 func apply(draft: Draft) -> Error:
-	if draft.revision != _revision:
+	if not can_edit(draft):
 		return ERR_BUSY
 	var proposed: Dictionary = draft.build.duplicate(true)
-	if not _valid(proposed):
+	if not _valid(proposed) or Draft.wallet_total(proposed) != draft._expected_total:
+		return ERR_INVALID_DATA
+	if not proposed.has("categories") or not proposed.categories.has(UNIT_DEVELOPMENT):
+		return ERR_INVALID_DATA
+	if proposed.categories.unit_development.get("invested_by_form", {}).size() != UNITS.ALL_FORMS.size():
 		return ERR_INVALID_DATA
 	var error := _write(proposed)
 	if error == OK:
@@ -404,7 +425,7 @@ func _write(profile: Dictionary, replace_unreadable := false) -> Error:
 	if _read_only and not replace_unreadable:
 		return save_error
 	var config := ConfigFile.new()
-	config.set_value("zombies", "version", 3)
+	config.set_value("zombies", "version", PROFILE_VERSION)
 	config.set_value("zombies", "profile", profile)
 	var temporary := path + ".tmp"
 	var error := config.save(temporary)
@@ -418,6 +439,17 @@ func _record_error(error: Error) -> void:
 	if error != OK and error != save_error:
 		push_error("Zombie progression save (%s): %s" % [path, error_string(error)])
 	save_error = error
+
+
+static func unit_investments(build: Dictionary) -> Dictionary:
+	var result := {}
+	var totals: Dictionary = build.get("categories", {}).get(UNIT_DEVELOPMENT, {}).get("invested_by_form", {})
+	for form in UNITS.ALL_FORMS:
+		if Draft.unit_owned(build, form):
+			var amount: Variant = totals.get(form, 0)
+			if amount is int and amount > 0 and amount <= UNITS.capacity(form):
+				result[form] = amount
+	return result
 
 
 func _valid(profile: Variant) -> bool:
@@ -439,8 +471,8 @@ func _valid(profile: Variant) -> bool:
 	for id in categories:
 		if not id is String or id.is_empty() or not categories[id] is Dictionary:
 			return false
-	var invested: Variant = categories.get(RACIAL_ABILITIES, {}).get("infection_invested", 0)
-	if not invested is int or invested < 0 or invested > 9223372036854775807 - profile.virus:
+	var totals: Variant = categories.get(UNIT_DEVELOPMENT, {}).get("invested_by_form", {})
+	if not totals is Dictionary:
 		return false
 	var seen := {}
 	for id in profile.revealed:
@@ -459,6 +491,14 @@ func _valid(profile: Variant) -> bool:
 	for id in profile.paid:
 		if level(profile, id) > 0 and not Draft.requirements_met(profile, id):
 			return false
+	for form in totals:
+		var amount: Variant = totals[form]
+		if not form is String or form not in UNITS.ALL_FORMS or not amount is int or amount < 0:
+			return false
+		if amount > 0 and (not Draft.unit_owned(profile, form) or amount > UNITS.capacity(form)):
+			return false
+	if Draft.wallet_total(profile) < 0:
+		return false
 	var assigned := {}
 	for id in profile.slots:
 		if id.is_empty():
@@ -470,9 +510,47 @@ func _valid(profile: Variant) -> bool:
 
 
 class Draft:
+	static func unit_access(build: Dictionary) -> bool:
+		for form in FORMS:
+			if level(build, form) > 0:
+				return true
+		return false
+
+
+	static func unit_owned(build: Dictionary, form: String) -> bool:
+		return unit_access(build) if form == UNITS.BASIC else form in FORMS and level(build, form) > 0
+
+
+	## Check headroom before adding each refundable amount. Negative means invalid.
+	static func wallet_total(build: Dictionary) -> int:
+		var total: Variant = build.get("virus")
+		if not total is int or total < 0:
+			return -1
+		var categories: Variant = build.get("categories", {})
+		if not categories is Dictionary or not build.get("paid") is Dictionary:
+			return -1
+		var racial: Variant = categories.get(RACIAL_ABILITIES, {})
+		var units: Variant = categories.get(UNIT_DEVELOPMENT, {})
+		if not racial is Dictionary or not units is Dictionary or not units.get("invested_by_form", {}) is Dictionary:
+			return -1
+		var amounts := [racial.get("infection_invested", 0)]
+		amounts.append_array(units.get("invested_by_form", {}).values())
+		for costs in build.paid.values():
+			if not costs is Array:
+				return -1
+			amounts.append_array(costs)
+		for amount in amounts:
+			if not amount is int or amount < 0 or amount > MAX_VIRUS - total:
+				return -1
+			total += amount
+		return total
+
+
 	var original: Dictionary
 	var build: Dictionary
 	var revision: int
+	var _owner: RefCounted
+	var _expected_total: int
 
 	static func level(profile: Dictionary, id: String) -> int:
 		return profile.paid.get(id, []).size()
@@ -486,10 +564,25 @@ class Draft:
 				return false
 		return true
 
-	func _init(saved: Dictionary, saved_revision: int) -> void:
+	func _init(saved: Dictionary, saved_revision: int, owner: RefCounted = null) -> void:
 		original = saved.duplicate(true)
 		build = saved.duplicate(true)
 		revision = saved_revision
+		_owner = owner
+		_expected_total = wallet_total(build)
+
+	func _editable() -> bool:
+		return _owner == null or _owner.can_edit(self)
+
+	func adjust_virus(delta: int) -> void:
+		if not _editable():
+			return
+		var total := wallet_total(build)
+		if total < 0 or total != _expected_total:
+			return
+		var change := clampi(delta, -build.virus, MAX_VIRUS - total)
+		build.virus += change
+		_expected_total += change
 
 	func changed() -> bool:
 		return original != build
@@ -509,7 +602,7 @@ class Draft:
 		return ""
 
 	func purchase(id: String) -> void:
-		if not purchase_block(id).is_empty():
+		if not _editable() or not purchase_block(id).is_empty():
 			return
 		var cost: int = NODES[id].costs[level(build, id)]
 		if not build.paid.has(id):
@@ -521,6 +614,8 @@ class Draft:
 				build.revealed.append(next_id)
 
 	func refund(id: String) -> void:
+		if not _editable() or wallet_total(build) < 0:
+			return
 		_refund_levels(id, false)
 		var cascade := true
 		while cascade:
@@ -529,25 +624,59 @@ class Draft:
 				if level(build, dependent) > 0 and not requirements_met(build, dependent):
 					_refund_levels(dependent, true)
 					cascade = true
+		_refund_units(false)
 
 	func reset() -> void:
+		if not _editable() or wallet_total(build) < 0:
+			return
 		for id in NODES:
 			_refund_levels(id, true)
+		_refund_units(true)
+
+	func _refund_units(all_forms: bool) -> void:
+		var totals: Dictionary = build.categories.unit_development.invested_by_form
+		var clear_all := all_forms or not unit_access(build)
+		for form in UNITS.ALL_FORMS:
+			if clear_all or (form != UNITS.BASIC and level(build, form) == 0):
+				build.virus += totals[form]
+				totals[form] = 0
+
+	func _accepted(requested: Variant, before: Variant, maximum: int) -> int:
+		if not _editable() or not requested is int or requested <= 0 or not before is int or before < 0:
+			return 0
+		if before >= maximum or wallet_total(build) < 0:
+			return 0
+		return mini(requested, mini(build.virus, maximum - before))
+
+	func invest_unit(form: String, requested: Variant, definitions: Dictionary = UNITS.DEFINITIONS) -> Dictionary:
+		var key := UNITS.form_key(form)
+		if not _editable() or not unit_owned(build, key) or wallet_total(build) < 0:
+			return {}
+		var totals: Dictionary = build.get("categories", {}).get(UNIT_DEVELOPMENT, {}).get("invested_by_form", {})
+		var maximum := UNITS.capacity(key, definitions)
+		var accepted := _accepted(requested, totals.get(key), maximum)
+		if accepted <= 0:
+			return {}
+		var before: int = totals[key]
+		var after := before + accepted
+		var crossings: Array[Dictionary] = []
+		for id in UNITS.unlocked(key, after, definitions):
+			var threshold: int = definitions[id].threshold
+			if threshold > before:
+				crossings.append({"id": id, "threshold": threshold})
+		build.virus -= accepted
+		totals[key] = after
+		return {"form": key, "accepted": accepted, "invested": after, "maximum": maximum,
+			"reached_maximum": after == maximum, "crossings": crossings}
 
 
 	func invest_infection(requested: Variant, definitions: Array = INFECTION_MUTATIONS) -> Dictionary:
-		if not requested is int or requested <= 0 or not build.virus is int or build.virus <= 0:
-			return {}
 		var maximum := Infection.maximum(definitions)
 		var category: Dictionary = build.categories.racial_abilities
-		if not category.infection_invested is int or category.infection_invested < 0:
-			return {}
-		var before: int = category.infection_invested
-		if before > 9223372036854775807 - build.virus:
-			return {}
-		var accepted := mini(requested, mini(build.virus, maximum - before))
+		var accepted := _accepted(requested, category.infection_invested, maximum)
 		if accepted <= 0:
 			return {}
+		var before: int = category.infection_invested
 		var after := before + accepted
 		var crossings: Array[Dictionary] = []
 		for mutation in definitions:
@@ -564,6 +693,10 @@ class Draft:
 
 
 	func can_reset_category(id: String) -> bool:
+		if not _editable() or wallet_total(build) < 0:
+			return false
+		if id == UNIT_DEVELOPMENT:
+			return unit_access(build) and build.categories.unit_development.invested_by_form.values().any(func(value): return value > 0)
 		if id == RACIAL_ABILITIES:
 			var invested: int = build.categories.racial_abilities.infection_invested
 			return invested > 0 and invested <= 9223372036854775807 - build.virus
@@ -573,7 +706,9 @@ class Draft:
 	func reset_category(id: String) -> void:
 		if not can_reset_category(id):
 			return
-		if id == RACIAL_ABILITIES:
+		if id == UNIT_DEVELOPMENT:
+			_refund_units(true)
+		elif id == RACIAL_ABILITIES:
 			build.virus += build.categories.racial_abilities.infection_invested
 			build.categories.racial_abilities.infection_invested = 0
 		else:

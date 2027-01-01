@@ -55,7 +55,7 @@ func check_combat_passives() -> void:
 	var profile := P.new(save_path)
 	profile.credit_conversion()
 	var draft := profile.begin_edit()
-	draft.build.virus = 752
+	draft.adjust_virus(752 - draft.build.virus)
 	for rank in [1, 2, 3]:
 		draft.purchase(P.FLESH)
 		for id in [P.MUSCLES, P.TISSUES]:
@@ -141,7 +141,7 @@ func run() -> void:
 	check(P.NODES.keys().filter(func(id): return P.is_revealed(profile.state, id)).size() == 3,
 		"The first Virus still reveals exactly three original nodes")
 	var draft := profile.begin_edit()
-	draft.build.virus = 3731
+	draft.adjust_virus(3731 - draft.build.virus)
 	check(not draft.purchase_block(P.SALIVA).is_empty(), "A hidden continuation cannot be bought")
 	buy(draft, P.FLESH, 1)
 	check(P.is_revealed(draft.build, P.SALIVA) and not P.is_revealed(draft.build, P.FORTITUDE), "Flesh I reveals saliva, not Flesh III fortitude")

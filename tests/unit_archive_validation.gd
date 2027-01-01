@@ -79,7 +79,7 @@ func _run() -> void:
 
 	app.progression.credit_conversion()
 	var draft: P.Draft = app.progression.begin_edit()
-	draft.build.virus = 2000
+	draft.adjust_virus(2000 - draft.build.virus)
 	for id in [P.FLESH, P.SALIVA]:
 		for level in 5:
 			draft.purchase(id)

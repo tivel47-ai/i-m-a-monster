@@ -8,6 +8,7 @@ const CATALOG = preload("res://scripts/mission_catalog.gd")
 const DARK_THEME = preload("res://scripts/dark_fantasy_theme.gd")
 const TREE = preload("res://scripts/zombie_development_tree.gd")
 const INFECTION_SPACE = preload("res://scripts/zombie_infection_space.gd")
+const UNIT_SPACE = preload("res://scripts/zombie_unit_space.gd")
 const HINTS = preload("res://scripts/zombie_perk_hints.gd")
 const PERK_TOOLTIP = preload("res://scripts/perk_tooltip.gd")
 const RESET_HOLD_SECONDS := 2.0
@@ -25,6 +26,7 @@ var draft: PROGRESSION.Draft
 var keys: Dictionary
 var tree: TREE
 var infection_space := INFECTION_SPACE.new()
+var unit_space := UNIT_SPACE.new()
 var categories := CATEGORIES.new()
 var _tree_needs_refresh := false
 var nodes: Dictionary[String, PerkButton] = {}
@@ -53,10 +55,15 @@ func _ready() -> void:
 
 	tree = TREE.new()
 	tree.initial_reveal_finished.connect(_refresh_nodes)
+	categories.access = _category_available
 	categories.setup(self, CATALOG.RACES.zombie.development_categories, {
 		PROGRESSION.MAIN_CATEGORY: tree,
 		PROGRESSION.RACIAL_ABILITIES: infection_space,
+		PROGRESSION.UNIT_DEVELOPMENT: unit_space,
 	})
+	categories.buttons[PROGRESSION.UNIT_DEVELOPMENT].tooltip_text = "Откройте Громилу, Носителя или Бегуна в основном древе"
+	unit_space.can_spend = _can_invest_unit
+	unit_space.investment_requested.connect(_invest_unit)
 	categories.category_changed.connect(_category_changed)
 	infection_space.investment_requested.connect(_invest_infection)
 	for id in PROGRESSION.NODES:
@@ -101,6 +108,7 @@ func _ready() -> void:
 	leave_message.text = "При выходе неприменённые изменения будут потеряны."
 	leave_dialog.confirmed.connect(func():
 		draft = profile.begin_edit()
+		_refresh()
 		exit_requested.emit())
 	leave_dialog.visibility_changed.connect(func():
 		categories.input_enabled = is_visible_in_tree() and not leave_dialog.visible
@@ -114,6 +122,8 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
+	if categories.active_space() == unit_space and not _category_available(PROGRESSION.UNIT_DEVELOPMENT):
+		_refresh()
 	_update_perk_tooltip()
 	if reset_elapsed < 0.0:
 		return
@@ -280,12 +290,19 @@ func open(saved: PROGRESSION, bindings: Dictionary, developer_mode: bool, camera
 	_refresh()
 
 
+func _category_available(id: String) -> bool:
+	return id != PROGRESSION.UNIT_DEVELOPMENT or (draft != null and profile.can_edit(draft)
+		and PROGRESSION.Draft.unit_access(draft.build))
+
+
 func _category_changed(id: String) -> void:
 	cancel_interaction()
 	if draft != null:
 		_refresh_reset()
 		if id == PROGRESSION.RACIAL_ABILITIES:
 			_refresh_infection("restore")
+		if id == PROGRESSION.UNIT_DEVELOPMENT:
+			unit_space.refresh(draft.build)
 		if id == PROGRESSION.MAIN_CATEGORY and _tree_needs_refresh:
 			_refresh_tree()
 
@@ -299,6 +316,7 @@ func _visibility_changed() -> void:
 func cancel_interaction() -> void:
 	_cancel_reset_hold()
 	infection_space.cancel_hold()
+	unit_space.cancel_hold()
 	perk_tooltip.present(null, {})
 
 
@@ -321,14 +339,14 @@ func _button(parent: Node, title: String, callback: Callable) -> Button:
 
 
 func _purchase(id: String) -> void:
-	if categories.active_space() != tree or not categories.input_enabled:
+	if categories.active_space() != tree or not _can_edit():
 		return
 	draft.purchase(id)
 	_refresh()
 
 
 func _refund_input(event: InputEvent, id: String) -> void:
-	if categories.active_space() != tree or not categories.input_enabled:
+	if categories.active_space() != tree or not _can_edit():
 		return
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT and event.pressed:
 		draft.refund(id)
@@ -350,6 +368,28 @@ func _reset() -> void:
 func _can_edit() -> bool:
 	return (categories.input_enabled and is_visible_in_tree() and profile != null and profile.can_edit(draft)
 		and (not race_active.is_valid() or race_active.call()))
+
+
+func _can_invest_unit(form: String) -> bool:
+	var key := PROGRESSION.UNITS.form_key(form)
+	return (_can_edit() and categories.active_space() == unit_space and reset_elapsed < 0.0
+		and not get_viewport().gui_is_dragging() and _category_available(PROGRESSION.UNIT_DEVELOPMENT)
+		and PROGRESSION.Draft.unit_owned(draft.build, key))
+
+
+func _invest_unit(form: String, amount: int) -> void:
+	if not _can_invest_unit(form):
+		unit_space.cancel_hold()
+		return
+	var change := draft.invest_unit(form, amount)
+	if change.is_empty():
+		unit_space.cancel_hold()
+		return
+	unit_space.refresh(draft.build)
+	_refresh_balance()
+	_tree_needs_refresh = true
+	unit_space.progression_changed.emit(change)
+	_update_perk_tooltip()
 
 
 func _invest_infection(amount: int) -> void:
@@ -383,6 +423,7 @@ func _reset_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 		if event.pressed and is_visible_in_tree() and not reset_button.disabled and not leave_dialog.visible:
 			infection_space.cancel_hold()
+			unit_space.cancel_hold()
 			reset_elapsed = 0.0
 		else:
 			_cancel_reset_hold()
@@ -395,11 +436,9 @@ func _cancel_reset_hold() -> void:
 
 
 func _adjust_virus(delta: int) -> void:
-	if not developer_preview:
+	if not developer_preview or not _can_edit():
 		return
-	var virus: int = draft.build.virus
-	var room: int = 9223372036854775807 - virus - draft.build.categories.racial_abilities.infection_invested
-	draft.build.virus = maxi(0, virus + mini(delta, room))
+	draft.adjust_virus(delta)
 	if delta > 0:
 		if not draft.build.initial_unlocked:
 			# The initial wave is now started by sync_ranks(), exactly as after
@@ -419,16 +458,22 @@ func _apply() -> void:
 
 
 func _refresh() -> void:
+	categories.refresh_access()
+	var access := _category_available(PROGRESSION.UNIT_DEVELOPMENT)
+	unit_space.refresh(draft.build, access)
+	categories.buttons[PROGRESSION.UNIT_DEVELOPMENT].tooltip_text = "" if access else "Откройте Громилу, Носителя или Бегуна в основном древе"
 	_refresh_core_hint()
 	_refresh_balance()
 	if categories.active_space() == tree:
 		_refresh_tree()
 	else:
 		_tree_needs_refresh = true
-		infection_space.refresh(draft.build.categories.racial_abilities.infection_invested,
-			PROGRESSION.Infection.maximum(), draft.build.virus)
+		if categories.active_space() == infection_space:
+			infection_space.refresh(draft.build.categories.racial_abilities.infection_invested,
+				PROGRESSION.Infection.maximum(), draft.build.virus)
 	_refresh_upgrades()
 	_refresh_abilities()
+	_update_perk_tooltip()
 
 
 func _refresh_core_hint() -> void:
@@ -487,6 +532,8 @@ func _update_perk_tooltip() -> void:
 		elif hovered is PerkButton or hovered is AbilityButton:
 			hint = hovered.hint
 		elif hovered is INFECTION_SPACE.MutationArea and not infection_space.is_holding():
+			hint = hovered.hint
+		elif hovered is UNIT_SPACE.AbilityNode and not unit_space.is_holding():
 			hint = hovered.hint
 	var above: bool = hovered is AbilityButton and hovered.index >= 0
 	var prefer_left: bool = hovered is INFECTION_SPACE.MutationArea and hovered.position.x < infection_space.core.position.x
