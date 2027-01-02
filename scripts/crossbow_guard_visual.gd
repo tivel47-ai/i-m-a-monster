@@ -137,6 +137,21 @@ func play_impact(heading: Vector2, interval: float) -> void:
 	_next_melee_row = SWEEP_ROW if _next_melee_row == PUSH_ROW else PUSH_ROW
 
 
+func grasp_pose(direction: Vector2, rear: bool, reaction: StringName, struggle: float, release := -1.0) -> void:
+	if _clip == Clip.DEATH:
+		return
+	_clip = Clip.NONE
+	var saved := _direction
+	if release >= 0.0 or not rear:
+		_direction = _direction_for(direction.angle())
+	var frame := 2 if struggle > 0 else 3
+	if release >= 0.0:
+		_show_directional(mini(5, 1 + int(release * 5.0)), PUSH_ROW)
+	else:
+		_show_directional(1 if reaction == &"bitten" else frame, HURT_ROW)
+	_direction = saved
+
+
 func play_hurt() -> void:
 	if _clip == Clip.NONE and _motion == Motion.IDLE:
 		_start_clip(Clip.HURT, HURT_ROW, 0, 0.07)

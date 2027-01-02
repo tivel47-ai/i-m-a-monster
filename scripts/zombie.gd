@@ -244,9 +244,9 @@ func set_horde_fury_glow(intensity: float) -> void:
 		_ordinary_visual.set_horde_fury_glow(intensity)
 
 
-func present_grasp(phase: StringName, direction: Vector2, elapsed: float, reaction: StringName) -> void:
+func present_grasp(phase: StringName, direction: Vector2, elapsed: float, reaction: StringName, reach := 0.0) -> void:
 	if _ordinary_visual != null:
-		_ordinary_visual.show_grasp(phase, direction, elapsed, reaction)
+		_ordinary_visual.show_grasp(phase, direction, elapsed, reaction, reach)
 
 
 func play_grasp_sound() -> void:

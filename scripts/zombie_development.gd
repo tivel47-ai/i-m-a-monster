@@ -535,6 +535,8 @@ func _update_perk_tooltip() -> void:
 			hint = hovered.hint
 		elif hovered is UNIT_SPACE.AbilityNode and not unit_space.is_holding():
 			hint = hovered.hint
+		elif hovered.get_parent() is UNIT_SPACE.FormTree and hovered == hovered.get_parent().core and not unit_space.is_holding():
+			hint = hovered.get_parent().core_hint
 	var above: bool = hovered is AbilityButton and hovered.index >= 0
 	var prefer_left: bool = hovered is INFECTION_SPACE.MutationArea and hovered.position.x < infection_space.core.position.x
 	perk_tooltip.present(hovered, hint, above, prefer_left)

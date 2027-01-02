@@ -31,7 +31,7 @@ func check_unlock() -> void:
 	unit.free()
 	mission.mission_build = enabled
 	var hint := HINTS.unit_ability(FURY_ID, "Обычный зомби")
-	check(hint.stats.size() == 8 and "100" in hint.note and "разработке" not in hint.note, "Published passive hint")
+	check(hint.stats.size() == 8 and "100" not in hint.note and hint.icon != null, "Published passive hint")
 	for skin in 4:
 		unit = spawn(ARENA, U.BASIC, skin)
 		check(unit.unit_abilities._handlers.keys() == [ID, FURY_ID] and fury(unit).allies == 0
@@ -308,6 +308,8 @@ func check_grasp() -> void:
 	check(outcomes.size() == 3 and is_equal_approx(target.current_health, hp - 4.62 - 8.4)
 		and target.is_restrained(), "Third bite uses current damage")
 	runtime.update(0.3)
+	check(runtime.phase == G.RELEASE and unit._ordinary_visual.material == null, "Zero bonus stays dark in release")
+	runtime.update(0.25)
 	check(not unit.has_unit_action() and not target.is_restrained() and unit.attack_move != null
 		and is_equal_approx(unit.attack_cycle.cooldown_left, unit.effective_attack_interval()), "Release and deferred order")
 	dispose(actors)
@@ -419,6 +421,10 @@ func check_visuals() -> void:
 					if (sprite.material != null) == (direction in [1, 7] and row < 7):
 						positions += 1
 		check(positions == 224, "All directions, turns and clips of appearance %d" % skin)
+		for phase in [G.LUNGE, G.FRONT, G.REAR, G.RELEASE]:
+			sprite.show_grasp(phase, Vector2(1, 1).normalized(), 0.5, &"bitten")
+			check(sprite.material != null and sprite.horde_fury_glow == 0.5, "Eyes follow %s on skin %d" % [phase, skin])
+		sprite.end_grasp(&"completed")
 		sprite._direction = 1
 		sprite._show_turn()
 	check(units[0]._ordinary_visual.material != units[1]._ordinary_visual.material, "Per-actor intensity")

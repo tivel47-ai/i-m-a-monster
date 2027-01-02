@@ -1524,6 +1524,7 @@ func present_grasp(elapsed: float, reaction: StringName) -> void:
 	var direction := global_position.direction_to(grasp_holder.global_position)
 	var struggle := sin(elapsed * TAU * 3.0)
 	var counter := _grasp_counter_time >= 0.0 and elapsed - _grasp_counter_time < 0.14
+	_body_sprite.grasp_pose(direction, grasp_rear, reaction, struggle)
 	var recoil := 0.0
 	if counter:
 		recoil = 3.0
@@ -1534,6 +1535,22 @@ func present_grasp(elapsed: float, reaction: StringName) -> void:
 	_body_sprite.transform = _grasp_pose
 	_body_sprite.position += direction * (recoil + struggle * 0.7)
 	_body_sprite.rotation += (0.12 if grasp_rear else -0.07) * direction.x + struggle * 0.06
+	if reaction == &"bitten":
+		_body_sprite.rotation -= direction.x * 0.16
+	elif reaction != &"":
+		_body_sprite.position += direction.orthogonal() * 1.6
+
+
+func present_grasp_release(progress: float) -> void:
+	if _body_sprite == null or not is_restrained():
+		return
+	var direction := global_position.direction_to(grasp_holder.global_position)
+	var push := sin(PI * progress)
+	_body_sprite.grasp_pose(direction, grasp_rear, &"", 0.0, progress)
+	_body_sprite.transform = _grasp_pose
+	_body_sprite.position += direction * (2.8 * push)
+	_body_sprite.rotation += direction.x * 0.22 * push
+	_body_sprite.scale.y *= 1.0 - 0.06 * push
 
 
 func present_grasp_defense(holder: Node2D, outcome: StringName) -> void:
@@ -1565,6 +1582,8 @@ func release_grasp(holder: Node2D) -> void:
 	if is_instance_valid(_body_sprite):
 		_body_sprite.transform = _grasp_pose
 		if not is_converted():
+			if _civilian_visual != null and is_alive():
+				_civilian_visual._show_turn()
 			_body_sprite.set_physics_process(_grasp_was_processing)
 	if (is_alive() and not is_queued_for_deletion() and encounter_attack_timer.is_inside_tree()
 			and not encounter_participants.is_empty()):

@@ -66,7 +66,7 @@ func advance(actor: Node2D, delta: float) -> void:
 	if elapsed + 0.0000001 < data.delay_seconds:
 		return
 	rising = true
-	var progress: float = (elapsed - data.delay_seconds) / actor.ORDINARY_VISUAL.DEATH_TIME
+	var progress: float = (elapsed - data.delay_seconds) / data.rise_seconds
 	actor.show_resurrection(clampf(progress, 0.0, 1.0))
 	if progress + 0.0000001 < 1.0:
 		return

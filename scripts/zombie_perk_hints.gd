@@ -75,41 +75,52 @@ static func mutation(spec: Dictionary, rank: int, material: ShaderMaterial) -> D
 	}
 
 
+static func unit_core(form_name: String, enabled: bool, mature: bool, owned: bool) -> Dictionary:
+	var description := "В темноте под корой дремлет зараза."
+	var usage := "Нажмите ЛКМ на очаге, чтобы питать корни Вирусом. Удерживайте ЛКМ для ускорения."
+	if mature:
+		description = "Мёртвые корни впитали весь Вирус, который могли удержать."
+		usage = "Древо созрело и больше не нуждается в подпитке."
+	elif not enabled:
+		usage = "Корни пока не принимают Вирус." if owned else "Откройте эту форму в основном древе."
+	return {"title": form_name, "category": "Развитие юнитов", "description": description,
+		"usage": usage, "stats": [], "warnings": []}
+
+
 static func unit_ability(id: String, form_name: String) -> Dictionary:
 	var spec := P.UNITS.definition(id)
 	var data: Dictionary = spec.parameters
-	var hint := {"warnings": [], "stats": [],
-		"note": "Изучено · %d Вируса в очаге. Игровая механика в разработке." % spec.threshold}
+	var hint := {"warnings": [], "stats": [], "icon": spec.icon,
+		"note": "Изучено автоматически в категории «Развитие юнитов»."}
 	match id:
 		P.UNITS.HUNGRY_GRASP:
 			hint.title = "Голодная хватка"
 			hint.category = form_name + " · Активная, автоматическая"
-			hint.description = "Зомби бросается на противника, хватает его и пытается нанести три заразных укуса."
-			hint.usage = "При сближении зомби может рвануть к месту, где заметил цель. При контакте он удерживает её и кусает. Спереди и сбоку шанс укуса растёт с потерей здоровья жертвы. Сзади жертва не может ответить ударом."
-			hint.note = "Изучено автоматически при вложении %d Вируса в очаг." % spec.threshold
+			hint.description = "Голодный мертвец вцепляется в добычу."
+			hint.usage = "Зомби рвётся к исходной позиции цели. Укусы независимы. Спереди и сбоку шанс равен 100% − 75% × доля оставшегося здоровья. Сзади жертва не может ответить ударом."
 			hint.stats = [
 				_row("Шанс при подходе", _percent(data.activation_probability, "%", false)),
 				_row("Радиус от дальности атаки", _percent(data.range_multiplier, "%", false)),
 				_row("От текущей скорости", _percent(data.speed_multiplier, "%", false)),
 				_row("Удержание", _seconds(data.grab_seconds)),
+				_row("Освобождение", _seconds(data.release_seconds)),
 				_row("Попытки укуса", str(data.bite_attempts)),
 				_row("Урон от текущей атаки", _percent(data.bite_damage_fraction, "%", false)),
 				_row("Шанс заражения", "×" + _number(data.infection_multiplier)),
 				_row("Укус сзади в секторе %d°" % data.rear_degrees, _percent(data.rear_probability, "%", false)),
 				_row("Перезарядка", "Нет")]
 			hint.warnings = [
-				"Цель может уйти с пути рывка. Препятствие, блок щитом или уклонение могут сорвать захват.",
-				"Удерживает один зомби. Оглушение, сбивание с ног или потеря контакта прерывают хватку.",
-				"Для новой попытки цель должна выйти из радиуса и вернуться. Заражённым укусы наносят только урон."]
+				"Препятствие срывает рывок. Блок и уклонение действуют против захвата и укусов.",
+				"Гибель, обращение, потеря контакта, оглушение или сбивание зомби с ног прерывают обе фазы.",
+				"Для повтора цель должна выйти из радиуса и вернуться."]
 		P.UNITS.HORDE_FURY:
 			hint.title = "Ярость орды"
 			hint.category = form_name + " · Условная пассивная"
 			hint.description = "Поодиночке они — бездумные мертвецы. Вместе — неумолимая сила, охваченная ненасытной яростью."
 			hint.usage = "Каждый живой союзный обычный зомби поблизости усиливает атаку и снижает получаемый боевой урон. Бонус обновляется автоматически. Препятствия не мешают."
-			hint.note = "Открывается автоматически при вложении %d Вируса в очаг. Отдельной покупки и уровней нет." % spec.threshold
 			hint.stats = [
 				_row("Урон за союзника", _percent(data.outgoing_per_ally)),
-				_row("Снижение урона за союзника", _percent(data.reduction_per_ally, "%", false)),
+				_row("Снижение урона за союзника", _percent(data.reduction_per_ally, " п. п.", false)),
 				_row("Максимум урона", _percent(data.maximum_outgoing)),
 				_row("Максимум снижения", _percent(data.maximum_reduction, "%", false)),
 				_row("Предел союзников", str(data.maximum_allies)),
@@ -121,11 +132,12 @@ static func unit_ability(id: String, form_name: String) -> Dictionary:
 			hint.title = "Смерть — не конец"
 			hint.category = form_name + " · Пассивная при смерти"
 			hint.description = "Даже смерть не способна окончательно остановить некоторых мертвецов."
-			hint.usage = "При каждой гибели зомби автоматически получает один независимый шанс воскреснуть. Через десять секунд он начинает подниматься на месте гибели. После подъёма возвращается в бой и выполняет последний действующий приказ."
-			hint.note = "Открывается автоматически при вложении %d Вируса в очаг. Отдельной покупки и уровней нет." % spec.threshold
+			hint.usage = "При каждой гибели зомби получает независимый шанс воскреснуть на месте смерти. Пока он встаёт, он остаётся мёртвым. После подъёма возвращается в бой и выполняет последний действующий приказ."
 			hint.stats = [
 				_row("Шанс воскрешения", _percent(data.probability, "%", false)),
 				_row("До начала подъёма", _seconds(data.delay_seconds)),
+				_row("Подъём", _seconds(data.rise_seconds)),
+				_row("Возвращение в бой", "Через " + _seconds(data.delay_seconds + data.rise_seconds)),
 				_row("От максимального здоровья", _percent(data.health_fraction, "%", false)),
 				_row("Число воскрешений", "Не ограничено"),
 				_row("Перезарядка", "Нет")]

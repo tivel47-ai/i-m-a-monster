@@ -120,6 +120,24 @@ func play_impact(heading: Vector2, interval: float) -> void:
 	_attack_variant = (_attack_variant + 1) % GUARD_ATTACKS
 
 
+func grasp_pose(direction: Vector2, rear: bool, reaction: StringName, struggle: float, release := -1.0) -> void:
+	if _action == Action.DEATH:
+		return
+	_action = Action.NONE
+	var saved := _direction
+	if release >= 0.0 or not rear:
+		_direction = posmod(roundi((PI / 2.0 - direction.angle()) / TURN_STEP), 16)
+	var frame := 2 if struggle > 0 else 3
+	var row := _action_row_base() + (GUARD_ATTACKS if is_escort else 0)
+	if reaction == &"bitten":
+		frame = 1
+	elif is_escort and release >= 0.0:
+		row = _action_row_base()
+		frame = mini(5, 1 + int(release * 5.0))
+	_show_frame(frame, row, not is_escort and _is_west())
+	_direction = saved
+
+
 func play_hurt() -> void:
 	if _action != Action.NONE or _is_winding_up(_opponent()):
 		return

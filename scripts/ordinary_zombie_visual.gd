@@ -15,6 +15,10 @@ const TURN_STEP_TIME := 0.045
 const MOVE_THRESHOLD := 4.0
 const HURT_TIME := 0.30
 const DEATH_TIME := 0.80
+# The two falls have different weight-bearing poses. Each pair is the
+# normalized start time and the atlas column for that part of the rise.
+const RISE_FORWARD := [[0.0, 5], [0.12, 4], [0.34, 3], [0.63, 2], [0.83, 1], [0.96, 0]]
+const RISE_BACK := [[0.0, 5], [0.1, 4], [0.28, 3], [0.52, 2], [0.72, 1], [0.94, 0]]
 
 var appearance := 0
 var starting_idle_direction := -1
@@ -126,7 +130,7 @@ func set_horde_fury_glow(intensity: float) -> void:
 	EYES.place(self, _eye_material)
 
 
-func show_grasp(phase: StringName, direction: Vector2, elapsed: float, reaction: StringName) -> void:
+func show_grasp(phase: StringName, direction: Vector2, elapsed: float, reaction: StringName, reach := 0.0) -> void:
 	grasp_phase = phase
 	grasp_reaction = reaction
 	_clip_row = -1
@@ -135,22 +139,30 @@ func show_grasp(phase: StringName, direction: Vector2, elapsed: float, reaction:
 	_turn_time = 0.0
 	var frame := ART.CONTACT_FRAME
 	var lean := 0.0
+	var shift := 0.0
 	if phase == &"lunge":
-		frame = mini(ART.CONTACT_FRAME, int(elapsed * 16.0))
-		lean = 0.14
+		frame = mini(ART.CONTACT_FRAME, int(elapsed * 19.0))
+		lean = 0.16
+		shift = 1.5
+	elif phase == &"release":
+		var recoil := sin(PI * elapsed)
+		frame = 3 + mini(2, int(elapsed * 3.0))
+		lean = -0.29 * recoil
+		shift = -4.5 * recoil
 	else:
-		lean = 0.18 if phase == &"rear_grip" else 0.10
-		lean += sin(elapsed * TAU * 3.0) * 0.05
+		lean = 0.08 + 0.18 * reach + sin(elapsed * TAU * 3.0) * 0.04
+		shift = -2.0 + reach * 2.0
 		if reaction == &"bitten":
-			frame += 1
-			lean += 0.16
+			lean = 0.22
+			shift = -1.0
 		elif reaction != &"":
-			frame -= 1
-			lean -= 0.1
+			frame = 2
+			lean = -0.08
+			shift = -2.8
 	_show_cycle(ART.Clip.REACH, frame)
 	rotation = direction.x * lean
-	var reach := 2.0 if phase == &"lunge" else -4.0
-	position = Vector2(0, FEET_Y) + direction * (reach + lean * 7.0)
+	position = Vector2(0, FEET_Y) + direction * shift
+	scale.y = PIXEL_SCALE * (1.0 - 0.18 * maxf(0.0, lean))
 
 
 func end_grasp(reason: StringName) -> void:
@@ -189,11 +201,26 @@ func show_resurrection(progress: float) -> void:
 	if is_physics_processing():
 		_clip_time = _clip_duration
 		_advance_clip(0.0)
-	var frame := ART.FRAME_COUNT - 1 - mini(int(progress * ART.FRAME_COUNT), ART.FRAME_COUNT - 1)
-	_show_cycle(_death_row, frame)
+	var forward := _death_row == ART.Clip.DEATH_FORWARD
+	var poses := RISE_FORWARD if forward else RISE_BACK
+	var index := 0
+	while index + 1 < poses.size() and progress >= poses[index + 1][0]:
+		index += 1
+	_show_cycle(_death_row, poses[index][1])
+	# Shift weight over the planted hands, then straighten over the feet.
+	var facing := 1.0 if _direction < 4 else -1.0
+	var effort := sin(PI * progress)
+	var brace := smoothstep(0.0, 0.32, progress) * (1.0 - smoothstep(0.52, 0.9, progress))
+	var lean := -0.07 if forward else 0.15
+	rotation = facing * (lean * brace + 0.08 * sin(progress * TAU) * effort)
+	scale.y = PIXEL_SCALE * (1.0 - 0.07 * effort)
+	position = Vector2(facing * (1.1 if forward else -1.4) * brace, FEET_Y)
 
 
 func resume_living() -> void:
+	position = Vector2(0, FEET_Y)
+	rotation = 0.0
+	scale = Vector2.ONE * PIXEL_SCALE
 	_clip_row = -1
 	_idle_time = 0.0
 	_moving = false

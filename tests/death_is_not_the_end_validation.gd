@@ -2,7 +2,7 @@
 extends "res://tests/horde_fury_validation.gd"
 
 const DEATH := U.DEATH_IS_NOT_THE_END
-const RISE := preload("res://scripts/ordinary_zombie_visual.gd").DEATH_TIME
+const RISE := U.DEFINITIONS[DEATH].parameters.rise_seconds
 const WAIT := U.DEFINITIONS[DEATH].parameters.delay_seconds
 var full_build: BUILD
 
@@ -45,7 +45,7 @@ func check_access() -> void:
 		check(unit.unit_abilities == null and mission.pending_resurrections.is_empty(), "Special form " + form)
 		unit.free()
 	var hint := HINTS.unit_ability(DEATH, "Обычный зомби")
-	check(hint.stats.size() == 5 and "150" in hint.note and "разработке" not in hint.note, "Russian passive card")
+	check(hint.stats.size() == 7 and "150" not in hint.note and hint.icon != null, "Russian passive card")
 	check(full_build.abilities.is_empty() and full_build.unlocked_unit_abilities("") == [ID, FURY_ID, DEATH],
 		"Three learned abilities and no racial slot")
 
@@ -140,19 +140,22 @@ func check_timeline() -> void:
 	mission.toggle_tactical_pause()
 	await shot("death_middle")
 	check(region.position.x > 0 and region.position.x < 800 and visual.material == null, "Intermediate pose, no eyes")
-	for step in 48:
+	for step in 120:
 		if not unit.is_dead or state.elapsed >= WAIT + RISE - 0.02:
 			break
 		await physics_frame
 	check(unit.is_dead and not unit.can_receive_player_orders() and not unit.is_in_group("player_units")
-		and unit.global_position == point and unit.current_health == 0.0, "Inert through the last rising frame")
+		and unit.global_position == point and unit.current_health == 0.0 and state.elapsed < 12.0
+		and state.elapsed > 11.96 and not vision.contains(point) and visual.material == null,
+		"Inert through the last rising frame")
 	for step in 3:
 		if not unit.is_dead:
 			break
 		await physics_frame
 	check(unit.global_position == point and unit.get_instance_id() == body_id and unit._ordinary_visual == visual
 		and unit.unit_vision == vision and vision.contains(point) and unit.unit_abilities == runtime and unit.max_health == health
-		and is_equal_approx(unit.current_health, health * 0.3), "Original body and 30% authoritative HP")
+		and is_equal_approx(unit.current_health, health * 0.3) and WAIT + RISE == 12.0,
+		"Original body and 30% authoritative HP at twelve seconds")
 	check(mission._owned_zombies() == [unit] and mission.pending_resurrections.is_empty()
 		and not mission.is_physics_processing() and unit.can_receive_player_orders() and not unit.is_selected
 		and not unit.get_node("CollisionShape2D").disabled and unit.get_node("AggroArea").monitoring

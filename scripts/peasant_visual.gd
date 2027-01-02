@@ -262,6 +262,27 @@ func torch_world_point() -> Vector2:
 	return _equipment.to_global(_equipment.torch_tip) if _torch_visible else _actor.global_position
 
 
+func grasp_pose(direction: Vector2, rear: bool, reaction: StringName, struggle: float, release := -1.0) -> void:
+	if _clip == Clip.DEATH:
+		return
+	_clip = Clip.NONE
+	var saved := _direction
+	if release >= 0.0:
+		# The two-handed shove is the third unarmed strike. Only the artwork turns.
+		_set_action_heading(direction)
+		var frame := mini(7, 1 + int(release * 7.0))
+		_show_pose(frame, _action_view_row() + 2, _direction > 8)
+	elif reaction == &"bitten" or rear:
+		var frame := 1 if reaction == &"bitten" else 2 if struggle > 0 else 3
+		_show_pose(frame, _action_view_row() + HURT_ROW, _direction > 8)
+	else:
+		_set_action_heading(direction)
+		var frame := 2 if struggle > 0 else 1
+		_show_pose(frame, _action_view_row() + 2, _direction > 8)
+	_direction = saved
+	_desired_direction = saved
+
+
 func play_impact(direction: Vector2, interval: float) -> void:
 	if _clip == Clip.DEATH:
 		return

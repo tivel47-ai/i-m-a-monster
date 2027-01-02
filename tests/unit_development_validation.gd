@@ -242,7 +242,7 @@ func check_persistence() -> void:
 func shot(label: String) -> void:
 	if not captures:
 		return
-	if label != "hint":
+	if not label.begins_with("hint"):
 		var move := InputEventMouseMotion.new()
 		move.position = Vector2(18, 18)
 		move.global_position = move.position
@@ -287,11 +287,12 @@ func check_screen() -> void:
 	mouse(tabs.buttons[UNIT])
 	await settle()
 	check(tabs.active_id == UNIT and space.trees.size() == 4 and basic.available and basic.growth == 0.0
-		and basic.nodes.is_empty() and basic.thresholds.text == "50 · 100 · 150", "Shared canvas and numeric thresholds")
+		and basic.nodes.is_empty() and basic.core_hint.stats.is_empty() and not basic.core_hint.has("progress")
+		and not basic.core_hint.has("note"), "Shared canvas with no thresholds or numeric progress")
 	for form in P.FORMS:
 		var tree = space.trees[form]
 		check(tree.owned and not tree.available and tree.maximum == 0 and tree.growth == 0.0
-			and tree.nodes.is_empty() and not tree.thresholds.visible and tree.core.modulate != Color.WHITE,
+			and tree.nodes.is_empty() and tree.core.modulate != Color.WHITE,
 			"Shadowed core with roots only " + form)
 		mouse(tree.core)
 	check(totals(draft).zombie == 0, "Other cores cannot spend")
@@ -302,15 +303,37 @@ func check_screen() -> void:
 	check(space._view_center.x > old_center.x, "Shared camera pans across all cores")
 	space.reset_view()
 	await shot("zero")
+	var hover := InputEventMouseMotion.new()
+	hover.position = basic.core.get_global_rect().get_center()
+	hover.global_position = hover.position
+	root.push_input(hover, true)
+	editor._update_perk_tooltip()
+	check(editor.perk_tooltip.visible and editor.perk_tooltip._hint == basic.core_hint
+		and "ЛКМ" in basic.core_hint.usage, "Only the feeding instructions and description appear at the core")
+	await shot("hint_core")
+	var menu_players: Array[Node] = app._menu_audio.find_children("*", "AudioStreamPlayer", true, false)
+	check(menu_players.size() == 3, "Only the menu music and click players are present")
+	var wood: AudioStreamPlayer = space._wood
+	var recorded := wood.stream
+	var fixture := AudioStreamWAV.new()
+	fixture.mix_rate = 8000
+	var samples := PackedByteArray()
+	samples.resize(16000)
+	fixture.data = samples
+	wood.stream = fixture
 	space.progression_changed.connect(func(change): events.append(change))
 	mouse(basic.core)
 	check(totals(draft).zombie == 1 and not space.is_holding(), "Single click")
+	check(wood.playing and wood.bus == &"UI", "One click starts the wood sound immediately")
 	press_core(true)
 	space._process(0.35)
+	wood.stop()
+	check(basic.activity > 0, "Feeding activates the pulse")
 	check(totals(draft).zombie == 2, "Fractional repeat")
 	space._process(0.05)
 	check(totals(draft).zombie == 3, "Fractional carry")
 	space._process(1.6)
+	check(not wood.playing, "Repeat investments do not restart a finished sound")
 	check(totals(draft).zombie == 19 and space.absorption_rate == 25.0, "Two seconds")
 	space._process(2.0)
 	check(totals(draft).zombie == 69 and space.absorption_rate == 50.0, "Four seconds")
@@ -327,6 +350,10 @@ func check_screen() -> void:
 	editor._reset()
 	press_core(true)
 	tabs.select(P.RACIAL_ABILITIES)
+	check(not wood.playing, "Leaving the unit category stops the sound")
+	wood.stream = recorded
+	check(app._menu_audio.find_children("*", "AudioStreamPlayer", true, false) == menu_players,
+		"Feeding, reset and navigation create no additional menu players")
 	tabs.select(UNIT)
 	check(not space.is_holding() and totals(draft).zombie == 1, "Tab change cancels hold")
 	press_core(false)
@@ -359,12 +386,18 @@ func check_screen() -> void:
 	print("150 single investments, including UI updates, in %d us" % elapsed)
 	check(basic.nodes.size() == 3 and not space.is_holding(), "All single investments update one tree")
 	editor._reset()
-	for amount in [49, 50, 100, 150]:
+	for amount in [25, 49, 50, 75, 100, 150]:
 		editor._invest_unit("", amount - totals(draft).zombie)
+		space._process(1.0)
 		check(basic.nodes.keys() == IDS.slice(0, amount / 50) and is_equal_approx(basic.growth, amount / 150.0),
 			"Growth and node visibility at %d" % amount)
+		if amount == 25 or amount == 75:
+			check(is_equal_approx(basic.displayed, basic.growth), "Continuous growth reaches the investment")
+			await shot(str(amount))
+			continue
 		if amount == 49:
-			check(not editor.perk_tooltip.visible and basic.nodes.is_empty(), "No hidden ability information")
+			check(basic.nodes.is_empty() and (not editor.perk_tooltip.visible or editor.perk_tooltip._hint == basic.core_hint),
+				"No hidden ability information")
 		else:
 			await shot(str(amount))
 			await settle()
@@ -377,17 +410,44 @@ func check_screen() -> void:
 			root.push_input(move, true)
 			await settle()
 			check(editor.perk_tooltip.visible and editor.perk_tooltip._hint == node.hint
-				and not node.hint.has("level") and not node.hint.has("progress") and not node.hint.stats.is_empty(),
+				and not node.hint.has("level") and not node.hint.has("progress") and not node.hint.stats.is_empty()
+				and node.hint.icon == U.definition(IDS[amount / 50 - 1]).icon and not str(amount) in node.hint.note,
 				"Standard tooltip with no ranks %d" % amount)
 			if amount == 50:
 				await shot("hint")
+			else:
+				await shot("hint_%d" % amount)
+	check(basic.mature and not basic.available and "созрело" in basic.core_hint.usage,
+		"Mature core changes its description and accepts no more Virus")
+	var balance: int = draft.build.virus
+	mouse(basic.core)
+	check(draft.build.virus == balance and not space.is_holding(), "No extra cost at maturity")
+	root.push_input(hover, true)
+	await settle()
+	await shot("hint_mature")
+	if captures:
+		space.zoom = 0.55
+		space._update_view()
+		await shot("minimum_zoom")
+		space.reset_view()
+		root.size = Vector2i(960, 540)
+		await shot("narrow")
+		root.size = Vector2i(1280, 720)
+		await settle()
 	var reset := InputEventMouseButton.new()
 	reset.button_index = MOUSE_BUTTON_LEFT
 	reset.pressed = true
 	editor._reset_input(reset)
 	editor._process(2.1)
-	check(basic.nodes.is_empty() and basic.growth == 0 and not editor.perk_tooltip.visible
+	check(basic.nodes.is_empty() and basic.growth == 0
+		and (not editor.perk_tooltip.visible or editor.perk_tooltip._hint == basic.core_hint)
 		and editor.reset_button.disabled, "Confirmed reset clears nodes and hint")
+	check(basic.reset_left > 0.0 and basic._remnants.all(func(node): return node.hint.is_empty() and node.mouse_filter == Control.MOUSE_FILTER_IGNORE),
+		"Withering leaves no interactive nodes")
+	space._process(0.75)
+	await shot("wither")
+	space._process(1.0)
+	check(basic.displayed == 0.0 and basic._remnants.is_empty(), "Withering ends at the original roots")
 	await shot("reset")
 	editor._invest_unit("", 100)
 	editor._apply()

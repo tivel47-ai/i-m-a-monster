@@ -123,6 +123,22 @@ func vision_direction() -> int:
 	return _direction
 
 
+func grasp_pose(direction: Vector2, rear: bool, reaction: StringName, struggle: float, release := -1.0) -> void:
+	if _death_time >= 0.0:
+		return
+	_impact_time = -1.0
+	var saved := _direction
+	if release >= 0.0 or not rear:
+		_face(direction)
+	var frame := 1 if struggle > 0 else 2
+	if reaction == &"bitten":
+		frame = 0
+	if release >= 0.0:
+		frame = mini(5, 1 + int(release * 5.0))
+	_show_frame(frame, DIRECTIONAL_ATTACK_ROW)
+	_direction = saved
+
+
 func play_impact(heading: Vector2, interval: float) -> void:
 	if _death_time >= 0.0:
 		return

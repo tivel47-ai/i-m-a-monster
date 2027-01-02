@@ -273,7 +273,7 @@ func check_bites() -> void:
 	runtime.update(0.3)
 	check(outcomes == [&"resisted", &"bitten", &"bitten"] and is_equal_approx(target.current_health, hp - 8.4)
 		and draws == 4, "Third attempt uses reduced current HP")
-	runtime.update(0.3)
+	runtime.update(0.5)
 	check(endings == [&"completed"] and not target.is_restrained() and not unit.has_unit_action()
 		and is_equal_approx(unit.attack_cycle.cooldown_left, unit.effective_attack_interval()),
 		"Completion resets the full ordinary cycle")
@@ -295,7 +295,7 @@ func check_bites() -> void:
 	target.current_health = 200
 	runtime.update(0.3)
 	unit.attack_damage = 50
-	runtime.update(0.7)
+	runtime.update(0.95)
 	check(outcomes == [&"bitten", &"bitten", &"bitten"] and draws == 1 and target.current_health == 160
 		and not target.is_restrained(), "Rear classification is frozen, damage is sampled per bite")
 	dispose(actors)
@@ -431,14 +431,17 @@ func check_defense() -> void:
 
 func check_interruptions() -> void:
 	for cause in [&"death", &"victim_death", &"stun", &"knockdown", &"separated", &"removed", &"conversion"]:
-		for in_grip in [false, true]:
+		for time in [0.0, 0.55, 1.35]:
+			var in_grip: bool = time > 0.0
 			var actors := pair()
 			var unit: Node2D = actors[0]
 			var target: Node2D = actors[1]
 			var runtime = unit.unit_abilities
 			start_grasp(unit, target)
 			if in_grip:
-				runtime.update(0.55)
+				runtime.update(time)
+				if time > 1.0:
+					check(runtime.phase == G.RELEASE, "Interruption during release " + cause)
 			var token: int = runtime._token
 			var hits := outcomes.size()
 			match cause:
@@ -457,7 +460,7 @@ func check_interruptions() -> void:
 			runtime.update(2.0)
 			check(not unit.has_unit_action() and not runtime.owns_motion and not runtime.owns_attacks
 				and outcomes.size() == hits and endings.size() == 1 and (not is_instance_valid(target) or not target.is_restrained())
-				and unit._ordinary_visual.grasp_phase == &"", "Idempotent interruption %s in grip %s" % [cause, in_grip])
+				and unit._ordinary_visual.grasp_phase == &"", "Idempotent interruption %s at %s" % [cause, time])
 			if cause == &"stun" and in_grip:
 				await shot("interrupted")
 			dispose(actors)
@@ -501,6 +504,17 @@ func check_orders_and_pause() -> void:
 		"Pause freezes restraint and bites")
 	mission.toggle_tactical_pause()
 	runtime.update(1.0)
+	check(runtime.phase == G.RELEASE and target.is_restrained(), "Release retains restraint and the pending order")
+	unit.take_damage(1.0)
+	target.take_damage(1.0)
+	unit.issue_player_attack_order(targets)
+	mission.toggle_tactical_pause()
+	elapsed = runtime.phase_elapsed
+	runtime.update(0.5)
+	check(runtime.phase_elapsed == elapsed and target.is_restrained() and outcomes.size() == 3,
+		"Pause, ordinary damage and new orders preserve release")
+	mission.toggle_tactical_pause()
+	runtime.update(0.25)
 	var revision: int = unit.order_revision
 	runtime.finish(runtime._token)
 	check(outcomes.size() == 3 and unit.aggro_target == other and unit.priority_targets == targets
@@ -557,7 +571,7 @@ func check_competition() -> void:
 	var hp: float = target.current_health
 	third._on_encounter_attack_timer_timeout(target)
 	check(target.current_health < hp and target.grasp_holder == first, "A second zombie can deal ordinary damage")
-	first.unit_abilities.update(1.0)
+	first.unit_abilities.update(1.25)
 	check(not target.is_restrained(), "Target is immediately free after release")
 	third._pursue_aggro_target(0.01)
 	third.unit_abilities.update(0.1)
@@ -576,6 +590,14 @@ func check_combat() -> void:
 		unit.unit_abilities.update(0.3)
 		check(target.grasp_holder == unit and (role != "priest" or target.encounter_attack_timer.is_stopped()),
 			"Human class " + role)
+		unit.unit_abilities.update(0.94)
+		check(unit.unit_abilities.phase == G.RELEASE and target.is_restrained()
+			and (target._body_sprite == null or target._body_sprite.transform != target._grasp_pose),
+			"Paired release for " + role)
+		unit.unit_abilities.update(0.25)
+		check(not target.is_restrained() and not unit.has_unit_action()
+			and (target._body_sprite == null or target._body_sprite.is_physics_processing()),
+			"Restored presentation for " + role)
 		dispose(actors)
 	var actors := pair()
 	var unit: Node2D = actors[0]
@@ -734,7 +756,7 @@ func check_mass() -> void:
 			unit._pursue_aggro_target(0.01)
 			started += int(unit.has_unit_action())
 	await frames(2)
-	for tick in 80:
+	for tick in 90:
 		var begin := Time.get_ticks_usec()
 		var holding := 0
 		for unit in units:
@@ -753,7 +775,7 @@ func check_mass() -> void:
 		check(not unit.has_unit_action() and unit.unit_abilities._handlers[ID]._encounters.size() <= 1,
 			"One local encounter record per zombie")
 	conflicts = endings.count(&"unavailable")
-	print("Crowd: 36 starts checked, %d activations, %d forced starts, %d simultaneous grips, %d at capture, %d conflicts, %d us / 80 steps, peak %d us" %
+	print("Crowd: 36 starts checked, %d activations, %d forced starts, %d simultaneous grips, %d at capture, %d conflicts, %d us / 90 steps, peak %d us" %
 		[active, started, grips, captured, conflicts, spent, peak])
 	check(started == 24 and grips == 12 and conflicts == 12, "Crowd supports one restraint per human")
 	dispose(humans)
@@ -792,9 +814,23 @@ func check_timing_and_live_combat() -> void:
 	runtime.update(0.199)
 	check(target.is_restrained() and outcomes.size() == 3, "Grip remains active at 0.999 seconds")
 	runtime.update(0.001)
+	check(runtime.phase == G.RELEASE and target.is_restrained() and visual.grasp_phase == G.RELEASE
+		and runtime.owns_motion and runtime.owns_attacks, "At one second the separate release begins")
+	var holder_position: Vector2 = unit.global_position
+	var victim_position: Vector2 = target.global_position
+	var hp: float = target.current_health
+	runtime.update(0.125)
+	check(unit.global_position == holder_position and target.global_position == victim_position
+		and visual.position.x < 0 and target._body_sprite.position.x < target._grasp_pose.origin.x,
+		"Push and recoil move only the two sprites")
+	await shot("release")
+	runtime.update(0.124)
+	check(target.is_restrained() and outcomes.size() == 3 and target.current_health == hp and draws == 1,
+		"No more bites or rolls up to 1.249 seconds")
+	runtime.update(0.001)
 	check(not target.is_restrained() and visual.grasp_phase == &"" and target._body_sprite.is_physics_processing()
 		and endings == [&"completed"] and is_equal_approx(unit.attack_cycle.cooldown_left, unit.effective_attack_interval()),
-		"At one second release restores animation and the full interval")
+		"At 1.25 seconds release restores animation and the full interval")
 	dispose(actors)
 	actors = pair()
 	unit = actors[0]
@@ -807,7 +843,7 @@ func check_timing_and_live_combat() -> void:
 	target.set_physics_process(true)
 	await frames(24)
 	check(target.is_restrained() and unit.has_unit_action() and draws == 1, "Real physics ticks initiate grasp from a player attack")
-	await frames(60)
+	await frames(75)
 	check(not target.is_restrained() and endings == [&"completed"] and outcomes.size() == 3
 		and unit.aggro_target == target and not unit.attack_cycle.is_stopped() and draws == 1,
 		"Ordinary pursuit resumes without another roll on the same target")

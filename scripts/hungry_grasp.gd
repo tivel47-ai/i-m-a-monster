@@ -4,6 +4,7 @@ extends RefCounted
 const LUNGE := &"lunge"
 const FRONT := &"front_grip"
 const REAR := &"rear_grip"
+const RELEASE := &"release"
 
 var destination := Vector2.ZERO
 var rear := false
@@ -187,6 +188,9 @@ func _advance_grip(runtime, token: int) -> void:
 		runtime.finish(token, &"separated")
 		return
 	var data := _parameters(runtime)
+	if runtime.phase == RELEASE:
+		_advance_release(runtime, token, data)
+		return
 	while attempts < data.bite_attempts and runtime.phase_elapsed + 0.0000001 >= data.bite_offsets[attempts]:
 		_reaction_time = data.bite_offsets[attempts]
 		attempts += 1
@@ -200,12 +204,29 @@ func _advance_grip(runtime, token: int) -> void:
 			runtime.finish(token, &"separated")
 			return
 	if runtime.phase_elapsed + 0.0000001 >= data.grab_seconds:
-		runtime.finish(token)
+		var excess := maxf(0.0, runtime.phase_elapsed - data.grab_seconds)
+		runtime.change_phase(token, RELEASE)
+		if runtime._current(token):
+			runtime.phase_elapsed = excess
+			_advance_release(runtime, token, data)
 		return
 	var elapsed: float = runtime.phase_elapsed
 	var reaction := _reaction if elapsed - _reaction_time < 0.14 else &""
-	actor.present_grasp(runtime.phase, _direction, elapsed, reaction)
+	var reach := 0.0
+	if attempts < data.bite_attempts:
+		var until_bite: float = data.bite_offsets[attempts] - elapsed
+		reach = 1.0 - smoothstep(0.0, 0.13, until_bite)
+	actor.present_grasp(runtime.phase, _direction, elapsed, reaction, reach)
 	human.present_grasp(elapsed, reaction)
+
+
+func _advance_release(runtime, token: int, data: Dictionary) -> void:
+	if runtime.phase_elapsed + 0.0000001 >= data.release_seconds:
+		runtime.finish(token)
+		return
+	var progress: float = runtime.phase_elapsed / data.release_seconds
+	runtime.actor.present_grasp(RELEASE, _direction, progress, &"")
+	runtime.target.present_grasp_release(progress)
 
 
 func _bite(runtime, token: int, data: Dictionary) -> void:
