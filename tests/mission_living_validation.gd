@@ -12,10 +12,35 @@ var life: LIFE
 
 func _lighting() -> void:
 	var lighting := atmosphere.lighting
-	check(lighting.lamps.size() == 26, "Static windows, candles, lamps, forge, hearths and tower")
+	var sources := {}
+	for lamp in lighting.lamps:
+		var source := lamp.get_parent()
+		sources[source] = sources.get(source, 0) + 1
+	var props := mission.get_node("VillageLifeProps")
+	var street_lamps := props.find_children("*Lantern*", "Sprite2D", false, false)
+	check(street_lamps.size() == 18 and street_lamps.all(func(node): return sources.get(node) == 1),
+		"Each of the 18 street lanterns has one light")
+	var buildings := mission.get_node("NavigationRegion2D/Buildings")
+	var lanterns := buildings.find_children("LanternGlow", "Polygon2D", true, false)
+	check(lanterns.size() == 2 and lanterns.all(func(node): return sources.get(node) == 1),
+		"The guard post and tavern each have a lantern")
+	var tavern := buildings.get_node("Public/Tavern")
+	check(sources.get(tavern.find_child("Exterior", true, false)) == 4
+		and sources.get(tavern.find_child("EastWing", true, false)) == 1, "Five tavern windows")
+	var forge := buildings.get_node("Workshops/Blacksmith").find_child("ForgeEmbers", true, false)
+	check(sources.get(forge) == 1, "One forge light")
+	var stoves := 0
+	for building: InteractiveBuilding in mission.buildings:
+		var art := building.layout._painted_cutaway as Sprite2D
+		if art != null and art.texture.resource_path.get_file().begins_with("cottage_") and sources.get(art) == 1:
+			stoves += 1
+	check(stoves == 12, "One stove light in each of the 12 cottages")
+	check(sources.get(lighting._chapel) == 3, "Church hearth and two candles")
+	check(lighting.lamps.size() == 42, "Total static light count")
 	var glow := lighting.lamps[0]
 	check(glow.texture == lighting.lamps[1].texture and glow.radius > 0.0, "One shared radial texture")
 	var fire := mission.get_node("LastStand").beacon_fire as AnimatedSprite2D
+	check(sources.get(fire) == 1, "One beacon light")
 	var beacon := lighting.lamps.back() as LIGHT
 	check(not beacon.is_visible_in_tree() and not lighting._hearth.visible, "Both church fires start dark")
 	fire.show()

@@ -108,6 +108,8 @@ func _run() -> void:
 	infected.take_damage(1000.0, ordinary)
 	_check(infected.is_converted() and exterior.get_child_count() == footprint_count
 		and fluids._splashes.is_empty(), "Instant conversion leaves no death pool or splash")
+	var settled: Array[Node2D] = []
+	fluids.body_settled.connect(func(actor: Node2D, _point: Vector2): settled.append(actor))
 	fluids._random.seed = _splash_seed(FLUIDS.DEATH_HIT_CHANCE, 1, true)
 	guard.take_damage(1000.0, ordinary)
 	_check(fluids._splashes.size() == 1 and fluids._splashes[0].trace == null
@@ -126,13 +128,18 @@ func _run() -> void:
 	hound.take_damage(1000.0)
 	carrier.take_damage(1000.0)
 	await process_frame
-	_check(exterior.get_child_count() == footprint_count + 3,
-		"The crossbow guard, Runner and Carrier leave pools with their static death markers")
+	_check(settled.is_empty() and exterior.get_child_count() == footprint_count,
+		"The crossbow guard, Runner and Carrier also delay their pools until the fall ends")
 	_check(floor.get_child_count() == 1, "The priest's fall also delays the interior pool")
 
-	for _frame in 66:
+	# Wait for the actual fall completions, with a two-second limit at 60 Hz.
+	for _frame in 120:
+		if settled.size() == 8 and floor.get_child_count() == 2:
+			break
 		await physics_frame
-	_check(exterior.get_child_count() == footprint_count + 8,
+	var casualties := [guard, crossbow_guard, peasant, artisan, ordinary, brute, hound, carrier]
+	_check(settled.size() == casualties.size() and casualties.all(func(actor): return settled.has(actor))
+		and exterior.get_child_count() == footprint_count + casualties.size(),
 		"Every outdoor casualty leaves exactly one pool")
 	_check(floor.get_child_count() == 2 and floor.get_child(1).material != null,
 		"The priest creates a separate floor-clipped pool after the fall")

@@ -200,8 +200,24 @@ func geometry_and_noise() -> void:
 	guard.global_position = church.layout.exterior(40.0, -12.0)
 	priest.global_position = church.layout.exterior(62.0, 25.0)
 	check(church.request_shelter(guard) and church.request_shelter(priest), "Guard and priest can enter through an authored building entrance")
-	check(await until(func(): return church.workers.has(guard) and church.workers.has(priest) and church.door_hp > church.rules.initial_door_hp, 280),
-		"Repair assignments accept guards and priests with the same rules")
+	check(await until(func(): return church.residents.has(guard) and church.residents.has(priest) and church.signal_sealed, 280),
+		"The priest seals the church after both residents enter")
+	check(church.door_closed and church.door_hp == 500.0 and church.workers == [null, null],
+		"The sealed church has full door health and no repair assignments")
+
+	# Use an ordinary door to exercise repair without the church seal.
+	await setup(SIMULATION_MAP)
+	var smithy := mission.get_node("NavigationRegion2D/Buildings/Workshops/Blacksmith/InteractiveBuilding") as InteractiveBuilding
+	check(await until(func(): return smithy.shelter_approach().is_finite(), 120), "The smithy entrance is ready")
+	guard = mission.get_node("Villagers/Guard25")
+	priest = mission.get_node("Villagers/Priest30")
+	guard.global_position = smithy.layout.exterior(46.0)
+	priest.global_position = smithy.layout.exterior(63.0, 30.0)
+	check(smithy.request_shelter(guard) and smithy.request_shelter(priest),
+		"Guard and priest can shelter in the smithy")
+	check(await until(func(): return smithy.workers.has(guard) and smithy.workers.has(priest), 280),
+		"Both roles are assigned to repair the smithy door")
+	check(smithy.door_hp > smithy.rules.initial_door_hp, "The smithy door gains health during repair")
 
 
 func mission_shelter_placement() -> void:

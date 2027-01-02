@@ -143,17 +143,26 @@ func _limits() -> void:
 	await _clear([unit, first, other])
 
 
-func _help() -> void:
+func _help_route(rear_offset: float, goal_offset: float) -> Array[Node]:
 	var person := resident("peasant")
 	person.current_health = 5000.0
 	person.attack_damage = 0.0
 	var lead := _pursuer("", ARENA - Vector2(18, 0))
 	var helper := _pursuer("", ARENA + Vector2(-32, 34))
-	var rear := _pursuer("", ARENA + Vector2(-40, 84))
+	var rear := _pursuer("", ARENA + Vector2(-40, rear_offset))
 	var units: Array[Node] = [lead, helper, rear]
 	for unit in units:
 		unit.aggro_candidates.append(person)
-	_advance(units, GOAL + Vector2(0, 80))
+	_advance(units, GOAL + Vector2(0, goal_offset))
+	return [lead, helper, rear, person]
+
+
+func _help() -> void:
+	var actors := _help_route(112, 112)
+	var lead := actors[0]
+	var helper := actors[1]
+	var rear := actors[2]
+	var person := actors[3]
 	await frames(10)
 	check(person.is_encounter_owner(lead) and helper.aggro_target == person
 		and rear.aggro_target == null and rear.has_player_order, "Only a nearby ally diverts to help")
@@ -161,11 +170,25 @@ func _help() -> void:
 	check(person.is_encounter_owner(lead) and person.is_encounter_owner(helper)
 		and lead.attack_move.elapsed < 0.1, "Time spent fighting does not expire the pursuit budget")
 	check(rear.global_position.x > ARENA.x + 70 and rear.aggro_target == null,
-		"An uninvolved unit advances during the fight")
+		"A unit passing outside the support radius advances during the fight")
 	mission.horde_commands.cancel()
 	check(lead.attack_move == null and not lead.follows_horde_order and not person.is_encounter_owner(lead),
 		"Global cancellation releases a local fighter")
-	await _clear([lead, helper, rear, person])
+	await _clear(actors)
+
+	# The closer route brings the rear unit within 80 / sqrt(2) of the target.
+	actors = _help_route(84, 80)
+	lead = actors[0]
+	helper = actors[1]
+	rear = actors[2]
+	person = actors[3]
+	await frames(10)
+	check(rear.aggro_target == null and rear.has_player_order,
+		"The rear unit starts outside the reduced support radius")
+	await frames(193)
+	check(person.is_encounter_owner(lead) and person.is_encounter_owner(helper)
+		and person.is_encounter_owner(rear), "The rear unit joins the fight after entering support range")
+	await _clear(actors)
 
 	# Reverse scene order. A rear unit must also disengage when closer allies
 	# start helping on the same physics tick.
@@ -173,7 +196,7 @@ func _help() -> void:
 	rear = _pursuer("", ARENA + Vector2(-40, 84))
 	helper = _pursuer("", ARENA + Vector2(-32, 34))
 	lead = _pursuer("", ARENA - Vector2(18, 0))
-	units.assign([rear, helper, lead])
+	var units: Array[Node] = [rear, helper, lead]
 	for unit in units:
 		unit.aggro_candidates.append(person)
 	_advance(units, GOAL + Vector2(0, 80))
