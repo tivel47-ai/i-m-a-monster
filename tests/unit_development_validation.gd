@@ -314,32 +314,28 @@ func check_screen() -> void:
 	var menu_players: Array[Node] = app._menu_audio.find_children("*", "AudioStreamPlayer", true, false)
 	check(menu_players.size() == 3, "Only the menu music and click players are present")
 	var wood: AudioStreamPlayer = space._wood
-	var recorded := wood.stream
-	var fixture := AudioStreamWAV.new()
-	fixture.mix_rate = 8000
-	var samples := PackedByteArray()
-	samples.resize(16000)
-	fixture.data = samples
-	wood.stream = fixture
+	var recording: AudioStreamWAV = wood.stream
+	check(recording == space.WOOD_SOUND and is_equal_approx(recording.get_length(), 3.4)
+		and recording.loop_mode == AudioStreamWAV.LOOP_DISABLED, "The original wood sound loads without looping")
 	space.progression_changed.connect(func(change): events.append(change))
 	mouse(basic.core)
 	check(totals(draft).zombie == 1 and not space.is_holding(), "Single click")
-	check(wood.playing and wood.bus == &"UI", "One click starts the wood sound immediately")
+	check(wood.playing and wood.bus == &"UI", "The first investment starts the wood sound on UI")
 	press_core(true)
-	space._process(0.35)
 	wood.stop()
+	space._process(0.35)
 	check(basic.activity > 0, "Feeding activates the pulse")
 	check(totals(draft).zombie == 2, "Fractional repeat")
 	space._process(0.05)
 	check(totals(draft).zombie == 3, "Fractional carry")
 	space._process(1.6)
-	check(not wood.playing, "Repeat investments do not restart a finished sound")
 	check(totals(draft).zombie == 19 and space.absorption_rate == 25.0, "Two seconds")
 	space._process(2.0)
 	check(totals(draft).zombie == 69 and space.absorption_rate == 50.0, "Four seconds")
 	space._process(2.0)
 	check(totals(draft).zombie == 150 and not space.is_holding() and events.back().reached_maximum,
 		"Large delta stops at capacity")
+	check(not wood.playing, "Holding through the last investment does not restart the sound")
 	press_core(false)
 	editor._reset()
 	press_core(true)
@@ -350,8 +346,7 @@ func check_screen() -> void:
 	editor._reset()
 	press_core(true)
 	tabs.select(P.RACIAL_ABILITIES)
-	check(not wood.playing, "Leaving the unit category stops the sound")
-	wood.stream = recorded
+	check(not wood.playing, "Leaving the unit category stops the wood sound")
 	check(app._menu_audio.find_children("*", "AudioStreamPlayer", true, false) == menu_players,
 		"Feeding, reset and navigation create no additional menu players")
 	tabs.select(UNIT)

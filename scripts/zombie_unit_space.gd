@@ -6,9 +6,9 @@ const HINTS := preload("res://scripts/zombie_perk_hints.gd")
 const DARK := preload("res://scripts/dark_fantasy_theme.gd")
 const ART := preload("res://scripts/zombie_development_tree.gd")
 const TREE := preload("res://assets/ui/zombie_style/unit_tree.png")
+const WOOD_SOUND := preload("res://assets/audio/local/ui/ui_unit_tree_wood.wav")
 const BARK := preload("res://scripts/unit_tree.gdshader")
 const NUCLEUS := preload("res://scripts/infection_nucleus.gdshader")
-const WOOD_SOUND := "res://assets/audio/local/ui/music-2.6s-9a51fa02d6af.wav"
 const CELL := preload("res://scripts/infection_cell.gdshader")
 const PROFILES := {
 	U.BASIC: {"title": "Обычный зомби", "width": 1.0, "height": 1.0, "infection": 0.25},
@@ -28,6 +28,7 @@ signal progression_changed(change: Dictionary)
 var trees: Dictionary[String, FormTree] = {}
 var can_spend: Callable
 var _wood := AudioStreamPlayer.new()
+var _starting_press := false
 
 
 class AbilityNode extends TextureRect:
@@ -231,12 +232,9 @@ class FormTree extends Control:
 
 
 func _build_content() -> void:
+	_wood.stream = WOOD_SOUND
 	_wood.bus = &"UI"
 	add_child(_wood)
-	if ResourceLoader.exists(WOOD_SOUND):
-		_wood.stream = load(WOOD_SOUND)
-	elif FileAccess.file_exists(WOOD_SOUND):
-		_wood.stream = AudioStreamWAV.load_from_file(WOOD_SOUND)
 	visibility_changed.connect(_settle_hidden)
 	progression_changed.connect(_feed)
 	var background := ColorRect.new()
@@ -264,8 +262,7 @@ func _build_content() -> void:
 
 
 func _feed(change: Dictionary) -> void:
-	# Only the first accepted investment of a press starts the one-shot.
-	if is_holding() and _elapsed == 0.0 and _wood.stream != null:
+	if _starting_press:
 		_wood.play()
 	var tree := trees[change.form]
 	tree.activity = 0.32 + 0.68 * absorption_rate / HOLD_RATES.back()[1]
@@ -315,7 +312,10 @@ func _can_invest(core: Control) -> bool:
 
 
 func _request_investment(amount: int) -> void:
+	# Refresh can end the hold before the accepted investment reaches _feed.
+	_starting_press = _elapsed == 0.0
 	investment_requested.emit(_held_core.get_parent().form, amount)
+	_starting_press = false
 
 
 func _view_changed() -> void:

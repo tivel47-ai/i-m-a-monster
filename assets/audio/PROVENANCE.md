@@ -211,6 +211,10 @@ da8dd2582b7694f53ba66d1f184edf247e7fb9d862ffbd20b1bd73facf13d12a  sling_release_
 | `splash_01.wav` | `cf68ae3a8f6dc68ab72fa7b08e089bc4fbd4c4393fabafd9eca22e9749e41cea` |
 | `branch_01.wav` | `723c851703e7542ce5eefbd5ec2bba0d21c5118c3147d5ceee56b77ce707085b` |
 
+## Скрежет дерева развития юнитов
+
+[Игровой WAV](local/ui/ui_unit_tree_wood.wav) сгенерирован в OpenAI Sound по текстовому описанию медленного изгиба сухой мёртвой древесины. Использован одобренный оригинал без обработки и сторонних записей. SHA‑256 `704d566c0e7532c21fa199714dca2c86432685b70b1e3498f496c83e05ffe5d4`. Для записи действуют те же [условия OpenAI](https://openai.com/policies/terms-of-use/) и [условия сервиса](https://openai.com/policies/service-terms/), что и для звуков природы Миссии №1.
+
 ## Существующий колокол
 
 | Игровой файл | Что установлено | Автор, исходник, лицензия и уведомления | Статус распространения |
