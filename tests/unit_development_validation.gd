@@ -289,6 +289,8 @@ func check_screen() -> void:
 	check(tabs.active_id == UNIT and space.trees.size() == 4 and basic.available and basic.growth == 0.0
 		and basic.nodes.is_empty() and basic.core_hint.stats.is_empty() and not basic.core_hint.has("progress")
 		and not basic.core_hint.has("note"), "Shared canvas with no thresholds or numeric progress")
+	check(basic.core.texture == space.ZOMBIE_CORE and basic.title.text == "Зомби"
+		and basic.core_hint.title == basic.title.text, "The zombie tree uses its own core and matching title")
 	for form in P.FORMS:
 		var tree = space.trees[form]
 		check(tree.owned and not tree.available and tree.maximum == 0 and tree.growth == 0.0

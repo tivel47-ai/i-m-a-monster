@@ -6,12 +6,13 @@ const HINTS := preload("res://scripts/zombie_perk_hints.gd")
 const DARK := preload("res://scripts/dark_fantasy_theme.gd")
 const ART := preload("res://scripts/zombie_development_tree.gd")
 const TREE := preload("res://assets/ui/zombie_style/unit_tree.png")
+const ZOMBIE_CORE := preload("res://assets/ui/zombie_style/unit_core_zombie.png")
 const WOOD_SOUND := preload("res://assets/audio/local/ui/ui_unit_tree_wood.wav")
 const BARK := preload("res://scripts/unit_tree.gdshader")
 const NUCLEUS := preload("res://scripts/infection_nucleus.gdshader")
 const CELL := preload("res://scripts/infection_cell.gdshader")
 const PROFILES := {
-	U.BASIC: {"title": "Обычный зомби", "width": 1.0, "height": 1.0, "infection": 0.25},
+	U.BASIC: {"title": "Зомби", "core": ZOMBIE_CORE, "width": 1.0, "height": 1.0, "infection": 0.25},
 	U.BRUTE: {"title": "Громила", "width": 1.08, "height": 0.9, "infection": 0.1},
 	U.CARRIER: {"title": "Носитель", "width": 1.0, "height": 0.95, "infection": 1.0},
 	U.HOUND: {"title": "Бегун", "width": 0.76, "height": 1.1, "infection": 0.2},
@@ -114,7 +115,8 @@ class FormTree extends Control:
 		_bark.set_shader_parameter("infection", profile.infection)
 		wood.material = _bark
 		add_child(wood)
-		core.texture = ART.CORE_ART
+		core.texture = profile.get("core", ART.CORE_ART)
+		core.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 		core.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		core.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		core.size = Vector2(122, 91)
