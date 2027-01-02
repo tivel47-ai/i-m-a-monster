@@ -42,6 +42,7 @@ const DEFINITIONS := {
 const IMPLEMENTATIONS := {
 	HUNGRY_GRASP: preload("res://scripts/hungry_grasp.gd"),
 	HORDE_FURY: preload("res://scripts/horde_fury.gd"),
+	DEATH_IS_NOT_THE_END: preload("res://scripts/death_is_not_the_end.gd"),
 }
 
 

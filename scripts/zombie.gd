@@ -79,6 +79,8 @@ var zombie_form := ""
 var unit_abilities: UNIT_RUNTIME
 var order_revision := 0
 var _deferred_order := {}
+var _living_collision := {}
+var _restored_frame := -1
 var ordinary_appearance := -1
 var conversion_idle_direction := -1
 var _ordinary_visual: ORDINARY_VISUAL
@@ -148,6 +150,12 @@ var crowd_default_target_desired_distance: float
 func _ready() -> void:
 	_rest_position = global_position
 	collision_mask |= BARRICADE.MONSTER_OBSTACLE
+	if unit_abilities != null and not unit_abilities.definition(UNIT_RUNTIME.CATALOG.DEATH_IS_NOT_THE_END).is_empty():
+		_living_collision = {
+			"layer": collision_layer, "mask": collision_mask, "selection": $Area2D.collision_layer,
+			"selection_mask": $Area2D.collision_mask, "navigation": navigation_agent.navigation_layers,
+			"avoidance": navigation_agent.avoidance_enabled, "z": z_index,
+		}
 	current_health = maxf(max_health, 0.0)
 	_base_avoidance_speed = navigation_agent.max_speed
 	navigation_agent.max_speed = maxf(_base_avoidance_speed, movement_speed())
@@ -189,6 +197,7 @@ func _setup_form_visual() -> void:
 		if ordinary_appearance < 0:
 			ordinary_appearance = ORDINARY_VISUAL.ART.random_appearance()
 		_ordinary_visual = ORDINARY_VISUAL.new()
+		_ordinary_visual.death_finished.connect(_leave_slime_pool)
 		_ordinary_visual.name = "OrdinaryZombieVisual"
 		_ordinary_visual.appearance = ordinary_appearance
 		_ordinary_visual.starting_idle_direction = conversion_idle_direction
@@ -522,11 +531,23 @@ func _die() -> void:
 
 	is_dead = true
 	order_revision += 1
+	_clear_temporary_effects()
 	if unit_abilities != null:
 		unit_abilities.death()
+	if is_instance_valid(building_task) and building_task.has_method("remove_dead_monster"):
+		building_task.remove_dead_monster(self)
+	clearing_building_exit = false
+	_tactical_move_order = false
+	melee_route.cancel()
+	_reset_navigation_progress()
+	_cancel_crowd_displacement()
+	_last_pounce_target = null
+	last_move_reached = false
+	nearby_allies.clear()
+	barricade_attack_remaining = 0.0
+	set_physics_process(false)
 	_deferred_order.clear()
 	priority_targets.clear()
-	_clear_area_effects()
 	_melee_contacts.clear()
 	attack_move = null
 	_cancel_pounce()
@@ -539,7 +560,7 @@ func _die() -> void:
 	velocity = Vector2.ZERO
 	aggro_candidates.clear()
 
-	attack_cycle.interrupt()
+	attack_cycle.reset_for_life()
 
 	if (
 		aggro_target != null
@@ -550,15 +571,11 @@ func _die() -> void:
 	aggro_target = null
 
 	remove_from_group("player_units")
-	crowd_is_displaced = false
-	crowd_is_returning = false
 	collision_layer = 0
 	collision_mask = 0
-	$CollisionShape2D.set_deferred("disabled", true)
+	_disable_dead_body.call_deferred()
 	$Area2D.collision_layer = 0
 	$Area2D.collision_mask = 0
-	$AggroArea.set_deferred("monitoring", false)
-	$AggroArea.set_deferred("monitorable", false)
 	navigation_agent.navigation_layers = 0
 	navigation_agent.velocity = Vector2.ZERO
 	navigation_agent.avoidance_enabled = false
@@ -568,7 +585,6 @@ func _die() -> void:
 		_brute_visual.death_finished.connect(_leave_slime_pool, CONNECT_ONE_SHOT)
 		_brute_visual.play_death()
 	elif _ordinary_visual != null:
-		_ordinary_visual.death_finished.connect(_leave_slime_pool, CONNECT_ONE_SHOT)
 		_ordinary_visual.play_death()
 	elif _infected_form_visual != null:
 		_infected_form_visual.death_finished.connect(_leave_slime_pool, CONNECT_ONE_SHOT)
@@ -580,8 +596,117 @@ func _die() -> void:
 	queue_redraw()
 
 
+func _disable_dead_body() -> void:
+	# A long simulation step can complete a resurrection before deferred calls run.
+	if is_dead:
+		$CollisionShape2D.disabled = true
+		$AggroArea.monitoring = false
+		$AggroArea.monitorable = false
+
+
 func is_alive() -> bool:
 	return not is_dead
+
+
+func _clear_temporary_effects() -> void:
+	_clear_area_effects()
+	if hunger_timer != null:
+		hunger_timer.stop()
+		_expire_hunger()
+	for id in racial_timers:
+		racial_timers[id].stop()
+		_expire_racial_effect(id)
+	_regeneration_time = 0.0
+
+
+func show_resurrection(progress: float) -> void:
+	if _ordinary_visual != null:
+		_ordinary_visual.show_resurrection(progress)
+
+
+func restore_life(point: Vector2, room: Node, order: Dictionary, health_fraction: float) -> void:
+	if not is_dead or not is_inside_tree() or is_queued_for_deletion() or _living_collision.is_empty():
+		return
+	global_position = point
+	_rest_position = point
+	target_position = point
+	current_health = max_health * health_fraction
+	collision_layer = _living_collision.layer
+	collision_mask = _living_collision.mask
+	$CollisionShape2D.disabled = false
+	$Area2D.collision_layer = _living_collision.selection
+	$Area2D.collision_mask = _living_collision.selection_mask
+	$AggroArea.monitorable = true
+	$AggroArea.monitoring = true
+	navigation_agent.navigation_layers = _living_collision.navigation
+	navigation_agent.target_position = point
+	navigation_agent.avoidance_enabled = _living_collision.avoidance
+	z_index = _living_collision.z
+	death_marker_a.hide()
+	death_marker_b.hide()
+	if _ordinary_visual != null:
+		_ordinary_visual.resume_living()
+	interior_building = null
+	if is_instance_valid(room) and room.is_inside_tree() and not room.is_queued_for_deletion():
+		room.restore_monster(self)
+	is_dead = false
+	add_to_group("player_units")
+	unit_abilities.living()
+	_restored_frame = Engine.get_physics_frames() if Engine.is_in_physics_frame() else -1
+	set_physics_process(true)
+	_restore_resurrection_order(order)
+	queue_redraw()
+
+
+func can_see_order_target(opponent: Node2D) -> bool:
+	return opponent.is_visible_in_tree() and _in_view(opponent) and _has_line_of_sight(opponent)
+
+
+func capture_resurrection_order() -> Dictionary:
+	if clearing_building_exit or is_instance_valid(interior_building):
+		return {}
+	if not _deferred_order.is_empty():
+		var command := _deferred_order.duplicate()
+		if command.has("horde"):
+			var horde = command.horde.get_ref()
+			if horde == null or command.revision != horde.move_revision:
+				return {}
+		if command.kind == &"attack":
+			return {"kind": &"attack", "target": command.targets[0]} if not command.targets.is_empty() else {}
+		return command
+	if is_instance_valid(building_task):
+		return {"kind": &"assault", "building": weakref(building_task)}
+	if attack_move != null:
+		return {"kind": &"attack_move", "destination": target_position}
+	if has_player_order:
+		return {"kind": &"move", "destination": target_position, "tactical": _tactical_move_order}
+	if not priority_targets.is_empty():
+		var target := aggro_target if priority_targets.has(aggro_target) else priority_targets[0]
+		if _valid_priority_target(target):
+			return {"kind": &"attack", "target": weakref(target)}
+	return {}
+
+
+func _restore_resurrection_order(order: Dictionary) -> void:
+	if order.is_empty() or not can_receive_player_orders():
+		return
+	if order.kind == &"attack":
+		var target: Node2D = order.target.get_ref()
+		if not _valid_priority_target(target) or not get_parent().combat_residents().has(target):
+			return
+		if can_see_order_target(target):
+			issue_player_attack_order([target])
+			return
+		if not order.has("last_known") or not order.last_known.is_finite():
+			return
+		order = {"kind": &"move", "destination": order.last_known, "tactical": false}
+	if order.kind == &"assault":
+		var building: Node = order.building.get_ref()
+		if not is_instance_valid(building) or not get_parent().buildings.has(building):
+			return
+	order.erase("horde")
+	_deferred_order = order
+	_apply_deferred_order(true)
 
 
 func has_unit_action() -> bool:
@@ -647,7 +772,7 @@ func _accept_order() -> bool:
 	return true
 
 
-func _apply_deferred_order() -> void:
+func _apply_deferred_order(restoring := false) -> void:
 	var command := _deferred_order
 	_deferred_order = {}
 	if not can_receive_player_orders():
@@ -661,12 +786,9 @@ func _apply_deferred_order() -> void:
 		&"move", &"attack_move":
 			var destination: Vector2 = command.destination
 			var map := navigation_agent.get_navigation_map()
-			if not destination.is_finite() or not map.is_valid() or NavigationServer2D.map_get_iteration_id(map) == 0:
-				issue_player_area_hold_order()
-				return
-			var path := NavigationServer2D.map_get_path(map, global_position, destination, true, navigation_agent.navigation_layers)
-			if path.is_empty() or path[-1].distance_to(destination) > navigation_agent.target_desired_distance:
-				issue_player_area_hold_order()
+			if not _valid_order_destination(map, destination):
+				if not restoring:
+					issue_player_area_hold_order()
 				return
 			if command.kind == &"move":
 				issue_player_area_move_order(destination, command.tactical)
@@ -696,6 +818,13 @@ func _apply_deferred_order() -> void:
 			return
 	if from_horde:
 		follows_horde_order = true
+
+
+func _valid_order_destination(map: RID, destination: Vector2) -> bool:
+	if not destination.is_finite() or not map.is_valid() or NavigationServer2D.map_get_iteration_id(map) == 0:
+		return false
+	var path := NavigationServer2D.map_get_path(map, global_position, destination, true, navigation_agent.navigation_layers)
+	return not path.is_empty() and path[-1].distance_to(destination) <= navigation_agent.target_desired_distance
 
 
 func issue_player_building_order(building: Node) -> void:
@@ -1325,6 +1454,13 @@ func _advance_fury(delta: float) -> void:
 
 
 func _physics_process(delta: float) -> void:
+	if is_dead or (Engine.is_in_physics_frame() and _restored_frame == Engine.get_physics_frames()):
+		return
+	if unit_abilities != null:
+		if _deferred_order.get("kind") == &"attack" and not _deferred_order.targets.is_empty():
+			unit_abilities.observe_player_target(_deferred_order.targets[0].get_ref())
+		elif _deferred_order.is_empty() and not priority_targets.is_empty():
+			unit_abilities.observe_player_target(aggro_target)
 	if decay_remaining > 0.0:
 		decay_remaining -= delta
 		if decay_remaining <= 0.000001:
@@ -1732,6 +1868,8 @@ func _finish_movement_target() -> void:
 
 func issue_player_attack_order(targets: Array[Node2D], first: int = 0, horde: RefCounted = null) -> void:
 	if not can_receive_player_orders(): return
+	if unit_abilities != null and not targets.is_empty():
+		unit_abilities.observe_player_target(targets[first % targets.size()])
 	if not _accept_order():
 		var references: Array[WeakRef] = []
 		for i in targets.size():
@@ -1759,7 +1897,7 @@ func issue_player_attack_order(targets: Array[Node2D], first: int = 0, horde: Re
 
 func _valid_priority_target(opponent: Node2D) -> bool:
 	return (is_instance_valid(opponent) and not opponent.is_queued_for_deletion()
-		and opponent.is_alive() and not is_instance_valid(opponent.interior_building))
+		and opponent.is_inside_tree() and opponent.is_alive() and not is_instance_valid(opponent.interior_building))
 
 
 func _update_priority_attack(delta := 0.0) -> bool:

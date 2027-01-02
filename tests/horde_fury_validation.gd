@@ -38,8 +38,8 @@ func check_unlock() -> void:
 			and unit._ordinary_visual.horde_fury_glow == 0.0, "New Basic appearance %d starts at zero" % skin)
 		unit.free()
 	var full := BUILD.new(profile.state, 7.8, true, {U.BASIC: 150})
-	check(full._unit_snapshot[U.BASIC].keys() == [ID, FURY_ID] and full.abilities.is_empty(),
-		"150 does not implement resurrection or use a slot")
+	check(full._unit_snapshot[U.BASIC].keys() == [ID, FURY_ID, U.DEATH_IS_NOT_THE_END] and full.abilities.is_empty(),
+		"150 adds resurrection without using a slot")
 	var locked := P._fresh_state()
 	locked.categories[P.UNIT_DEVELOPMENT] = {"invested_by_form": {U.BASIC: 100}}
 	check(BUILD.new(locked, 7.8, true)._unit_snapshot.is_empty(), "Locked category rejects stale totals")

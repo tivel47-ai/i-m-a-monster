@@ -80,6 +80,8 @@ func facing_angle() -> float:
 
 
 func contains(world_point: Vector2) -> bool:
+	if not _actor.is_alive():
+		return false
 	var offset := world_point - _actor.global_position
 	var distance_squared := offset.length_squared()
 	var radius_squared := radius * radius

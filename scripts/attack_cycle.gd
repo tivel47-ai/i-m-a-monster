@@ -102,6 +102,16 @@ func interrupt() -> void:
 
 
 ## Also used by immediate attacks, e.g. landing after an ability's own windup.
+func reset_for_life() -> void:
+	interrupt()
+	_clock = WeaponClock.new()
+	_elapsed = 0.0
+	_spent_frame = -1
+	windup = 0.0
+	recovery = 0.0
+	set_physics_process(false)
+
+
 func spend(interval: float, follow_through: float) -> void:
 	_clock.spend(_elapsed, interval, follow_through)
 	_spent_frame = Engine.get_physics_frames()

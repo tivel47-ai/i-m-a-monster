@@ -43,6 +43,7 @@ var zombie_infection: ZOMBIE_INFECTION
 var progression: ZOMBIE_PROGRESSION
 var mission_build: ZOMBIE_MISSION_BUILD
 var horde_fury_grid: RefCounted
+var pending_resurrections := {}
 var tactical_pause := false
 var menu_paused := false
 var developer_mode := false
@@ -162,6 +163,7 @@ func _enter_tree() -> void:
 
 
 func _ready() -> void:
+	set_physics_process(not pending_resurrections.is_empty())
 	if civilian_weapon_catalog != null:
 		var error := civilian_weapon_catalog.validation_error() if use_mission_unit_balance else "Требуется баланс Миссии №1."
 		civilian_weapons_valid = error.is_empty()
@@ -799,6 +801,27 @@ func cancel_selection() -> void:
 	selection_rect.hide()
 
 
+func schedule_resurrection(actor: Node2D, passive: RefCounted) -> void:
+	pending_resurrections[actor] = passive
+	set_physics_process(true)
+
+
+func cancel_resurrection(actor: Node2D) -> void:
+	pending_resurrections.erase(actor)
+	if pending_resurrections.is_empty():
+		set_physics_process(false)
+
+
+func _physics_process(delta: float) -> void:
+	if not can_process() or not is_gameplay_active() or is_queued_for_deletion():
+		return
+	for actor in pending_resurrections.keys():
+		if not is_instance_valid(actor) or actor.is_queued_for_deletion() or actor.get_parent() != self:
+			cancel_resurrection(actor)
+		elif pending_resurrections.has(actor):
+			pending_resurrections[actor].advance(actor, delta)
+
+
 func _process(delta: float) -> void:
 	var runtime := ability_runtime()
 	if developer_vision or (runtime != null and runtime.targeting):
@@ -1148,11 +1171,11 @@ func track_building_exit_clearance(zombie: Node) -> void:
 		return
 	zombie.clearing_building_exit = true
 	zombie.move_order_finished.connect(
-		_on_building_exit_cleared.bind(zombie), CONNECT_ONE_SHOT | CONNECT_DEFERRED)
+		_on_building_exit_cleared.bind(zombie, zombie.order_revision), CONNECT_ONE_SHOT | CONNECT_DEFERRED)
 
 
-func _on_building_exit_cleared(_reached: bool, zombie: Node) -> void:
-	if not is_instance_valid(zombie):
+func _on_building_exit_cleared(_reached: bool, zombie: Node, revision: int) -> void:
+	if not is_instance_valid(zombie) or not zombie.is_alive() or zombie.order_revision != revision:
 		return
 	zombie.clearing_building_exit = false
 	if is_gameplay_active():

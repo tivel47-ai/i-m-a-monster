@@ -220,9 +220,31 @@ func controls_crossing(zombie: CharacterBody2D) -> bool:
 
 
 func order_assault(zombie: CharacterBody2D) -> void:
+	if not zombie.is_alive():
+		return
 	zombie.building_task = self
 	attackers[zombie] = {"next_hit": _elapsed}
 	set_physics_process(true)
+
+
+func remove_dead_monster(zombie: CharacterBody2D) -> void:
+	cancel_assault(zombie)
+	monsters.erase(zombie)
+	departing.erase(zombie)
+	_clear_actor(zombie)
+	if _vacating.erase(zombie):
+		zombie.remove_collision_exception_with(layout.threshold)
+	if _crossing == zombie:
+		_end_crossing()
+	elif _doorway_actor == zombie:
+		_set_doorway_actor(null)
+	zombie.building_task = null
+	_refresh_entrance()
+
+
+func restore_monster(zombie: CharacterBody2D) -> void:
+	if not monsters.has(zombie):
+		_enter_monster(zombie)
 
 
 func cancel_assault(zombie: CharacterBody2D) -> void:

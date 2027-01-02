@@ -26,6 +26,12 @@ func _parameters(runtime) -> Dictionary:
 	return runtime.definition(runtime.CATALOG.HUNGRY_GRASP).parameters
 
 
+func on_death(_runtime) -> void:
+	_encounters.clear()
+	attempts = 0
+	_reaction = &""
+
+
 func update(runtime, _delta: float) -> void:
 	if _encounters.is_empty():
 		return

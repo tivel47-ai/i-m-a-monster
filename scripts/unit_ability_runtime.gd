@@ -94,6 +94,9 @@ func living() -> void:
 		return
 	_death_notified = false
 	_living_notified = true
+	_last_motion_frame = -1
+	elapsed = 0.0
+	phase_elapsed = 0.0
 	for passive in _passives:
 		if not _living():
 			return
@@ -110,10 +113,18 @@ func death() -> void:
 	if not _running():
 		return
 	_notifying_death = true
+	for action in _combat_actions:
+		if action.has_method("on_death"):
+			action.on_death(self)
 	for passive in _passives:
 		if passive.has_method("on_death"):
 			passive.on_death(self)
 	_notifying_death = false
+
+
+func observe_player_target(opponent: Node2D) -> void:
+	if _handlers.has(CATALOG.DEATH_IS_NOT_THE_END):
+		_handlers[CATALOG.DEATH_IS_NOT_THE_END].observe_order(actor, opponent)
 
 
 func outgoing_damage(amount: float) -> float:

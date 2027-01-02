@@ -184,6 +184,24 @@ func play_death() -> void:
 	_start_clip(_death_row, 0, DEATH_TIME)
 
 
+func show_resurrection(progress: float) -> void:
+	# A large simulation step can cross the fall and the wait in one update.
+	if is_physics_processing():
+		_clip_time = _clip_duration
+		_advance_clip(0.0)
+	var frame := ART.FRAME_COUNT - 1 - mini(int(progress * ART.FRAME_COUNT), ART.FRAME_COUNT - 1)
+	_show_cycle(_death_row, frame)
+
+
+func resume_living() -> void:
+	_clip_row = -1
+	_idle_time = 0.0
+	_moving = false
+	_last_position = _actor.global_position
+	_show_idle()
+	set_physics_process(true)
+
+
 func _windup_progress(opponent: Variant) -> float:
 	if not is_instance_valid(opponent) or _timer.is_stopped():
 		return -1.0
